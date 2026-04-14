@@ -49,7 +49,9 @@ public final class DNSRecordCollector {
             }
 
             // Checked here, not at the HTTP client, since not all clients are instrumented and port/context isn't always available.
-            if (!IPValidator.isIP(hostname) && ServiceConfigStore.shouldBlockOutgoingRequest(hostname)) {
+            if (!Context.isBypassed()
+                    && !IPValidator.isIP(hostname)
+                    && ServiceConfigStore.shouldBlockOutgoingRequest(hostname)) {
                 logger.debug("Blocking DNS lookup for domain: %s", hostname);
                 throw BlockedOutboundException.get();
             }

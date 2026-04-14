@@ -37,13 +37,14 @@ public class DNSRecordCollectorTest {
         AttackQueue.clear();
         HostnamesStore.clear();
         PendingHostnamesStore.clear();
+        Context.reset();
     }
 
     @AfterEach
     public void cleanup() {
         HostnamesStore.clear();
         PendingHostnamesStore.clear();
-        Context.set(null);
+        Context.reset();
         AttackQueue.clear();
         // Reset domain config
         ServiceConfigStore.updateFromAPIResponse(new APIResponse(
@@ -131,6 +132,18 @@ public class DNSRecordCollectorTest {
         ));
         assertDoesNotThrow(() ->
             DNSRecordCollector.report("allowed.example.com", new InetAddress[]{inetAddress1})
+        );
+    }
+
+    @Test
+    public void testBlockedDomainNotBlockedWhenIpBypassed() {
+        ServiceConfigStore.updateFromAPIResponse(new APIResponse(
+            true, null, 0L, null, null, null,
+            false, List.of(new Domain("blocked.example.com", "block")), true, true, List.of(), 0
+        ));
+        Context.markBypassed();
+        assertDoesNotThrow(() ->
+            DNSRecordCollector.report("blocked.example.com", new InetAddress[]{inetAddress1})
         );
     }
 
