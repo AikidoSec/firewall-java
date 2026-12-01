@@ -51,13 +51,17 @@ jobs:
           - { name: JavalinMySQLKotlin, test_file: end2end/javalin_mysql_kotlin.py, db: mysql_database }
           - { name: SpringBoot2.7Postgres, test_file: end2end/spring_boot_2.7_postgres.py, db: postgres_database }
           - { name: SpringBootHyperSQL, test_file: end2end/spring_boot_hypersql.py, db: "" }
-        java-version: [17, 18, 19, 20, 21, 24, 25]
+        java-version: [17, 18, 19, 20, 21, 24, 25, 26, 27]
         distribution: ['temurin', 'corretto', 'oracle']
         exclude:
-          # Spring Boot 2.7 uses the legacy javax stack and does not support JDK 25;
+          # Spring Boot 2.7 uses the legacy javax stack and does not support JDK 25+;
           # keep this app on Java 17-24 only (its javax coverage stays exercised there).
           - app: { name: SpringBoot2.7Postgres, test_file: end2end/spring_boot_2.7_postgres.py, db: postgres_database }
             java-version: 25
+          - app: { name: SpringBoot2.7Postgres, test_file: end2end/spring_boot_2.7_postgres.py, db: postgres_database }
+            java-version: 26
+          - app: { name: SpringBoot2.7Postgres, test_file: end2end/spring_boot_2.7_postgres.py, db: postgres_database }
+            java-version: 27
     steps:
       - name: Download build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
