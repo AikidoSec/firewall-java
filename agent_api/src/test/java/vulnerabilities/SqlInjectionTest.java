@@ -282,13 +282,13 @@ public class SqlInjectionTest {
     }
     @Test
     public void testMultilineQueries() {
-        isSqlInjection(
-                """
+        String backtickQuery = """
                 SELECT * FROM `users`
                 WHERE id = 123
-                """,
-                "users`", "all"
-        );
+                """;
+        isNotSqlInjection(backtickQuery, "users`", "mysql");
+        isSqlInjection(backtickQuery, "users`", "postgresql");
+        isSqlInjection(backtickQuery, "users`", "hsql database engine");
 
         isSqlInjection(
                 """
