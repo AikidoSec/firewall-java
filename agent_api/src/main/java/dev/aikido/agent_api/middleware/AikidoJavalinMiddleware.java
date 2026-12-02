@@ -14,6 +14,10 @@ public class AikidoJavalinMiddleware implements Handler {
                 if (shouldBlockRequestResult.data().trigger().equals("ip")) {
                     message += " (Your IP: " + shouldBlockRequestResult.data().ip() + ")";
                 }
+                long retryAfterSeconds = shouldBlockRequestResult.data().retryAfterSeconds();
+                if (retryAfterSeconds > 0) {
+                    ctx.header("Retry-After", Long.toString(retryAfterSeconds));
+                }
                 setResponse(ctx, message, 429);
             } else if (shouldBlockRequestResult.data().type().equals("blocked")) {
                 setResponse(ctx, "You are blocked by Zen.", 403);

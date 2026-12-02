@@ -12,9 +12,17 @@ import static dev.aikido.agent_api.helpers.patterns.MatchEndpoints.matchEndpoint
 import static dev.aikido.agent_api.ratelimiting.RateLimitedEndpointFinder.getRateLimitedEndpoint;
 
 public final class ShouldRateLimit {
+
+    private static final RateLimitDecision NO_RATE_LIMIT = new RateLimitDecision(false, null, 0);
+
     private ShouldRateLimit() {}
-    private static final RateLimitDecision NO_RATE_LIMIT = new RateLimitDecision(/*block*/false, null);
-    public record RateLimitDecision(boolean block, String trigger) {}
+
+    public record RateLimitDecision(boolean block, String trigger, long retryAfterSeconds) {
+        public RateLimitDecision(boolean block, String trigger) {
+            this(block, trigger, 0);
+        }
+    }
+
     public static RateLimitDecision shouldRateLimit(RouteMetadata routeMetadata, User user, String rateLimitGroup, String remoteAddress) {
         List<Endpoint> endpoints = ServiceConfigStore.getConfig().getEndpoints();
         List<Endpoint> matches = matchEndpoints(routeMetadata, endpoints);
@@ -33,30 +41,22 @@ public final class ShouldRateLimit {
         // First check the group, then the user and finally the IP in that order.
         if (rateLimitGroup != null) {
             String key = getKeyForRateLimitGroup(rateLimitedEndpoint, rateLimitGroup);
-            boolean allowed = RateLimiterStore.isAllowed(key, windowSizeInMS, maxRequests);
-            if (allowed) {
-                // Do not continue to check based on User ID or IP if group is set
-                return NO_RATE_LIMIT;
-            }
-            return new RateLimitDecision(true, "group");
+            return checkRateLimit(key, "group", windowSizeInMS, maxRequests);
         }
         if (user != null) {
             String key = getKeyForUser(rateLimitedEndpoint, user);
-            boolean allowed = RateLimiterStore.isAllowed(key, windowSizeInMS, maxRequests);
-            if (allowed) {
-                // Do not continue to check based on IP if user is present:
-                return NO_RATE_LIMIT;
-            }
-            return new RateLimitDecision(true, "user");
+            return checkRateLimit(key, "user", windowSizeInMS, maxRequests);
         }
         if (remoteAddress != null && !remoteAddress.isEmpty()) {
             String key = getKeyForIp(rateLimitedEndpoint, remoteAddress);
-            boolean allowed = RateLimiterStore.isAllowed(key, windowSizeInMS, maxRequests);
-            if (!allowed) {
-                return new RateLimitDecision(true, "ip");
-            }
+            return checkRateLimit(key, "ip", windowSizeInMS, maxRequests);
         }
         return NO_RATE_LIMIT;
+    }
+
+    private static RateLimitDecision checkRateLimit(String key, String trigger, long windowSizeInMS, long maxRequests) {
+        long retryAfterSeconds = RateLimiterStore.getRetryAfterSeconds(key, windowSizeInMS, maxRequests);
+        return retryAfterSeconds == 0 ? NO_RATE_LIMIT : new RateLimitDecision(true, trigger, Math.max(0, retryAfterSeconds));
     }
 
     // Helpers to abstract the key creation logic

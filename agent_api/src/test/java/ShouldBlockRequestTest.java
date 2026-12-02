@@ -185,6 +185,20 @@ public class ShouldBlockRequestTest {
     }
 
     @Test
+    public void testZeroRequestLimitBlocksWithoutRetryDelay() {
+        setEmptyConfigWithEndpointList(List.of(
+                new Endpoint("GET", "/api/*", 0, 1000, Collections.emptyList(), false, false, true)
+        ));
+        Context.set(new SampleContextObject());
+
+        var result = ShouldBlockRequest.shouldBlockRequest();
+
+        assertTrue(result.block());
+        assertEquals("ratelimited", result.data().type());
+        assertEquals(0, result.data().retryAfterSeconds());
+    }
+
+    @Test
     public void testThreadClientInvalid() throws SQLException {
         Context.set(new SampleContextObject());
         setEmptyConfigWithEndpointList(List.of(
