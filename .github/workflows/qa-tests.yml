@@ -5,6 +5,10 @@ on:
     push: {}
     workflow_call: {}
 
+concurrency:
+    group: qa-tests-${{ github.ref }}
+    cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
     qa-tests:
         runs-on: ubuntu-latest
@@ -30,6 +34,9 @@ jobs:
               with:
                   java-version: '21'
                   distribution: 'temurin'
+
+            - name: Set up Gradle
+              uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
 
             - name: Build with Gradle
               working-directory: ./firewall-java
@@ -57,5 +64,4 @@ jobs:
                       test-rate-limiting-retry-after,
                       test-stored-ssrf,
                       test-api-spec-large-body,
-                      test-force-protection-off-stats,
-                      test-agent-request-headers
+                      test-force-protection-off-stats
