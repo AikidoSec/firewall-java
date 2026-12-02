@@ -1,6 +1,7 @@
 package collectors;
 
 import dev.aikido.agent_api.SetUser;
+import dev.aikido.agent_api.background.Endpoint;
 import dev.aikido.agent_api.background.cloud.api.events.DetectedAttackWave;
 import dev.aikido.agent_api.collectors.WebRequestCollector;
 import dev.aikido.agent_api.collectors.WebResponseCollector;
@@ -8,6 +9,7 @@ import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.context.RouteMetadata;
 import dev.aikido.agent_api.storage.AttackQueue;
+import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.routes.RoutesStore;
 import dev.aikido.agent_api.storage.statistics.StatisticsStore;
 import org.junit.jupiter.api.*;
@@ -16,9 +18,12 @@ import utils.EmptySampleContextObject;
 
 import java.sql.SQLException;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static utils.EmptyAPIResponses.emptyAPIResponse;
+import static utils.EmptyAPIResponses.setEmptyConfigWithEndpointList;
 
 
 public class WebResponseCollectorTest {
@@ -99,6 +104,7 @@ public class WebResponseCollectorTest {
         WebResponseCollector.report(-200);
         assertEquals(0, RoutesStore.getRoutesAsList().length);
     }
+
     @Test
     void testReport_WithAttackWaveContext() throws InterruptedException {
         ContextObject attackWaveCtx = new EmptySampleContextObject("/wp-config.php", "BADMETHOD", Map.of());
@@ -140,6 +146,21 @@ public class WebResponseCollectorTest {
 
         // check stats changed
         assertEquals(1, StatisticsStore.getStatsRecord().requests().attackWaves().total());
+    }
+
+    @Test
+    public void testResponseCollectorSkipsRoutesWithProtectionForcedOff() {
+        try {
+            setEmptyConfigWithEndpointList(List.of(new Endpoint(
+                "GET", "/api/resource", 0, 0, List.of(), false, true, false
+            )));
+
+            Context.set(new SampleContextObject());
+            WebResponseCollector.report(200);
+            assertEquals(0, RoutesStore.getRoutesAsList().length);
+        } finally {
+            ServiceConfigStore.updateFromAPIResponse(emptyAPIResponse);
+        }
     }
 }
 

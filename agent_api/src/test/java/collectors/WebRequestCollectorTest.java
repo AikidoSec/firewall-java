@@ -297,4 +297,22 @@ class WebRequestCollectorTest {
         assertNull(response);
         assertNull(Context.get());
     }
+
+    @Test
+    void testReport_protectionForcedOffIsNotCounted() {
+        setEmptyConfigWithEndpointList(List.of(new Endpoint(
+            "GET", "/api/resource", 0, 0, List.of(), false, true, false
+        )));
+
+        WebRequestCollector.Res response = WebRequestCollector.report(contextObject);
+
+        assertNull(response);
+        assertEquals(contextObject, Context.get());
+        assertEquals(0, StatisticsStore.getStatsRecord().requests().total());
+
+        EmptySampleContextObject otherRoute = new EmptySampleContextObject();
+        otherRoute.setRoute("/api/other");
+        WebRequestCollector.report(otherRoute);
+        assertEquals(1, StatisticsStore.getStatsRecord().requests().total());
+    }
 }

@@ -57,6 +57,5 @@ jobs:
                       test-rate-limiting-retry-after,
                       test-stored-ssrf,
                       test-api-spec-large-body,
-                      test-force-protection-off-stats,
                       test-request-count-exclusions,
                       test-agent-request-headers

@@ -19,6 +19,7 @@ import java.util.List;
 import static dev.aikido.agent_api.helpers.IPAccessController.ipAllowedToAccessRoute;
 import static dev.aikido.agent_api.helpers.patterns.MatchEndpoints.matchEndpoints;
 import static dev.aikido.agent_api.storage.ServiceConfigStore.getConfig;
+import static dev.aikido.agent_api.vulnerabilities.SkipVulnerabilityScanDecider.shouldSkipVulnerabilityScan;
 
 public final class WebRequestCollector {
     private WebRequestCollector() {
@@ -54,8 +55,10 @@ public final class WebRequestCollector {
 
         logger.debug("New context: %s", newContext);
 
-        // Increment total hits :
-        StatisticsStore.incrementHits();
+        // Increment total hits, unless protection is forced off for this route :
+        if (!shouldSkipVulnerabilityScan(newContext)) {
+            StatisticsStore.incrementHits();
+        }
 
         Res endpointAllowlistRes = checkEndpointAllowlist(newContext.getRouteMetadata(), newContext.getRemoteAddress(), config);
         if (endpointAllowlistRes != null)

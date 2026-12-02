@@ -12,6 +12,7 @@ import dev.aikido.agent_api.storage.statistics.StatisticsStore;
 
 import static dev.aikido.agent_api.api_discovery.GetApiInfo.getApiInfo;
 import static dev.aikido.agent_api.helpers.url.IsUsefulRoute.isUsefulRoute;
+import static dev.aikido.agent_api.vulnerabilities.SkipVulnerabilityScanDecider.shouldSkipVulnerabilityScan;
 
 public final class WebResponseCollector {
     private WebResponseCollector() {}
@@ -42,6 +43,11 @@ public final class WebResponseCollector {
 
         RouteMetadata routeMetadata = context.getRouteMetadata();
         if (routeMetadata == null || !isUsefulRoute(statusCode, context.getRoute(), context.getMethod())) {
+            return;
+        }
+
+        // Routes with protection forced off are not discovered
+        if (shouldSkipVulnerabilityScan(context)) {
             return;
         }
 
