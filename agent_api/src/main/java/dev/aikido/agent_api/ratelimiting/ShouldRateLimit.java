@@ -41,20 +41,20 @@ public final class ShouldRateLimit {
         // First check the group, then the user and finally the IP in that order.
         if (rateLimitGroup != null) {
             String key = getKeyForRateLimitGroup(rateLimitedEndpoint, rateLimitGroup);
-            return checkRateLimit(key, "group", windowSizeInMS, maxRequests);
+            return recordRequestAndDecide(key, "group", windowSizeInMS, maxRequests);
         }
         if (user != null) {
             String key = getKeyForUser(rateLimitedEndpoint, user);
-            return checkRateLimit(key, "user", windowSizeInMS, maxRequests);
+            return recordRequestAndDecide(key, "user", windowSizeInMS, maxRequests);
         }
         if (remoteAddress != null && !remoteAddress.isEmpty()) {
             String key = getKeyForIp(rateLimitedEndpoint, remoteAddress);
-            return checkRateLimit(key, "ip", windowSizeInMS, maxRequests);
+            return recordRequestAndDecide(key, "ip", windowSizeInMS, maxRequests);
         }
         return NO_RATE_LIMIT;
     }
 
-    private static RateLimitDecision checkRateLimit(String key, String trigger, long windowSizeInMS, long maxRequests) {
+    private static RateLimitDecision recordRequestAndDecide(String key, String trigger, long windowSizeInMS, long maxRequests) {
         long retryAfterSeconds = RateLimiterStore.getRetryAfterSeconds(key, windowSizeInMS, maxRequests);
         return retryAfterSeconds == 0 ? NO_RATE_LIMIT : new RateLimitDecision(true, trigger, Math.max(0, retryAfterSeconds));
     }

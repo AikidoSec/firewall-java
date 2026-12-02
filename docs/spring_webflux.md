@@ -31,6 +31,10 @@ public class RatelimitingFilter implements WebFilter {
                     message = message + " (Your IP: " + shouldBlockRequestResult.data().ip() + ")";
                 }
                 exchange.getResponse().setStatusCode(HttpStatus.TOO_MANY_REQUESTS); // 429
+                long retryAfterSeconds = shouldBlockRequestResult.data().retryAfterSeconds();
+                if (retryAfterSeconds > 0) {
+                    exchange.getResponse().getHeaders().set("Retry-After", Long.toString(retryAfterSeconds));
+                }
                 response = message.getBytes(StandardCharsets.UTF_8);
             } else if (shouldBlockRequestResult.data().type().equals("blocked")) {
                 exchange.getResponse().setStatusCode(HttpStatus.FORBIDDEN); // 403
