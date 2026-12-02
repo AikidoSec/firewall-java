@@ -11,6 +11,10 @@ permissions:
 
 # Dependency checksums and lockfiles are enforced by Gradle
 # Only the wrapper jar itself cannot be verified by Gradle, so it is checked here.
+concurrency:
+    group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
     wrapper-validation:
         runs-on: ubuntu-latest
