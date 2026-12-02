@@ -9,7 +9,7 @@ To setup with Spring Webflux you just have to follow the normal installation ins
 
 Adding rate-limiting and user blocking capabilities to your Spring app requires you to run `ShouldBlockRequest.shouldBlockRequest()`.
 
-To do this using a filter we have provided an example of what that might look like : 
+To do this using a filter we have provided an example of what that might look like: 
 ```java
 @Component
 public class RatelimitingFilter implements WebFilter {
@@ -31,6 +31,10 @@ public class RatelimitingFilter implements WebFilter {
                     message = message + " (Your IP: " + shouldBlockRequestResult.data().ip() + ")";
                 }
                 exchange.getResponse().setStatusCode(HttpStatus.TOO_MANY_REQUESTS); // 429
+                long retryAfterSeconds = shouldBlockRequestResult.data().retryAfterSeconds();
+                if (retryAfterSeconds > 0) {
+                    exchange.getResponse().getHeaders().set("Retry-After", Long.toString(retryAfterSeconds));
+                }
                 response = message.getBytes(StandardCharsets.UTF_8);
             } else if (shouldBlockRequestResult.data().type().equals("blocked")) {
                 exchange.getResponse().setStatusCode(HttpStatus.FORBIDDEN); // 403

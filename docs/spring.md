@@ -5,7 +5,7 @@ To setup with Spring you just have to follow the normal installation instruction
 ## Rate-limiting
 Adding rate-limiting and user blocking capabilities to your Spring app requires you to run `ShouldBlockRequest.shouldBlockRequest()`.
 
-To do this using a filter we have provided an example of what that might look like : 
+To do this using a filter we have provided an example of what that might look like: 
 ```java
 @Component
 @Order(2)
@@ -22,6 +22,10 @@ public class RateLimitingFilter implements Filter {
                 String message = "You are rate limited by Zen.";
                 if (shouldBlockRequestResult.data().trigger().equals("ip")) {
                     message = message + " (Your IP: " + shouldBlockRequestResult.data().ip() + ")";
+                }
+                long retryAfterSeconds = shouldBlockRequestResult.data().retryAfterSeconds();
+                if (retryAfterSeconds > 0) {
+                    ((HttpServletResponse) response).setHeader("Retry-After", Long.toString(retryAfterSeconds));
                 }
                 setResponse(response, message, 429);
             } else if (shouldBlockRequestResult.data().type().equals("blocked")) {

@@ -21,6 +21,10 @@ fun main() {
                     message = message + " (Your IP: " + shouldBlockRequestResult.data().ip() + ")"
                 }
 
+                val retryAfterSeconds = shouldBlockRequestResult.data().retryAfterSeconds()
+                if (retryAfterSeconds > 0) {
+                    ctx.header("Retry-After", retryAfterSeconds.toString())
+                }
                 setResponse(ctx, message, 429)
             } else if (shouldBlockRequestResult.data().type() == "blocked") {
                 setResponse(ctx, "You are blocked by Zen.", 403)
