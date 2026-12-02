@@ -55,7 +55,7 @@ public final class WebRequestCollector {
 
         logger.debug("New context: %s", newContext);
 
-        // Increment total hits, unless protection is forced off for this route :
+        // Skip routes with protection forced off, so that the request stats only reflect traffic Zen inspects
         if (!shouldSkipVulnerabilityScan(newContext)) {
             StatisticsStore.incrementHits();
         }

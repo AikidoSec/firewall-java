@@ -46,7 +46,7 @@ public final class WebResponseCollector {
             return;
         }
 
-        // Routes with protection forced off are not discovered
+        // Skip routes with protection forced off, so that discovered routes and API specs only reflect traffic Zen inspects
         if (shouldSkipVulnerabilityScan(context)) {
             return;
         }
