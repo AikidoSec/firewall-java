@@ -87,8 +87,12 @@ public class TrackTest {
     @Test
     public void testTrackDoesNotQueueEventForWebfluxRequest() {
         Context.set(new SpringWebfluxContextObject(
-                "POST", "http://localhost/login", new InetSocketAddress("1.2.3.4", 443),
-                new HashMap<>(), Map.of(), Map.of()));
+                "POST",
+                "http://localhost/login",
+                new InetSocketAddress("1.2.3.4", 443),
+                new HashMap<>(),
+                Map.of(),
+                Map.of()));
 
         Track.track("my-custom-event");
 

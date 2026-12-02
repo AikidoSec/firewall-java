@@ -1,7 +1,6 @@
 package dev.aikido.agent_api.storage;
 
 import dev.aikido.agent_api.context.User;
-
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;

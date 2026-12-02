@@ -3,7 +3,6 @@ package dev.aikido.agent_api.storage.attack_wave_detector;
 import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
-
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -12,8 +11,7 @@ public final class AttackWaveDetectorStore {
     private static final ReentrantLock mutex = new ReentrantLock();
     private static final AttackWaveDetector detector = new AttackWaveDetector();
 
-    private AttackWaveDetectorStore() {
-    }
+    private AttackWaveDetectorStore() {}
 
     public static boolean check(ContextObject ctx, int statusCode) {
         mutex.lock();

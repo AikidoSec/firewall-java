@@ -1,5 +1,9 @@
 package vulnerabilities.ssrf;
 
+import static org.junit.jupiter.api.Assertions.*;
+import static utils.EmptyAPIResponses.emptyAPIResponse;
+import static utils.EmptyAPIResponses.setEmptyConfigWithEndpointList;
+
 import dev.aikido.agent_api.background.Endpoint;
 import dev.aikido.agent_api.collectors.RedirectCollector;
 import dev.aikido.agent_api.collectors.URLCollector;
@@ -7,19 +11,14 @@ import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.vulnerabilities.Attack;
 import dev.aikido.agent_api.vulnerabilities.ssrf.SSRFDetector;
+import java.net.MalformedURLException;
+import java.net.URL;
+import java.util.*;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junitpioneer.jupiter.SetEnvironmentVariable;
 import utils.EmptySampleContextObject;
-
-import java.net.MalformedURLException;
-import java.net.URL;
-import java.util.*;
-
-import static org.junit.jupiter.api.Assertions.*;
-import static utils.EmptyAPIResponses.emptyAPIResponse;
-import static utils.EmptyAPIResponses.setEmptyConfigWithEndpointList;
 
 public class SSRFDetectorTest {
     @BeforeAll
@@ -27,6 +26,7 @@ public class SSRFDetectorTest {
         Context.set(null);
         ServiceConfigStore.updateFromAPIResponse(emptyAPIResponse);
     }
+
     @AfterAll
     static void afterAll() {
         cleanup();
@@ -36,16 +36,18 @@ public class SSRFDetectorTest {
         Context.set(new EmptySampleContextObject(url));
         ServiceConfigStore.updateFromAPIResponse(emptyAPIResponse);
     }
+
     private void setContextAndLifecycle(String url, String route) {
         ServiceConfigStore.updateFromAPIResponse(emptyAPIResponse);
-        setEmptyConfigWithEndpointList(List.of(
-            new Endpoint(
-                /* method */ "*", /* route */ "/api2/*",
-                /* rlm params */ 0, 0,
-                /* Allowed IPs */ List.of(), /* graphql */ false,
-                /* forceProtectionOff */ true, /* rlm */ false
-            )
-        ));
+        setEmptyConfigWithEndpointList(List.of(new Endpoint(
+                /* method */ "*", /* route */
+                "/api2/*",
+                /* rlm params */ 0,
+                0,
+                /* Allowed IPs */ List.of(), /* graphql */
+                false,
+                /* forceProtectionOff */ true, /* rlm */
+                false)));
         Context.set(new EmptySampleContextObject(url, "http://localhost:3000" + route));
     }
 
@@ -56,12 +58,9 @@ public class SSRFDetectorTest {
         setContextAndLifecycle("http://ssrf-redirects.testssandbox.com/ssrf-test");
 
         URLCollector.report(new URL("http://ssrf-redirects.testssandbox.com/ssrf-test"));
-        RedirectCollector.report(new URL("http://ssrf-redirects.testssandbox.com/ssrf-test"), new URL("http://127.0.0.1:8080"));
-        Attack attackData = SSRFDetector.run(
-                "127.0.0.1", 8080,
-                List.of("127.0.0.1"),
-                "testop"
-        );
+        RedirectCollector.report(
+                new URL("http://ssrf-redirects.testssandbox.com/ssrf-test"), new URL("http://127.0.0.1:8080"));
+        Attack attackData = SSRFDetector.run("127.0.0.1", 8080, List.of("127.0.0.1"), "testop");
 
         assertNotNull(attackData);
         assertEquals("testop", attackData.operation);
@@ -80,12 +79,9 @@ public class SSRFDetectorTest {
         setContextAndLifecycle("http://Ssrf-redirects.testssandbox.com/ssrf-test");
 
         URLCollector.report(new URL("http://Ssrf-redirects.testssandbox.com/ssrf-test"));
-        RedirectCollector.report(new URL("http://ssrf-Redirects.testssandbox.com/ssrf-test"), new URL("http://127.0.0.1:8080"));
-        Attack attackData = SSRFDetector.run(
-            "127.0.0.1", 8080,
-            List.of("127.0.0.1"),
-            "testop"
-        );
+        RedirectCollector.report(
+                new URL("http://ssrf-Redirects.testssandbox.com/ssrf-test"), new URL("http://127.0.0.1:8080"));
+        Attack attackData = SSRFDetector.run("127.0.0.1", 8080, List.of("127.0.0.1"), "testop");
 
         assertNotNull(attackData);
         assertEquals("testop", attackData.operation);
@@ -104,12 +100,9 @@ public class SSRFDetectorTest {
         setContextAndLifecycle("http://ssrf-redirects.testssandbox.com/");
 
         URLCollector.report(new URL("http://ssrf-redirects.testssandbox.com/ssrf-test"));
-        RedirectCollector.report(new URL("http://ssrf-redirects.testssandbox.com/ssrf-test"), new URL("http://localhost"));
-        Attack attackData = SSRFDetector.run(
-                "localhost", 80,
-                List.of("127.0.0.1"),
-                "test2nd_op"
-        );
+        RedirectCollector.report(
+                new URL("http://ssrf-redirects.testssandbox.com/ssrf-test"), new URL("http://localhost"));
+        Attack attackData = SSRFDetector.run("localhost", 80, List.of("127.0.0.1"), "test2nd_op");
 
         assertNotNull(attackData);
         assertEquals("test2nd_op", attackData.operation);
@@ -129,14 +122,10 @@ public class SSRFDetectorTest {
                 "http://ssrf-redirects.testssandbox.com/ssrf", // argument
                 "http://ssrf-redirects.testssandbox.com/examplesite")); // url
 
-
         URLCollector.report(new URL("http://ssrf-redirects.testssandbox.com/ssrf-test"));
-        RedirectCollector.report(new URL("http://ssrf-redirects.testssandbox.com/ssrf-test"), new URL("http://localhost"));
-        Attack attackData = SSRFDetector.run(
-                "localhost", 80,
-                List.of("127.0.0.1"),
-                "test2nd_op"
-        );
+        RedirectCollector.report(
+                new URL("http://ssrf-redirects.testssandbox.com/ssrf-test"), new URL("http://localhost"));
+        Attack attackData = SSRFDetector.run("localhost", 80, List.of("127.0.0.1"), "test2nd_op");
 
         assertNull(attackData);
     }
@@ -149,11 +138,7 @@ public class SSRFDetectorTest {
 
         URLCollector.report(new URL("http://mysql-database/ssrf-test"));
         RedirectCollector.report(new URL("http://mysql-database/ssrf-test"), new URL("http://127.0.0.1:8080"));
-        Attack attackData = SSRFDetector.run(
-            "127.0.0.1", 8080,
-            List.of("127.0.0.1"),
-            "testop"
-        );
+        Attack attackData = SSRFDetector.run("127.0.0.1", 8080, List.of("127.0.0.1"), "testop");
 
         assertNull(attackData);
     }
@@ -165,12 +150,9 @@ public class SSRFDetectorTest {
         setContextAndLifecycle("http://ssrf-redirects.testssandbox.com/", "/api2/forced-off-route");
 
         URLCollector.report(new URL("http://ssrf-redirects.testssandbox.com/ssrf-test"));
-        RedirectCollector.report(new URL("http://ssrf-redirects.testssandbox.com/ssrf-test"), new URL("http://localhost"));
-        Attack attackData = SSRFDetector.run(
-            "localhost", 80,
-            List.of("127.0.0.1"),
-            "test2nd_op"
-        );
+        RedirectCollector.report(
+                new URL("http://ssrf-redirects.testssandbox.com/ssrf-test"), new URL("http://localhost"));
+        Attack attackData = SSRFDetector.run("localhost", 80, List.of("127.0.0.1"), "test2nd_op");
 
         assertNull(attackData);
     }

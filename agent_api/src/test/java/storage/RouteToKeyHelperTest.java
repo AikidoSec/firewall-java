@@ -1,9 +1,11 @@
 package storage;
-import dev.aikido.agent_api.context.RouteMetadata;
-import org.junit.jupiter.api.Test;
 
 import static dev.aikido.agent_api.storage.routes.RouteToKeyHelper.routeToKey;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import dev.aikido.agent_api.context.RouteMetadata;
+import org.junit.jupiter.api.Test;
+
 public class RouteToKeyHelperTest {
     @Test
     public void testRouteToKey_withGetMethod() {

@@ -1,16 +1,15 @@
 package dev.aikido.agent_api.vulnerabilities.ssrf;
 
-import java.net.MalformedURLException;
-import java.net.URI;
-import java.util.Objects;
-
 import static dev.aikido.agent_api.helpers.net.ProxyForwardedParser.trustProxy;
 import static dev.aikido.agent_api.helpers.url.PortParser.getPortFromURL;
 import static dev.aikido.agent_api.helpers.url.UrlParser.tryParseUrl;
 
+import java.net.MalformedURLException;
+import java.net.URI;
+import java.util.Objects;
+
 public final class RequestToItselfChecker {
-    private RequestToItselfChecker() {
-    }
+    private RequestToItselfChecker() {}
 
     /**
      * We don't want to block outgoing requests to the same host as the server

@@ -4,7 +4,6 @@ import dev.aikido.agent_api.api_discovery.APISpec;
 import dev.aikido.agent_api.context.RouteMetadata;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
-
 import java.util.concurrent.locks.ReentrantLock;
 
 public final class RoutesStore {
@@ -12,9 +11,7 @@ public final class RoutesStore {
     private static final ReentrantLock mutex = new ReentrantLock();
     private static final Routes routes = new Routes();
 
-    private RoutesStore() {
-
-    }
+    private RoutesStore() {}
 
     public static int getRouteHits(RouteMetadata routeMetadata) {
         mutex.lock();

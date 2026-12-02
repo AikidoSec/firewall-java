@@ -1,10 +1,10 @@
 package helpers.env;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import dev.aikido.agent_api.helpers.env.InstanceName;
 import org.junit.jupiter.api.Test;
 import org.junitpioneer.jupiter.SetEnvironmentVariable;
-
-import static org.junit.jupiter.api.Assertions.*;
 
 public class InstanceNameTest {
 

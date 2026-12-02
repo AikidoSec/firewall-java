@@ -4,7 +4,6 @@ import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.SpringContextObject;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
-
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Parameter;
 import java.util.Map;
@@ -12,6 +11,7 @@ import java.util.Optional;
 
 public final class SpringAnnotationCollector {
     private SpringAnnotationCollector() {}
+
     public static final Logger logger = LogManager.getLogger(SpringAnnotationCollector.class);
     private static String REQUEST_BODY = "org.springframework.web.bind.annotation.RequestBody";
     private static String REQUEST_PARAM = "org.springframework.web.bind.annotation.RequestParam";
@@ -34,13 +34,12 @@ public final class SpringAnnotationCollector {
     public static void report(Parameter parameter, Object value) {
         SpringContextObject context = (SpringContextObject) Context.get();
         if (context == null) {
-            logger.error(
-                "Received Spring Annotations, but no context set." +
-                "This is likely because of an incompatibility with your current Spring setup.");
+            logger.error("Received Spring Annotations, but no context set."
+                    + "This is likely because of an incompatibility with your current Spring setup.");
             return;
         }
 
-        for (Annotation annotation: parameter.getDeclaredAnnotations()) {
+        for (Annotation annotation : parameter.getDeclaredAnnotations()) {
             String annotStr = annotation.annotationType().getName();
             if (annotStr.contains(REQUEST_BODY)) {
                 // RequestBody includes all data so we report everything as one block:
@@ -52,10 +51,10 @@ public final class SpringAnnotationCollector {
                 String identifier = parameter.getName();
                 context.setBodyElement(identifier, value);
                 break;
-            } else if(annotStr.equals(PATH_VARIABLE)) {
+            } else if (annotStr.equals(PATH_VARIABLE)) {
                 String identifier = parameter.getName();
                 if (value instanceof Map<?, ?> paramsMap) {
-                    for (Map.Entry<?, ?> entry: paramsMap.entrySet()) {
+                    for (Map.Entry<?, ?> entry : paramsMap.entrySet()) {
                         if (entry.getKey() instanceof String key && entry.getValue() instanceof String valueStr) {
                             context.setParameter(key, valueStr);
                         }
@@ -63,7 +62,7 @@ public final class SpringAnnotationCollector {
                 } else if (value instanceof String valueStr) {
                     context.setParameter(identifier, valueStr);
                 } else if (value instanceof Optional<?> valueOpt) {
-                    if(valueOpt.isPresent()) {
+                    if (valueOpt.isPresent()) {
                         if (valueOpt.get() instanceof String valueStr) {
                             context.setParameter(identifier, valueStr);
                         }

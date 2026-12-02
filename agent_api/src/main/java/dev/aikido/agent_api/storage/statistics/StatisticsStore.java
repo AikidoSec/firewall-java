@@ -2,7 +2,6 @@ package dev.aikido.agent_api.storage.statistics;
 
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
-
 import java.util.concurrent.locks.ReentrantLock;
 
 public final class StatisticsStore {
@@ -10,9 +9,7 @@ public final class StatisticsStore {
     private static final ReentrantLock mutex = new ReentrantLock();
     private static final Statistics stats = new Statistics();
 
-    private StatisticsStore() {
-
-    }
+    private StatisticsStore() {}
 
     public static Statistics.StatsRecord getStatsRecord() {
         mutex.lock();

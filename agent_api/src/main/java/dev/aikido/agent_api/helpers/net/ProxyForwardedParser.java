@@ -1,11 +1,10 @@
 package dev.aikido.agent_api.helpers.net;
 
-import dev.aikido.agent_api.helpers.env.BooleanEnv;
+import static dev.aikido.agent_api.context.ContextObject.getHeader;
 
+import dev.aikido.agent_api.helpers.env.BooleanEnv;
 import java.util.HashMap;
 import java.util.List;
-
-import static dev.aikido.agent_api.context.ContextObject.getHeader;
 
 public class ProxyForwardedParser {
     public static String getIpFromRequest(String rawIp, HashMap<String, List<String>> headers) {
@@ -37,7 +36,7 @@ public class ProxyForwardedParser {
 
     private static String extractIpFromHeader(String xForwardedForHeader) {
         String[] ips = xForwardedForHeader.split(",");
-        for (String ip: ips) {
+        for (String ip : ips) {
             ip = ip.trim();
 
             String normalizedIp = normalizeIp(ip);

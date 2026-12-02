@@ -2,7 +2,6 @@ package dev.aikido.agent_api.storage;
 
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
-
 import java.util.concurrent.locks.ReentrantLock;
 
 public final class HostnamesStore {
@@ -10,9 +9,7 @@ public final class HostnamesStore {
     private static final ReentrantLock mutex = new ReentrantLock();
     private static final Hostnames hostnames = new Hostnames(5000); // max entry size is 5000
 
-    private HostnamesStore() {
-
-    }
+    private HostnamesStore() {}
 
     public static Hostnames.HostnameEntry[] getHostnamesAsList() {
         mutex.lock();

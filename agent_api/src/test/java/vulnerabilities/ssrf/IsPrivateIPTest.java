@@ -1,14 +1,13 @@
 package vulnerabilities.ssrf;
 
-import org.junit.jupiter.api.Test;
+import static dev.aikido.agent_api.vulnerabilities.ssrf.IsPrivateIP.containsPrivateIP;
+import static dev.aikido.agent_api.vulnerabilities.ssrf.IsPrivateIP.isPrivateIp;
+import static org.junit.jupiter.api.Assertions.*;
 
 import java.net.Inet6Address;
 import java.net.UnknownHostException;
 import java.util.List;
-
-import static dev.aikido.agent_api.vulnerabilities.ssrf.IsPrivateIP.containsPrivateIP;
-import static dev.aikido.agent_api.vulnerabilities.ssrf.IsPrivateIP.isPrivateIp;
-import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.Test;
 
 public class IsPrivateIPTest {
 
@@ -116,7 +115,6 @@ public class IsPrivateIPTest {
         assertTrue(isPrivateIp("255.255.255.255"));
     }
 
-
     @Test
     void testPublicIPv4Addresses() {
         assertFalse(isPrivateIp("44.37.112.180"));
@@ -179,7 +177,6 @@ public class IsPrivateIPTest {
         assertFalse(isPrivateIp("::ffff:192.145.0.0")); // IPv4-mapped address
     }
 
-
     @Test
     void testInvalidAddresses() {
         assertFalse(isPrivateIp("invalid-ip"));
@@ -235,5 +232,4 @@ public class IsPrivateIPTest {
         assertFalse(isPrivateIp(scopedPublic));
         assertTrue(containsPrivateIP(List.of(scopedPublic, scopedLinkLocal)));
     }
-
 }

@@ -1,15 +1,19 @@
 package dev.aikido.agent_api.context;
 
-import java.util.*;
-
 import static dev.aikido.agent_api.helpers.net.ProxyForwardedParser.getIpFromRequest;
 import static dev.aikido.agent_api.helpers.url.BuildRouteFromUrl.buildRouteFromUrl;
 
+import java.util.*;
+
 public class SpringMVCContextObject extends SpringContextObject {
     public SpringMVCContextObject(
-            String method, StringBuffer url, String rawIp, Map<String, String[]> queryParams,
-            HashMap<String, List<String>> cookies, HashMap<String, Enumeration<String>> headers, String queryString
-    ) {
+            String method,
+            StringBuffer url,
+            String rawIp,
+            Map<String, String[]> queryParams,
+            HashMap<String, List<String>> cookies,
+            HashMap<String, Enumeration<String>> headers,
+            String queryString) {
         this.method = method;
         if (url != null) {
             this.url = url.toString();

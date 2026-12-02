@@ -1,34 +1,27 @@
 package dev.aikido.agent_api.background.cloud.api.events;
 
-import dev.aikido.agent_api.background.cloud.GetManagerInfo;
-import dev.aikido.agent_api.context.ContextObject;
-import dev.aikido.agent_api.context.User;
-import dev.aikido.agent_api.vulnerabilities.Attack;
-
-import java.util.Map;
-
 import static dev.aikido.agent_api.background.cloud.GetManagerInfo.getManagerInfo;
 import static dev.aikido.agent_api.helpers.UnixTimeMS.getUnixTimeMS;
 import static dev.aikido.agent_api.storage.ServiceConfigStore.getConfig;
 
+import dev.aikido.agent_api.background.cloud.GetManagerInfo;
+import dev.aikido.agent_api.context.ContextObject;
+import dev.aikido.agent_api.context.User;
+import dev.aikido.agent_api.vulnerabilities.Attack;
+import java.util.Map;
+
 public final class DetectedAttack {
     private DetectedAttack() {}
-    public record DetectedAttackEvent (
-        String type,
-        RequestData request,
-        AttackData attack,
-        GetManagerInfo.ManagerInfo agent,
-        long time
-    ) implements APIEvent {}
-    public record RequestData (
-        String method,
-        String ipAddress,
-        String userAgent,
-        String url,
-        String source,
-        String route
-    ) {};
-    public record AttackData (
+
+    public record DetectedAttackEvent(
+            String type, RequestData request, AttackData attack, GetManagerInfo.ManagerInfo agent, long time)
+            implements APIEvent {}
+
+    public record RequestData(
+            String method, String ipAddress, String userAgent, String url, String source, String route) {}
+    ;
+
+    public record AttackData(
             // Data gathered from Attack class :
             String kind,
             String operation,
@@ -40,18 +33,18 @@ public final class DetectedAttack {
             String module,
             boolean blocked,
             String stack,
-            User user
-    ) {};
+            User user) {}
+    ;
 
     public static DetectedAttackEvent createAPIEvent(Attack attack, ContextObject context) {
         boolean blocking = getConfig().isBlockingEnabled();
         return new DetectedAttackEvent(
-            "detected_attack", // type
-            buildRequestData(context), // request
-            buildAttackData(attack, blocking), // attack
-            getManagerInfo(), // agent
-            getUnixTimeMS() // time
-        );
+                "detected_attack", // type
+                buildRequestData(context), // request
+                buildAttackData(attack, blocking), // attack
+                getManagerInfo(), // agent
+                getUnixTimeMS() // time
+                );
     }
 
     private static RequestData buildRequestData(ContextObject context) {
@@ -59,27 +52,25 @@ public final class DetectedAttack {
             return null;
         }
         return new RequestData(
-            context.getMethod(),
-            context.getRemoteAddress(),
-            context.getHeader("user-agent"),
-            context.getUrl(),
-            context.getSource(),
-            context.getRoute()
-        );
+                context.getMethod(),
+                context.getRemoteAddress(),
+                context.getHeader("user-agent"),
+                context.getUrl(),
+                context.getSource(),
+                context.getRoute());
     }
 
     private static AttackData buildAttackData(Attack attack, boolean blocking) {
         return new AttackData(
-            attack.kind,
-            attack.operation,
-            attack.source,
-            attack.pathToPayload,
-            attack.payload,
-            attack.metadata,
-            "module",
-            blocking,
-            attack.stack,
-            attack.user
-        );
+                attack.kind,
+                attack.operation,
+                attack.source,
+                attack.pathToPayload,
+                attack.payload,
+                attack.metadata,
+                "module",
+                blocking,
+                attack.stack,
+                attack.user);
     }
 }

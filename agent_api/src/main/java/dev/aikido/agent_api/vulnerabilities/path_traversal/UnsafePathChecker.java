@@ -11,32 +11,9 @@ public final class UnsafePathChecker {
     private static final Pattern CURRENT_DIR_PATTERN = Pattern.compile("/(\\./)+");
 
     private static final List<String> LINUX_ROOT_FOLDERS = Arrays.asList(
-            "/bin/",
-            "/boot/",
-            "/dev/",
-            "/etc/",
-            "/home/",
-            "/init/",
-            "/lib/",
-            "/media/",
-            "/mnt/",
-            "/opt/",
-            "/proc/",
-            "/root/",
-            "/run/",
-            "/sbin/",
-            "/srv/",
-            "/sys/",
-            "/tmp/",
-            "/usr/",
-            "/var/",
-            "/app/",
-            "/code/"
-    );
-    private static final List<String> DANGEROUS_PATH_STARTS = Arrays.asList(
-            "c:/",
-            "c:\\"
-    );
+            "/bin/", "/boot/", "/dev/", "/etc/", "/home/", "/init/", "/lib/", "/media/", "/mnt/", "/opt/", "/proc/",
+            "/root/", "/run/", "/sbin/", "/srv/", "/sys/", "/tmp/", "/usr/", "/var/", "/app/", "/code/");
+    private static final List<String> DANGEROUS_PATH_STARTS = Arrays.asList("c:/", "c:\\");
 
     public static boolean startsWithUnsafePath(String filePathRaw) {
         String filePath = normalizePath(filePathRaw.toLowerCase());

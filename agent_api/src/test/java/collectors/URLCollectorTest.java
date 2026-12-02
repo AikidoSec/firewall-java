@@ -1,20 +1,19 @@
 package collectors;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import dev.aikido.agent_api.collectors.URLCollector;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.storage.HostnamesStore;
 import dev.aikido.agent_api.storage.PendingHostnamesStore;
+import java.io.IOException;
+import java.net.URL;
+import java.util.Set;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import utils.EmptySampleContextObject;
-
-import java.io.IOException;
-import java.net.URL;
-import java.util.Set;
-
-import static org.junit.jupiter.api.Assertions.*;
 
 public class URLCollectorTest {
     @BeforeAll
@@ -22,10 +21,12 @@ public class URLCollectorTest {
         Context.set(null);
         HostnamesStore.clear();
     }
+
     @AfterAll
     static void afterAll() {
         cleanup();
     }
+
     @BeforeEach
     void beforeEach() {
         cleanup();

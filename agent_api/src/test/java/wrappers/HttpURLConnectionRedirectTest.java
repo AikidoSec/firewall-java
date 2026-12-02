@@ -1,27 +1,29 @@
 package wrappers;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.storage.HostnamesStore;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import utils.EmptySampleContextObject;
-
-import java.net.HttpURLConnection;
-import java.net.URL;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class HttpURLConnectionRedirectTest {
 
     private static final String SSRF_TEST = "http://ssrf-redirects.testssandbox.com/ssrf-test";
     private static final String SSRF_TEST_DOMAIN = "http://ssrf-redirects.testssandbox.com/ssrf-test-domain";
     private static final String SSRF_TEST_TWICE = "http://ssrf-redirects.testssandbox.com/ssrf-test-twice";
-    private static final String SSRF_TEST_DOMAIN_TWICE = "http://ssrf-redirects.testssandbox.com/ssrf-test-domain-twice";
-    private static final String CROSS_DOMAIN_TEST = "http://firewallssrfredirects-env-2.eba-7ifve22q.eu-north-1.elasticbeanstalk.com/ssrf-test";
-    private static final String CROSS_DOMAIN_TEST_DOMAIN_TWICE = "http://firewallssrfredirects-env-2.eba-7ifve22q.eu-north-1.elasticbeanstalk.com/ssrf-test-domain-twice";
+    private static final String SSRF_TEST_DOMAIN_TWICE =
+            "http://ssrf-redirects.testssandbox.com/ssrf-test-domain-twice";
+    private static final String CROSS_DOMAIN_TEST =
+            "http://firewallssrfredirects-env-2.eba-7ifve22q.eu-north-1.elasticbeanstalk.com/ssrf-test";
+    private static final String CROSS_DOMAIN_TEST_DOMAIN_TWICE =
+            "http://firewallssrfredirects-env-2.eba-7ifve22q.eu-north-1.elasticbeanstalk.com/ssrf-test-domain-twice";
 
     @BeforeAll
     static void cleanup() {
@@ -29,6 +31,7 @@ public class HttpURLConnectionRedirectTest {
         HostnamesStore.clear();
         ServiceConfigStore.updateBlocking(true);
     }
+
     @AfterAll
     static void afterAll() {
         cleanup();

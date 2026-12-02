@@ -1,9 +1,10 @@
 package vulnerabilities;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import dev.aikido.agent_api.vulnerabilities.sql_injection.Dialect;
 import dev.aikido.agent_api.vulnerabilities.sql_injection.WasmSQLInterface;
-import org.junit.jupiter.api.Test;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -11,9 +12,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Test;
 
 public class WasmSQLInterfaceTest {
     @Test
@@ -21,20 +20,9 @@ public class WasmSQLInterfaceTest {
         Dialect postgresql = new Dialect("postgresql");
         assertTrue(WasmSQLInterface.initialize());
 
-        assertTrue(
-                WasmSQLInterface.detectSqlInjection(
-                        "SELECT * FROM users WHERE id = '1' OR 1=1",
-                        "1' OR 1=1",
-                        postgresql
-                )
-        );
-        assertFalse(
-                WasmSQLInterface.detectSqlInjection(
-                        "SELECT * FROM users WHERE id = '1'",
-                        "1",
-                        postgresql
-                )
-        );
+        assertTrue(WasmSQLInterface.detectSqlInjection(
+                "SELECT * FROM users WHERE id = '1' OR 1=1", "1' OR 1=1", postgresql));
+        assertFalse(WasmSQLInterface.detectSqlInjection("SELECT * FROM users WHERE id = '1'", "1", postgresql));
     }
 
     @Test
@@ -45,9 +33,7 @@ public class WasmSQLInterfaceTest {
             List<Callable<Boolean>> calls = new ArrayList<>();
             for (int i = 0; i < 64; i++) {
                 calls.add(() -> WasmSQLInterface.detectSqlInjection(
-                        "SELECT * FROM users WHERE id = '1' OR 1=1",
-                        "1' OR 1=1",
-                        new Dialect("mysql")));
+                        "SELECT * FROM users WHERE id = '1' OR 1=1", "1' OR 1=1", new Dialect("mysql")));
             }
             for (Future<Boolean> call : executor.invokeAll(calls)) {
                 assertTrue(get(call));

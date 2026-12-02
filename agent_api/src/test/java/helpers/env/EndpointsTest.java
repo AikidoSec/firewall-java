@@ -1,15 +1,11 @@
 package helpers.env;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import dev.aikido.agent_api.helpers.env.Endpoints;
 import dev.aikido.agent_api.helpers.env.Token;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.AfterEach;
 import org.junitpioneer.jupiter.SetEnvironmentVariable;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
 
 public class EndpointsTest {
     @Test
@@ -59,6 +55,7 @@ public class EndpointsTest {
         String result = Endpoints.getAikidoRealtimeEndpoint(null);
         assertEquals("https://guard.aikido.dev/", result);
     }
+
     @Test
     @SetEnvironmentVariable(key = "AIKIDO_REALTIME_ENDPOINT", value = "https://realtime.aikido.dev/")
     public void testGetAikidoRealtimeEndpoint_WithCustomEndpointWithTrailingSlash() {

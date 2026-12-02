@@ -3,7 +3,6 @@ package dev.aikido.agent_api.helpers.net;
 import inet.ipaddr.IPAddress;
 import inet.ipaddr.IPAddressString;
 import inet.ipaddr.ipv4.IPv4Address;
-
 import java.util.Collection;
 import java.util.List;
 

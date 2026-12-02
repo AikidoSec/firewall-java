@@ -1,31 +1,33 @@
 package wrappers;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
+import java.io.FileNotFoundException;
+import java.io.FileReader;
+import java.io.FileWriter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import utils.EmptySampleContextObject;
 
-import java.io.FileNotFoundException;
-import java.io.FileReader;
-import java.io.FileWriter;
-
-import static org.junit.jupiter.api.Assertions.*;
-
 public class FileReaderWriterTest {
     @AfterEach
     void cleanup() {
         Context.set(null);
     }
+
     @BeforeEach
     void clearThreadCache() {
         cleanup();
         String prop = System.getProperty("AIK_INTERNAL_coverage_run");
-        Assumptions.assumeFalse(prop != null && prop.equals("1"), "With coverage enabled we skip File(...) test cases.");
+        Assumptions.assumeFalse(
+                prop != null && prop.equals("1"), "With coverage enabled we skip File(...) test cases.");
         ServiceConfigStore.updateBlocking(true);
     }
+
     private void setContextAndLifecycle(String url) {
         Context.set(new EmptySampleContextObject(url));
     }
@@ -44,7 +46,7 @@ public class FileReaderWriterTest {
             new FileReader("/var/../file.txt");
         });
         assertEquals("Aikido Zen has blocked Path Traversal", exception2.getMessage());
-        
+
         cleanup();
         assertThrows(FileNotFoundException.class, () -> {
             new FileReader("/var/../file.txt");
@@ -71,5 +73,4 @@ public class FileReaderWriterTest {
             new FileWriter("/var/../file.txt");
         });
     }
-
 }

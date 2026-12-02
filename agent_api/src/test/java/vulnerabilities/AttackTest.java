@@ -1,14 +1,13 @@
 package vulnerabilities;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import dev.aikido.agent_api.context.User;
 import dev.aikido.agent_api.vulnerabilities.Attack;
 import dev.aikido.agent_api.vulnerabilities.Vulnerabilities;
-import org.junit.jupiter.api.Test;
-
 import java.util.HashMap;
 import java.util.Map;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import org.junit.jupiter.api.Test;
 
 public class AttackTest {
 
@@ -25,7 +24,8 @@ public class AttackTest {
         User user = new User("id", "name", "1.1.1.1", 0);
 
         // Act
-        Attack attack = new Attack(operation, Vulnerabilities.SQL_INJECTION, source, pathToPayload, metadata, payload, stack, user);
+        Attack attack = new Attack(
+                operation, Vulnerabilities.SQL_INJECTION, source, pathToPayload, metadata, payload, stack, user);
 
         // Assert
         assertEquals(operation, attack.operation);
@@ -38,8 +38,7 @@ public class AttackTest {
         assertEquals(user, attack.user);
         assertEquals(
                 "{\"operation\":\"SQL Injection\",\"kind\":\"sql_injection\",\"source\":\"User Input\",\"pathToPayload\":\"/api/vulnerable\",\"metadata\":{\"userId\":\"123\"},\"payload\":\"SELECT * FROM users WHERE id \\u003d 1\",\"stack\":\"Stack trace here\",\"user\":{\"id\":\"id\",\"name\":\"name\",\"lastIpAddress\":\"1.1.1.1\",\"firstSeenAt\":0,\"lastSeenAt\":0}}",
-                attack.toString()
-        );
+                attack.toString());
     }
 
     @Test
@@ -54,7 +53,8 @@ public class AttackTest {
         User user = new User("123", "name", "1.1.1.1", 0);
 
         // Act
-        Attack attack = new Attack(operation, Vulnerabilities.SQL_INJECTION, source, pathToPayload, metadata, payload, stack, user);
+        Attack attack = new Attack(
+                operation, Vulnerabilities.SQL_INJECTION, source, pathToPayload, metadata, payload, stack, user);
 
         // Assert
         assertEquals(operation, attack.operation);
@@ -65,8 +65,7 @@ public class AttackTest {
         assertEquals(payload, attack.payload);
         assertEquals(stack, attack.stack);
         assertEquals(
-            "{\"operation\":\"XSS Attack\",\"kind\":\"sql_injection\",\"source\":\"User Input\",\"pathToPayload\":\"/api/vulnerable\",\"metadata\":{},\"payload\":\"\\u003cscript\\u003ealert(\\u0027XSS\\u0027);\\u003c/script\\u003e\",\"stack\":\"Stack trace here\",\"user\":{\"id\":\"123\",\"name\":\"name\",\"lastIpAddress\":\"1.1.1.1\",\"firstSeenAt\":0,\"lastSeenAt\":0}}",
-                attack.toString()
-        );
+                "{\"operation\":\"XSS Attack\",\"kind\":\"sql_injection\",\"source\":\"User Input\",\"pathToPayload\":\"/api/vulnerable\",\"metadata\":{},\"payload\":\"\\u003cscript\\u003ealert(\\u0027XSS\\u0027);\\u003c/script\\u003e\",\"stack\":\"Stack trace here\",\"user\":{\"id\":\"123\",\"name\":\"name\",\"lastIpAddress\":\"1.1.1.1\",\"firstSeenAt\":0,\"lastSeenAt\":0}}",
+                attack.toString());
     }
 }

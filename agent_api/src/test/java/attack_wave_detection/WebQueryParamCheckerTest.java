@@ -1,14 +1,13 @@
 package attack_wave_detection;
 
-import dev.aikido.agent_api.vulnerabilities.attack_wave_detection.WebQueryParamChecker;
-import org.junit.jupiter.api.Test;
-
-import java.util.HashMap;
-import java.util.List;
-
 import static dev.aikido.agent_api.vulnerabilities.attack_wave_detection.WebQueryParamChecker.queryParamsContainDangerousPayload;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.aikido.agent_api.vulnerabilities.attack_wave_detection.WebQueryParamChecker;
+import java.util.HashMap;
+import java.util.List;
+import org.junit.jupiter.api.Test;
 
 public class WebQueryParamCheckerTest {
     @Test
@@ -90,24 +89,20 @@ public class WebQueryParamCheckerTest {
             queryStrings.put("utmCampaign", List.of("test"));
             queryStrings.put("utmTerm", List.of("sql_injection"));
             assertTrue(
-                WebQueryParamChecker.queryParamsContainDangerousPayload(queryStrings),
-                "Expected '" + str + "' to match patterns"
-            );
+                    WebQueryParamChecker.queryParamsContainDangerousPayload(queryStrings),
+                    "Expected '" + str + "' to match patterns");
         }
     }
 
     @Test
     void testDoesNotDetectSafePatterns() {
-        String[] nonMatchingQueryElements = {
-            "google.de", "some-string", "1", ""
-        };
+        String[] nonMatchingQueryElements = {"google.de", "some-string", "1", ""};
         for (String str : nonMatchingQueryElements) {
             HashMap<String, List<String>> queryStrings = new HashMap<>();
             queryStrings.put("test", List.of(str));
             assertFalse(
-                WebQueryParamChecker.queryParamsContainDangerousPayload(queryStrings),
-                "Expected '" + str + "' to NOT match patterns"
-            );
+                    WebQueryParamChecker.queryParamsContainDangerousPayload(queryStrings),
+                    "Expected '" + str + "' to NOT match patterns");
         }
     }
 
@@ -115,16 +110,14 @@ public class WebQueryParamCheckerTest {
     void testHandlesEmptyQueryObject() {
         HashMap<String, List<String>> emptyQuery = new HashMap<>();
         assertFalse(
-            WebQueryParamChecker.queryParamsContainDangerousPayload(emptyQuery),
-            "Expected empty query to NOT match injection patterns"
-        );
+                WebQueryParamChecker.queryParamsContainDangerousPayload(emptyQuery),
+                "Expected empty query to NOT match injection patterns");
     }
 
     @Test
     void testHandlesNullQueryObject() {
         assertFalse(
-            WebQueryParamChecker.queryParamsContainDangerousPayload(null),
-            "Expected null query to NOT match injection patterns"
-        );
+                WebQueryParamChecker.queryParamsContainDangerousPayload(null),
+                "Expected null query to NOT match injection patterns");
     }
 }

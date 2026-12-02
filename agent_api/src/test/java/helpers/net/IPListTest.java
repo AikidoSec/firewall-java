@@ -1,16 +1,15 @@
 package helpers.net;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import dev.aikido.agent_api.helpers.net.IPList;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.*;
 
 public class IPListTest {
     private IPList blocklist;
@@ -210,8 +209,23 @@ public class IPListTest {
         blocklist.add("0.0.0.0/0");
         blocklist.add("::/0");
         List<String> malformedLookups = Arrays.asList(
-                null, "", " ", "abc", "1.2.3.4.5", "999.1.1.1", "1.2.3.401-", "::ffff:186.3.320-.183",
-                "-", "*", "/8", "[", "[]", "%", "::%", "1::2::3", "\u0661.0.0.1");
+                null,
+                "",
+                " ",
+                "abc",
+                "1.2.3.4.5",
+                "999.1.1.1",
+                "1.2.3.401-",
+                "::ffff:186.3.320-.183",
+                "-",
+                "*",
+                "/8",
+                "[",
+                "[]",
+                "%",
+                "::%",
+                "1::2::3",
+                "\u0661.0.0.1");
         for (String ip : malformedLookups) {
             assertDoesNotThrow(() -> blocklist.matches(ip), String.valueOf(ip));
         }

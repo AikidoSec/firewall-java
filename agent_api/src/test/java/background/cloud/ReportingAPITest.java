@@ -1,5 +1,7 @@
 package background.cloud;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpServer;
 import dev.aikido.agent_api.background.cloud.AgentHeaders;
@@ -7,22 +9,20 @@ import dev.aikido.agent_api.background.cloud.api.APIResponse;
 import dev.aikido.agent_api.background.cloud.api.ReportingApiHTTP;
 import dev.aikido.agent_api.helpers.env.Token;
 import dev.aikido.agent_api.storage.service_configuration.ParsedFirewallLists;
+import java.net.InetSocketAddress;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junitpioneer.jupiter.SetEnvironmentVariable;
 import org.junitpioneer.jupiter.StdIo;
 import org.junitpioneer.jupiter.StdOut;
 
-import java.net.InetSocketAddress;
-import java.util.List;
-import java.util.Optional;
-import java.util.concurrent.CopyOnWriteArrayList;
-
-import static org.junit.jupiter.api.Assertions.*;
-
 @SetEnvironmentVariable(key = "AIKIDO_LOG_LEVEL", value = "trace")
 public class ReportingAPITest {
     ReportingApiHTTP api;
+
     @BeforeEach
     public void setup() {
         api = new ReportingApiHTTP("http://localhost:5000/", 2, new Token("token"));
@@ -36,6 +36,7 @@ public class ReportingAPITest {
         assertTrue(res.get().block());
         assertEquals(3, res.get().endpoints().size());
     }
+
     @Test
     public void testTimeoutInvalid() {
         api = new ReportingApiHTTP("http://localhost:5000/delayed/4/", 3, new Token("token")); // Allowed delay
@@ -50,6 +51,7 @@ public class ReportingAPITest {
         assertTrue(res.get().block());
         assertEquals(3, res.get().endpoints().size());
     }
+
     @Test
     @StdIo
     public void testFetchNewConfigInvalidEndpoint(StdOut out) {
@@ -57,9 +59,10 @@ public class ReportingAPITest {
         Optional<APIResponse> res = api.fetchNewConfig();
         assertEquals(Optional.empty(), res);
         assertTrue(
-                out.capturedString().contains("DEBUG dev.aikido.agent_api.background.cloud.api.ReportingApiHTTP: Error while fetching new config from cloud"),
-                "Failed, string not in " + out.capturedString()
-        );
+                out.capturedString()
+                        .contains(
+                                "DEBUG dev.aikido.agent_api.background.cloud.api.ReportingApiHTTP: Error while fetching new config from cloud"),
+                "Failed, string not in " + out.capturedString());
     }
 
     @Test
@@ -69,10 +72,12 @@ public class ReportingAPITest {
         Optional<ReportingApiHTTP.APIListsResponse> res = api.fetchBlockedLists();
         assertEquals(Optional.empty(), res);
         assertTrue(
-                out.capturedString().contains("DEBUG dev.aikido.agent_api.background.cloud.api.ReportingApiHTTP: Failed to fetch blocked lists"),
-                "Failed, string not in " + out.capturedString()
-        );
+                out.capturedString()
+                        .contains(
+                                "DEBUG dev.aikido.agent_api.background.cloud.api.ReportingApiHTTP: Failed to fetch blocked lists"),
+                "Failed, string not in " + out.capturedString());
     }
+
     @Test
     public void testListsResponse() {
         Optional<ReportingApiHTTP.APIListsResponse> res = api.fetchBlockedLists();
@@ -84,7 +89,8 @@ public class ReportingAPITest {
 
         assertEquals(1, res.get().monitoredIPAddresses().size());
         assertEquals("geoip", res.get().monitoredIPAddresses().get(0).source());
-        assertEquals("should not be blocked", res.get().monitoredIPAddresses().get(0).description());
+        assertEquals(
+                "should not be blocked", res.get().monitoredIPAddresses().get(0).description());
         assertEquals("5.6.7.8", res.get().monitoredIPAddresses().get(0).ips().get(0));
 
         assertNull(res.get().allowedIPAddresses());
@@ -114,7 +120,8 @@ public class ReportingAPITest {
         });
         server.start();
         try {
-            api = new ReportingApiHTTP("http://localhost:" + server.getAddress().getPort() + "/", 2, new Token("token"));
+            api = new ReportingApiHTTP(
+                    "http://localhost:" + server.getAddress().getPort() + "/", 2, new Token("token"));
             api.fetchNewConfig();
             api.fetchBlockedLists();
         } finally {

@@ -7,7 +7,6 @@ import dev.aikido.agent_api.background.cloud.api.ReportingApiHTTP;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
-
 import java.util.Optional;
 import java.util.TimerTask;
 
@@ -22,19 +21,21 @@ public class RealtimeTask extends TimerTask {
     private final RealtimeAPI realtimeApi;
     private final ReportingApiHTTP reportingApi;
     private Optional<Long> configLastUpdatedAt;
+
     public RealtimeTask(RealtimeAPI realtimeApi, ReportingApiHTTP reportingApi) {
         this.realtimeApi = realtimeApi;
         this.reportingApi = reportingApi;
         this.configLastUpdatedAt = Optional.empty();
     }
+
     @Override
     public void run() {
         logger.debug("Running realtime task, config last updated at: %s", configLastUpdatedAt);
         Optional<RealtimeAPI.ConfigResponse> res = realtimeApi.getConfig();
 
-        if(res.isPresent()) {
+        if (res.isPresent()) {
             long configAccordingToCloudUpdatedAt = res.get().configUpdatedAt();
-            if(configLastUpdatedAt.isEmpty() || configLastUpdatedAt.get() < configAccordingToCloudUpdatedAt) {
+            if (configLastUpdatedAt.isEmpty() || configLastUpdatedAt.get() < configAccordingToCloudUpdatedAt) {
                 // Store new time of last update
                 configLastUpdatedAt = Optional.of(configAccordingToCloudUpdatedAt);
 

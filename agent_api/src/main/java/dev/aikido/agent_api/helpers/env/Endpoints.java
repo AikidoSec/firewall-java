@@ -2,6 +2,7 @@ package dev.aikido.agent_api.helpers.env;
 
 public final class Endpoints {
     private Endpoints() {}
+
     public static String getAikidoAPIEndpoint(Token token) {
         String endpoint = System.getenv("AIKIDO_ENDPOINT");
         if (endpoint != null && !endpoint.isEmpty()) {
@@ -23,7 +24,7 @@ public final class Endpoints {
             default -> "https://guard.aikido.dev/";
         };
     }
-    
+
     public static String getAikidoRealtimeEndpoint(Token token) {
         String endpoint = System.getenv("AIKIDO_REALTIME_ENDPOINT");
         if (endpoint != null && !endpoint.isEmpty()) {

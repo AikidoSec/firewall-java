@@ -1,13 +1,12 @@
 package context;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import dev.aikido.agent_api.context.SpringMVCContextObject;
+import java.util.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junitpioneer.jupiter.SetEnvironmentVariable;
-
-import java.util.*;
-
-import static org.junit.jupiter.api.Assertions.*;
 
 class SpringMVCContextObjectTest {
 
@@ -16,16 +15,26 @@ class SpringMVCContextObjectTest {
     @BeforeEach
     void setUp() {
         springContextObject = new SpringMVCContextObject(
-                "GET", new StringBuffer("http://localhost/test"), "192.168.1.1", Map.of(), new HashMap<>(), new HashMap<>(), null
-        );
+                "GET",
+                new StringBuffer("http://localhost/test"),
+                "192.168.1.1",
+                Map.of(),
+                new HashMap<>(),
+                new HashMap<>(),
+                null);
     }
 
     @Test
     void testGetRouteWithSlashTest() {
         // Act
         springContextObject = new SpringMVCContextObject(
-                "GET", new StringBuffer("http://localhost/test"), "192.168.1.1", Map.of(), new HashMap<>(), new HashMap<>(), "a=b"
-        );
+                "GET",
+                new StringBuffer("http://localhost/test"),
+                "192.168.1.1",
+                Map.of(),
+                new HashMap<>(),
+                new HashMap<>(),
+                "a=b");
 
         // Assert
         assertEquals("http://localhost/test?a=b", springContextObject.getUrl());
@@ -36,8 +45,13 @@ class SpringMVCContextObjectTest {
     void testGetRouteWithNumbers() {
         // Act
         springContextObject = new SpringMVCContextObject(
-                "GET", new StringBuffer("http://localhost/api/dog/28632"), "192.168.1.1", Map.of(), new HashMap<>(), new HashMap<>(), ""
-        );
+                "GET",
+                new StringBuffer("http://localhost/api/dog/28632"),
+                "192.168.1.1",
+                Map.of(),
+                new HashMap<>(),
+                new HashMap<>(),
+                "");
 
         // Assert
         assertEquals("http://localhost/api/dog/28632", springContextObject.getUrl());
@@ -59,8 +73,13 @@ class SpringMVCContextObjectTest {
         headers.put("x-forwarded-for", forwardedForValues.elements());
 
         springContextObject = new SpringMVCContextObject(
-                "GET", new StringBuffer("http://localhost/api/dog/28632"), "192.168.1.1", Map.of(), new HashMap<>(), headers, null
-        );
+                "GET",
+                new StringBuffer("http://localhost/api/dog/28632"),
+                "192.168.1.1",
+                Map.of(),
+                new HashMap<>(),
+                headers,
+                null);
 
         assertEquals(1, springContextObject.getHeaders().size());
         assertEquals("1.2.3.4", springContextObject.getRemoteAddress());
@@ -75,8 +94,13 @@ class SpringMVCContextObjectTest {
         headers.put("x-forwarded-for", forwardedForValues.elements());
 
         springContextObject = new SpringMVCContextObject(
-                "GET", new StringBuffer("http://localhost/api/dog/28632"), "192.168.1.1", Map.of(), new HashMap<>(), headers, null
-        );
+                "GET",
+                new StringBuffer("http://localhost/api/dog/28632"),
+                "192.168.1.1",
+                Map.of(),
+                new HashMap<>(),
+                headers,
+                null);
 
         assertEquals(1, springContextObject.getHeaders().size());
         assertEquals("192.168.1.1", springContextObject.getRemoteAddress());
@@ -91,8 +115,13 @@ class SpringMVCContextObjectTest {
         headers.put("x-forwarded-for", forwardedForValues.elements());
 
         springContextObject = new SpringMVCContextObject(
-                "GET", new StringBuffer("http://localhost/api/dog/28632"), "192.168.1.1", Map.of(), new HashMap<>(), headers, null
-        );
+                "GET",
+                new StringBuffer("http://localhost/api/dog/28632"),
+                "192.168.1.1",
+                Map.of(),
+                new HashMap<>(),
+                headers,
+                null);
 
         assertEquals(1, springContextObject.getHeaders().size());
         assertEquals("192.168.1.1", springContextObject.getRemoteAddress());

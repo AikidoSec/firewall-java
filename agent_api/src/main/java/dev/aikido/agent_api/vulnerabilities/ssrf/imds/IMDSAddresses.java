@@ -4,6 +4,7 @@ import dev.aikido.agent_api.helpers.net.IPList;
 
 public final class IMDSAddresses {
     private IMDSAddresses() {}
+
     private static final IPList imdsAddresses = new IPList();
 
     static {

@@ -6,7 +6,6 @@ import dev.aikido.agent_api.helpers.net.Hostname;
 import dev.aikido.agent_api.helpers.net.IPAddress;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.ServiceConfiguration;
-
 import java.util.List;
 import java.util.Map;
 
@@ -15,6 +14,7 @@ import java.util.Map;
  */
 public final class GetManagerInfo {
     private GetManagerInfo() {}
+
     public record ManagerInfo(
             boolean dryMode,
             String hostname,
@@ -27,12 +27,12 @@ public final class GetManagerInfo {
             OS os,
             boolean preventedPrototypePollution,
             String nodeEnv,
-            Platform platform
-    ) {}
-
+            Platform platform) {}
 
     public record OS(String name, String version) {}
+
     private static final OS OS_INFO;
+
     static {
         String osName = System.getProperty("os.name");
         String osVersion = System.getProperty("os.version");
@@ -40,13 +40,14 @@ public final class GetManagerInfo {
     }
 
     public record Platform(String name, String version) {}
+
     private static final Platform PLATFORM_INFO;
+
     static {
         String jvmName = System.getProperty("java.vm.name");
         String jvmVersion = System.getProperty("java.version");
         PLATFORM_INFO = new Platform(jvmName, jvmVersion);
     }
-
 
     public static String getHostname() {
         String instanceName = InstanceName.fromEnv();
@@ -60,18 +61,18 @@ public final class GetManagerInfo {
     public static ManagerInfo getManagerInfo() {
         ServiceConfiguration serviceConfig = ServiceConfigStore.getConfig();
         return new ManagerInfo(
-            !serviceConfig.isBlockingEnabled(), // dryMode
-            getHostname(), // hostname
-            Config.pkgVersion, // version
-            "firewall-java", // library
-            IPAddress.get(), // ipAddress
-            Map.of(), // packages (FIX LATER)
-            null, // serverless is not supported for Java
-            List.of(), // stack
-            OS_INFO, // os
-            false, // preventedPrototypePollution, should be removed from API
-            "", // nodeEnv
-            PLATFORM_INFO // platform info
-        );
+                !serviceConfig.isBlockingEnabled(), // dryMode
+                getHostname(), // hostname
+                Config.pkgVersion, // version
+                "firewall-java", // library
+                IPAddress.get(), // ipAddress
+                Map.of(), // packages (FIX LATER)
+                null, // serverless is not supported for Java
+                List.of(), // stack
+                OS_INFO, // os
+                false, // preventedPrototypePollution, should be removed from API
+                "", // nodeEnv
+                PLATFORM_INFO // platform info
+                );
     }
 }

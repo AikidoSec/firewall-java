@@ -1,12 +1,13 @@
 package dev.aikido.agent_api.background.cloud.api;
 
+import static dev.aikido.agent_api.background.cloud.SSLContextHelper.createDefaultSSLContext;
+
 import com.google.gson.Gson;
 import dev.aikido.agent_api.background.cloud.AgentHeaders;
 import dev.aikido.agent_api.background.cloud.api.events.APIEvent;
 import dev.aikido.agent_api.helpers.env.Token;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
-
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
@@ -18,14 +19,13 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.zip.GZIPInputStream;
 
-import static dev.aikido.agent_api.background.cloud.SSLContextHelper.createDefaultSSLContext;
-
 public class ReportingApiHTTP extends ReportingApi {
     private final Logger logger = LogManager.getLogger(ReportingApiHTTP.class);
     private final String reportingUrl;
     private final Token token;
     private final Gson gson = new Gson();
     private HttpClient httpClient;
+
     public ReportingApiHTTP(String reportingUrl, int timeoutInSec, Token token) {
         // Reporting URL should end with trailing slash for now.
         super(timeoutInSec);
@@ -90,13 +90,18 @@ public class ReportingApiHTTP extends ReportingApi {
             HttpRequest request = requestBuilder.build();
 
             // Send the request and get the response
-            HttpResponse<InputStream> httpResponse = getHttpClient().send(request, HttpResponse.BodyHandlers.ofInputStream());
+            HttpResponse<InputStream> httpResponse =
+                    getHttpClient().send(request, HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream body = httpResponse.body()) {
                 if (httpResponse.statusCode() != HttpURLConnection.HTTP_OK) {
                     return Optional.empty();
                 }
 
-                boolean gzipped = "gzip".equalsIgnoreCase(httpResponse.headers().firstValue("Content-Encoding").orElse(""));
+                boolean gzipped = "gzip"
+                        .equalsIgnoreCase(httpResponse
+                                .headers()
+                                .firstValue("Content-Encoding")
+                                .orElse(""));
                 try (InputStream inputStream = gzipped ? new GZIPInputStream(body) : body) {
                     return Optional.of(gson.fromJson(new InputStreamReader(inputStream), APIListsResponse.class));
                 }
@@ -124,27 +129,39 @@ public class ReportingApiHTTP extends ReportingApi {
         }
         return getUnsuccessfulAPIResponse("unknown_error");
     }
+
     private HttpRequest createHttpRequest(Optional<APIEvent> event, URI uri) {
         HttpRequest.Builder requestBuilder = HttpRequest.newBuilder()
-            .uri(uri) // Change to your target URL
-            .timeout(Duration.ofSeconds(timeoutInSec))
-            .header("Content-Type", "application/json") // Set Content-Type header
-            .header("Authorization", token.get()); // Set Authorization header
+                .uri(uri) // Change to your target URL
+                .timeout(Duration.ofSeconds(timeoutInSec))
+                .header("Content-Type", "application/json") // Set Content-Type header
+                .header("Authorization", token.get()); // Set Authorization header
         AgentHeaders.get().forEach(requestBuilder::header);
         if (event.isPresent()) {
             Gson gson = new Gson();
             String requestPayload = gson.toJson(event.get());
             logger.trace("New request payload: %s", requestPayload);
-            return requestBuilder.POST(HttpRequest.BodyPublishers.ofString(requestPayload)) // Set the request body
-                .build();
+            return requestBuilder
+                    .POST(HttpRequest.BodyPublishers.ofString(requestPayload)) // Set the request body
+                    .build();
         }
         return requestBuilder.build();
     }
+
     private static APIResponse getUnsuccessfulAPIResponse(String error) {
         return new APIResponse(
                 false, // Success
                 error,
-                0, null, null, null, false, null, false, false, null, 0 // Unimportant values.
-        );
+                0,
+                null,
+                null,
+                null,
+                false,
+                null,
+                false,
+                false,
+                null,
+                0 // Unimportant values.
+                );
     }
 }

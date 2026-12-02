@@ -1,13 +1,12 @@
 package dev.aikido.agent_api.storage.attack_wave_detector;
 
+import static dev.aikido.agent_api.vulnerabilities.attack_wave_detection.WebScanDetector.isWebScanner;
+
 import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.ratelimiting.LRUCache;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-
-import static dev.aikido.agent_api.vulnerabilities.attack_wave_detection.WebScanDetector.isWebScanner;
 
 public class AttackWaveDetector {
     private final LRUCache<String, Integer> suspiciousRequestsCounts;
@@ -18,12 +17,11 @@ public class AttackWaveDetector {
 
     public AttackWaveDetector() {
         this(
-            /* attackWaveThreshold, default: 15 requests */ 15,
-            /* attackWaveTimeFrame, default: 1 min */       60_000L,
-            /* minTimeBetweenEvents, default: 20 min */     20 * 60_000L,
-            /* maxLRUEntries, default: 10,000 entries */    10_000,
-            /* maxSamplesPerIP, default: 15 samples */ 15
-        );
+                /* attackWaveThreshold, default: 15 requests */ 15,
+                /* attackWaveTimeFrame, default: 1 min */ 60_000L,
+                /* minTimeBetweenEvents, default: 20 min */ 20 * 60_000L,
+                /* maxLRUEntries, default: 10,000 entries */ 10_000,
+                /* maxSamplesPerIP, default: 15 samples */ 15);
     }
 
     /**
@@ -32,8 +30,12 @@ public class AttackWaveDetector {
      * @param minTimeBetweenEvents Minimum time before reporting a new event for the same ip
      * @param maxLRUEntries        Maximum number of entries in the LRU cache
      */
-    public AttackWaveDetector(int attackWaveThreshold, long attackWaveTimeFrame,
-                              long minTimeBetweenEvents, int maxLRUEntries, int maxSamplesPerIP) {
+    public AttackWaveDetector(
+            int attackWaveThreshold,
+            long attackWaveTimeFrame,
+            long minTimeBetweenEvents,
+            int maxLRUEntries,
+            int maxSamplesPerIP) {
         this.attackWaveThreshold = attackWaveThreshold;
         this.maxSamplesPerIP = maxSamplesPerIP;
         this.suspiciousRequestsCounts = new LRUCache<>(maxLRUEntries, attackWaveTimeFrame);
@@ -90,6 +92,7 @@ public class AttackWaveDetector {
     }
 
     public record Sample(String method, String url) {}
+
     private void trackSample(String ip, String method, String url) {
         List<Sample> samples = getSamplesForIp(ip);
         if (samples.size() >= this.maxSamplesPerIP) {

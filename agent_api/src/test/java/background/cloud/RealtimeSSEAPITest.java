@@ -1,13 +1,12 @@
 package background.cloud;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import com.sun.net.httpserver.HttpServer;
 import dev.aikido.agent_api.background.cloud.AgentHeaders;
 import dev.aikido.agent_api.background.cloud.RealtimeSSEAPI;
 import dev.aikido.agent_api.background.cloud.SSEParser;
 import dev.aikido.agent_api.helpers.env.Token;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -19,8 +18,8 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-
-import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 
 public class RealtimeSSEAPITest {
     private HttpServer server;
@@ -268,8 +267,10 @@ public class RealtimeSSEAPITest {
         long gap2 = hitTimestamps.get(2) - hitTimestamps.get(1);
         long gap3 = hitTimestamps.get(3) - hitTimestamps.get(2);
 
-        assertTrue(gap2 > gap1 * 1.2, "expected gap2 (" + gap2 + "ms) to be noticeably larger than gap1 (" + gap1 + "ms)");
-        assertTrue(gap3 > gap2 * 1.2, "expected gap3 (" + gap3 + "ms) to be noticeably larger than gap2 (" + gap2 + "ms)");
+        assertTrue(
+                gap2 > gap1 * 1.2, "expected gap2 (" + gap2 + "ms) to be noticeably larger than gap1 (" + gap1 + "ms)");
+        assertTrue(
+                gap3 > gap2 * 1.2, "expected gap3 (" + gap3 + "ms) to be noticeably larger than gap2 (" + gap2 + "ms)");
     }
 
     @Test
@@ -318,7 +319,8 @@ public class RealtimeSSEAPITest {
         long gapBeforeReset = hitTimestamps.get(3) - hitTimestamps.get(2);
         long gapAfterReset = hitTimestamps.get(4) - hitTimestamps.get(3);
 
-        assertTrue(gapAfterReset < gapBeforeReset,
+        assertTrue(
+                gapAfterReset < gapBeforeReset,
                 "expected backoff to reset after a stable connection instead of keep growing: gapBeforeReset="
                         + gapBeforeReset + "ms gapAfterReset=" + gapAfterReset + "ms");
     }

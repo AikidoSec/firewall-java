@@ -1,12 +1,11 @@
 package background.cloud;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import com.sun.net.httpserver.HttpServer;
 import dev.aikido.agent_api.background.cloud.api.ReportingApiHTTP;
 import dev.aikido.agent_api.background.cloud.api.events.APIEvent;
 import dev.aikido.agent_api.helpers.env.Token;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Timeout;
-
 import java.io.ByteArrayOutputStream;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -16,8 +15,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPOutputStream;
-
-import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 @Timeout(10)
 public class ReportingAPIResourceTest {
@@ -36,7 +35,8 @@ public class ReportingAPIResourceTest {
         });
         server.start();
         try {
-            ReportingApiHTTP api = new ReportingApiHTTP("http://127.0.0.1:" + server.getAddress().getPort() + "/", 2, new Token("token"));
+            ReportingApiHTTP api = new ReportingApiHTTP(
+                    "http://127.0.0.1:" + server.getAddress().getPort() + "/", 2, new Token("token"));
             record Event(String type) implements APIEvent {}
             for (int i = 0; i < 10; i++) {
                 assertTrue(api.fetchNewConfig().isPresent());
@@ -71,16 +71,19 @@ public class ReportingAPIResourceTest {
                 var disconnected = executor.submit(() -> {
                     try (var socket = server.accept()) {
                         socket.setSoTimeout(3000);
-                        var reader = new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+                        var reader = new java.io.BufferedReader(
+                                new java.io.InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
                         while (!reader.readLine().isEmpty()) {}
                         var output = socket.getOutputStream();
-                        output.write(("HTTP/1.1 " + status + "\r\nContent-Length: 1048576\r\n" + headers + "\r\n" + body)
-                                .getBytes(StandardCharsets.US_ASCII));
+                        output.write(
+                                ("HTTP/1.1 " + status + "\r\nContent-Length: 1048576\r\n" + headers + "\r\n" + body)
+                                        .getBytes(StandardCharsets.US_ASCII));
                         output.flush();
                         return socket.getInputStream().read();
                     }
                 });
-                ReportingApiHTTP api = new ReportingApiHTTP("http://localhost:" + server.getLocalPort() + "/", 1, new Token("token"));
+                ReportingApiHTTP api =
+                        new ReportingApiHTTP("http://localhost:" + server.getLocalPort() + "/", 1, new Token("token"));
                 assertTrue(api.fetchBlockedLists().isEmpty());
                 assertEquals(-1, disconnected.get(4, TimeUnit.SECONDS));
             } finally {
@@ -106,7 +109,8 @@ public class ReportingAPIResourceTest {
         });
         server.start();
         try {
-            ReportingApiHTTP api = new ReportingApiHTTP("http://127.0.0.1:" + server.getAddress().getPort() + "/", 2, new Token("token"));
+            ReportingApiHTTP api = new ReportingApiHTTP(
+                    "http://127.0.0.1:" + server.getAddress().getPort() + "/", 2, new Token("token"));
             assertEquals("bot", api.fetchBlockedLists().orElseThrow().blockedUserAgents());
         } finally {
             server.stop(0);

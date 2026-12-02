@@ -1,14 +1,13 @@
 package helpers;
 
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junitpioneer.jupiter.SetEnvironmentVariable;
+import static dev.aikido.agent_api.helpers.net.ProxyForwardedParser.getIpFromRequest;
+import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.HashMap;
 import java.util.List;
-
-import static dev.aikido.agent_api.helpers.net.ProxyForwardedParser.getIpFromRequest;
-import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junitpioneer.jupiter.SetEnvironmentVariable;
 
 class ProxyForwardedParserTest {
     private HashMap<String, List<String>> headers;

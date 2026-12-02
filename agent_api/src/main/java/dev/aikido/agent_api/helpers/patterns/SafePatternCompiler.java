@@ -4,8 +4,7 @@ import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
 public final class SafePatternCompiler {
-    private SafePatternCompiler() {
-    }
+    private SafePatternCompiler() {}
 
     public static Pattern compilePatternSafely(String regex, int flags) {
         if (regex == null || regex.isEmpty()) {

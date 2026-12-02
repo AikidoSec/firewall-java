@@ -1,17 +1,16 @@
 package wrappers;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.vulnerabilities.sql_injection.SQLInjectionException;
+import java.sql.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import utils.EmptySampleContextObject;
-
-import java.sql.*;
-
-import static org.junit.jupiter.api.Assertions.*;
 
 public class PostgresWrapperTest {
     private Connection connection;
@@ -21,6 +20,7 @@ public class PostgresWrapperTest {
         Context.set(null);
         ServiceConfigStore.updateBlocking(true);
     }
+
     @BeforeEach
     public void setUp() throws SQLException {
         // Connect to the PostgreSQL database
@@ -48,7 +48,7 @@ public class PostgresWrapperTest {
         Exception exception = assertThrows(SQLInjectionException.class, () -> {
             connection.prepareStatement("SELECT * FROM pets;").executeQuery();
         });
-        assertEquals("Aikido Zen has blocked SQL Injection, Dialect: PostgreSQL",  exception.getMessage());
+        assertEquals("Aikido Zen has blocked SQL Injection, Dialect: PostgreSQL", exception.getMessage());
     }
 
     @Test
@@ -78,7 +78,7 @@ public class PostgresWrapperTest {
         Exception exception = assertThrows(SQLInjectionException.class, () -> {
             connection.prepareStatement("SELECT * FROM pets;");
         });
-        assertEquals("Aikido Zen has blocked SQL Injection, Dialect: PostgreSQL",  exception.getMessage());
+        assertEquals("Aikido Zen has blocked SQL Injection, Dialect: PostgreSQL", exception.getMessage());
     }
 
     @Test
@@ -172,5 +172,4 @@ public class PostgresWrapperTest {
         });
         assertEquals("Aikido Zen has blocked SQL Injection, Dialect: PostgreSQL", exception.getMessage());
     }
-
 }

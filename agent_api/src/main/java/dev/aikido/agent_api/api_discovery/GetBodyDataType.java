@@ -1,17 +1,12 @@
 package dev.aikido.agent_api.api_discovery;
 
 import java.util.List;
-import java.util.Map;
 
 public final class GetBodyDataType {
     private GetBodyDataType() {}
 
-    private static final List<String> JSON_CONTENT_TYPES = List.of(
-            "application/json",
-            "application/vnd.api+json",
-            "application/csp-report",
-            "application/x-json"
-    );
+    private static final List<String> JSON_CONTENT_TYPES =
+            List.of("application/json", "application/vnd.api+json", "application/csp-report", "application/x-json");
 
     public static String getBodyDataType(String contentType) {
         if (contentType == null || contentType.isEmpty()) {

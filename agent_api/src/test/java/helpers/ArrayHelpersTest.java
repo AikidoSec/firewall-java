@@ -1,8 +1,9 @@
 package helpers;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import dev.aikido.agent_api.helpers.ArrayHelpers;
 import org.junit.jupiter.api.Test;
-import static org.junit.jupiter.api.Assertions.*;
 
 class ArrayHelpersTest {
 

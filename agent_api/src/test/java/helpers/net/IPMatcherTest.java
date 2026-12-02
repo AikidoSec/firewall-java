@@ -34,7 +34,9 @@ public class IPMatcherTest {
 
     // expand("192.168.0.%d/32", 3, 24) returns ["192.168.0.3/32", "192.168.0.24/32"]
     private static List<String> expand(String template, int... values) {
-        return Arrays.stream(values).mapToObj(value -> String.format(Locale.ROOT, template, value)).toList();
+        return Arrays.stream(values)
+                .mapToObj(value -> String.format(Locale.ROOT, template, value))
+                .toList();
     }
 
     private static List<String> expandRange(String template, int first, int last) {
@@ -83,8 +85,8 @@ public class IPMatcherTest {
 
     @Test
     public void checkWithSingleIpv4s() {
-        IPMatcher matcher = new IPMatcher(
-                expand("192.168.0.%d/32", 0, 3, 24, 52, 123, 124, 125, 170, 171, 222, 234, 255));
+        IPMatcher matcher =
+                new IPMatcher(expand("192.168.0.%d/32", 0, 3, 24, 52, 123, 124, 125, 170, 171, 222, 234, 255));
 
         assertMatches(matcher, "192.168.0.255", "192.168.0.24");
         assertNoMatch(matcher, "192.168.0.254", "192.168.0.1");
@@ -246,20 +248,13 @@ public class IPMatcherTest {
                 "2001:db8:1:ffff::1",
                 "2001:db8::f",
                 "[2001:db8::f]");
-        assertNoMatch(
-                matcher,
-                "192.168.0.0/16",
-                "192.168.1.1",
-                "2001:db8:2::1",
-                "not-an-address",
-                "192.168.0.999",
-                "");
+        assertNoMatch(matcher, "192.168.0.0/16", "192.168.1.1", "2001:db8:2::1", "not-an-address", "192.168.0.999", "");
     }
 
     @Test
     public void preservesEmbeddedIpv4AndMappedAddressForms() {
-        IPMatcher matcher = matcherOf(
-                "64:ff9b::192.0.2.1", "::ffff:127.0.0.1", "::ffff:0.0.0.0", "::ffff:0:0:0:0", "192.0.2.55");
+        IPMatcher matcher =
+                matcherOf("64:ff9b::192.0.2.1", "::ffff:127.0.0.1", "::ffff:0.0.0.0", "::ffff:0:0:0:0", "192.0.2.55");
 
         assertMatches(
                 matcher,

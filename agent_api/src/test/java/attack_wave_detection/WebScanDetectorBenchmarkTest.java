@@ -1,10 +1,10 @@
 package attack_wave_detection;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import dev.aikido.agent_api.vulnerabilities.attack_wave_detection.WebScanDetector;
 import org.junit.jupiter.api.Test;
 import utils.EmptySampleContextObject;
-
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WebScanDetectorBenchmarkTest {
 
@@ -24,8 +24,8 @@ class WebScanDetectorBenchmarkTest {
             WebScanDetector.isWebScanner(getTestContext("/", "GET", "1"), 200);
         }
         long end = System.nanoTime();
-        double timePerCheck = (double) (end - start) / iterations / 3 / 1_000_000; // Convert nanoseconds to milliseconds
-        assertTrue(timePerCheck < 0.007,
-            String.format("Took %.6fms per check (expected < 0.007ms)", timePerCheck));
+        double timePerCheck =
+                (double) (end - start) / iterations / 3 / 1_000_000; // Convert nanoseconds to milliseconds
+        assertTrue(timePerCheck < 0.007, String.format("Took %.6fms per check (expected < 0.007ms)", timePerCheck));
     }
 }

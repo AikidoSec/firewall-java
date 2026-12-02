@@ -1,19 +1,18 @@
 package api_discovery;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import com.google.gson.Gson;
 import dev.aikido.agent_api.api_discovery.APISpec;
 import dev.aikido.agent_api.api_discovery.DataSchemaItem;
 import dev.aikido.agent_api.api_discovery.DataSchemaType;
 import dev.aikido.agent_api.api_discovery.GetApiInfo;
 import dev.aikido.agent_api.context.ContextObject;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-
-import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 public class GetApiInfoTest {
 
@@ -37,9 +36,11 @@ public class GetApiInfoTest {
         public void setQuery(HashMap<String, List<String>> query) {
             this.query = query;
         }
+
         public void setMethod(String method) {
             this.method = method;
         }
+
         public void setUrl(String url) {
             this.url = url;
             this.route = url;
@@ -49,20 +50,26 @@ public class GetApiInfoTest {
     @Test
     public void testGetApiInfoWithFormEncodedContext() {
         Map<String, Object> body = new HashMap<>();
-        body.put("data1", Map.of(
-                "data2", List.of(Map.of("Help", true), Map.of("Help", true, "location", "Sea")),
-                "identifier", "hsfkjewhfwehgkjwehgkj",
-                "active", true
-        ));
-        body.put("user", Map.of(
-                "name", "John Doe",
-                "email", "john.doe@example.com"
-        ));
+        body.put(
+                "data1",
+                Map.of(
+                        "data2",
+                        List.of(Map.of("Help", true), Map.of("Help", true, "location", "Sea")),
+                        "identifier",
+                        "hsfkjewhfwehgkjwehgkj",
+                        "active",
+                        true));
+        body.put(
+                "user",
+                Map.of(
+                        "name", "John Doe",
+                        "email", "john.doe@example.com"));
 
         context.setMethod("GET");
         context.setUrl("/api/resource1");
         context.setBody(body);
-        HashMap<String, List<String>> headers = new HashMap<>(Map.of("content-type", List.of("application/x-www-form-urlencoded")));
+        HashMap<String, List<String>> headers =
+                new HashMap<>(Map.of("content-type", List.of("application/x-www-form-urlencoded")));
         context.setHeaders(headers);
         APISpec apiInfo = GetApiInfo.getApiInfo(context);
         assertNotNull(apiInfo);
@@ -114,13 +121,15 @@ public class GetApiInfoTest {
 
         assertEquals("form-urlencoded", apiInfo.body().type());
     }
+
     @Test
     public void testGetApiInfoWithJson() {
         Map<String, Object> body = new HashMap<>();
-        body.put("user", Map.of(
-                "name", "John Doe",
-                "email", "john.doe@example.com"
-        ));
+        body.put(
+                "user",
+                Map.of(
+                        "name", "John Doe",
+                        "email", "john.doe@example.com"));
 
         HashMap<String, List<String>> query = new HashMap<>();
         query.put("user2", List.of("a", "b"));
@@ -137,8 +146,12 @@ public class GetApiInfoTest {
         assertNotNull(apiInfo.query());
         Gson gson = new Gson();
         assertEquals("json", apiInfo.body().type());
-        assertEquals("{\"type\":\"object\",\"properties\":{\"user\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"optional\":false},\"email\":{\"type\":\"string\",\"optional\":false}},\"optional\":false}},\"optional\":false}", gson.toJson(apiInfo.body().schema()));
-        assertEquals("{\"type\":\"object\",\"properties\":{\"user2\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"optional\":false},\"optional\":false}},\"optional\":false}", gson.toJson(apiInfo.query()));
+        assertEquals(
+                "{\"type\":\"object\",\"properties\":{\"user\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"optional\":false},\"email\":{\"type\":\"string\",\"optional\":false}},\"optional\":false}},\"optional\":false}",
+                gson.toJson(apiInfo.body().schema()));
+        assertEquals(
+                "{\"type\":\"object\",\"properties\":{\"user2\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"optional\":false},\"optional\":false}},\"optional\":false}",
+                gson.toJson(apiInfo.query()));
         assertNull(apiInfo.auth());
     }
 
@@ -158,7 +171,9 @@ public class GetApiInfoTest {
         assertNull(apiInfo.body());
         assertNotNull(apiInfo.query());
         Gson gson = new Gson();
-        assertEquals("{\"type\":\"object\",\"properties\":{\"user2\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"optional\":false},\"optional\":false}},\"optional\":false}", gson.toJson(apiInfo.query()));
+        assertEquals(
+                "{\"type\":\"object\",\"properties\":{\"user2\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"optional\":false},\"optional\":false}},\"optional\":false}",
+                gson.toJson(apiInfo.query()));
         assertNull(apiInfo.auth());
     }
 
@@ -193,22 +208,29 @@ public class GetApiInfoTest {
         assertNull(apiInfo.query());
         assertNull(apiInfo.auth());
     }
+
     @Test
     public void testGetApiInfoWithInvalidHeader() {
         Map<String, Object> body = new HashMap<>();
-        body.put("data1", Map.of(
-                "data2", List.of(Map.of("Help", true), Map.of("Help", true, "location", "Sea")),
-                "identifier", "hsfkjewhfwehgkjwehgkj",
-                "active", true
-        ));
-        body.put("user", Map.of(
-                "name", "John Doe",
-                "email", "john.doe@example.com"
-        ));
+        body.put(
+                "data1",
+                Map.of(
+                        "data2",
+                        List.of(Map.of("Help", true), Map.of("Help", true, "location", "Sea")),
+                        "identifier",
+                        "hsfkjewhfwehgkjwehgkj",
+                        "active",
+                        true));
+        body.put(
+                "user",
+                Map.of(
+                        "name", "John Doe",
+                        "email", "john.doe@example.com"));
         context.setMethod("GET");
         context.setUrl("/api/resource1");
         context.setBody(body);
-        HashMap<String, List<String>> headers = new HashMap<>(Map.of("content-type", List.of("application/invalid-form-type")));
+        HashMap<String, List<String>> headers =
+                new HashMap<>(Map.of("content-type", List.of("application/invalid-form-type")));
         context.setHeaders(headers);
 
         APISpec apiInfo = GetApiInfo.getApiInfo(context);

@@ -1,12 +1,11 @@
 package attack_wave_detection;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import dev.aikido.agent_api.storage.attack_wave_detector.AttackWaveDetector;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import utils.EmptySampleContextObject;
-
-import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.*;
 
 class AttackWaveDetectorTest {
 
@@ -61,11 +60,9 @@ class AttackWaveDetectorTest {
         assertFalse(checkDetector(detector, "::1", true));
         assertFalse(checkDetector(detector, "::1", true));
         assertArrayEquals(
-            List.of(
-                new AttackWaveDetector.Sample("BADMETHOD", "https://example.com/wp-config.php")
-            ).toArray(),
-            detector.getSamplesForIp("::1").toArray()
-        );
+                List.of(new AttackWaveDetector.Sample("BADMETHOD", "https://example.com/wp-config.php"))
+                        .toArray(),
+                detector.getSamplesForIp("::1").toArray());
 
         // Small delay (50ms)
         Thread.sleep(50);
@@ -137,12 +134,11 @@ class AttackWaveDetectorTest {
         detector.check(new EmptySampleContextObject("", "/.env", "GET"), 404);
         detector.check(new EmptySampleContextObject("", "/test4", "BADMETHOD"), 404);
         assertArrayEquals(
-            List.of(
-                new AttackWaveDetector.Sample("GET", "https://example.com/../etc/passwd"),
-                new AttackWaveDetector.Sample("POST", "https://example.com/../etc/passwd"),
-                new AttackWaveDetector.Sample("GET", "https://example.com/.env")
-            ).toArray(),
-            detector.getSamplesForIp("192.168.1.1").toArray()
-        );
+                List.of(
+                                new AttackWaveDetector.Sample("GET", "https://example.com/../etc/passwd"),
+                                new AttackWaveDetector.Sample("POST", "https://example.com/../etc/passwd"),
+                                new AttackWaveDetector.Sample("GET", "https://example.com/.env"))
+                        .toArray(),
+                detector.getSamplesForIp("192.168.1.1").toArray());
     }
 }

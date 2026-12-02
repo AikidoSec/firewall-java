@@ -1,18 +1,17 @@
+import static org.junit.jupiter.api.Assertions.*;
+
 import dev.aikido.agent_api.SetRateLimitGroup;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
+import java.io.IOException;
+import java.sql.SQLException;
+import java.util.HashMap;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junitpioneer.jupiter.SetEnvironmentVariable;
 import org.junitpioneer.jupiter.StdIo;
 import org.junitpioneer.jupiter.StdOut;
-
-import java.io.IOException;
-import java.sql.SQLException;
-import java.util.HashMap;
-
-import static org.junit.jupiter.api.Assertions.*;
 
 @SetEnvironmentVariable(key = "AIKIDO_LOG_LEVEL", value = "trace")
 @SetEnvironmentVariable(key = "AIKIDO_TOKEN", value = "invalid-token-2")
@@ -47,15 +46,20 @@ public class SetRateLimitGroupTest {
     public void testStartWithExecutedMiddlewareAsTrue(StdOut out) throws SQLException, IOException {
         Context.set(new SampleContextObject());
         SetRateLimitGroup.setRateLimitGroup("id");
-        assertTrue(out.capturedString().contains("setRateLimitGroup(...) must be called before the Zen middleware is executed."));
+        assertTrue(out.capturedString()
+                .contains("setRateLimitGroup(...) must be called before the Zen middleware is executed."));
     }
 
     @Test
     @StdIo
     public void testWithNoContext(StdOut out) throws SQLException, IOException {
         SetRateLimitGroup.setRateLimitGroup("id");
-        assertFalse(out.capturedString().contains("setRateLimitGroup(...) must be called before the Zen middleware is executed."));
-        assertTrue(out.capturedString().contains("setRateLimitGroup(...) was called without a context. Make sure to call setRateLimitGroup(...) within an HTTP request."));
+        assertFalse(out.capturedString()
+                .contains("setRateLimitGroup(...) must be called before the Zen middleware is executed."));
+        assertTrue(
+                out.capturedString()
+                        .contains(
+                                "setRateLimitGroup(...) was called without a context. Make sure to call setRateLimitGroup(...) within an HTTP request."));
     }
 
     @Test

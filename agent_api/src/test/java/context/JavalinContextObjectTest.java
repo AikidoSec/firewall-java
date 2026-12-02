@@ -1,13 +1,12 @@
 package context;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import dev.aikido.agent_api.context.JavalinContextObject;
 import dev.aikido.agent_api.context.RouteMetadata;
+import java.util.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
-import java.util.*;
-
-import static org.junit.jupiter.api.Assertions.*;
 
 class JavalinContextObjectTest {
 
@@ -39,23 +38,26 @@ class JavalinContextObjectTest {
         assertEquals(1, contextObject.getCookies().size());
         assertEquals("abc123", contextObject.getCookies().get("sessionId").get(0));
         assertEquals("456", contextObject.getCookies().get("sessionId").get(1));
-
     }
 
     @Test
     void testSetParams() {
-        Object params = new HashMap<String, String>() {{
-            put("key", "value");
-        }};
+        Object params = new HashMap<String, String>() {
+            {
+                put("key", "value");
+            }
+        };
         contextObject.setParams(params);
         assertEquals(params, contextObject.getParams());
     }
 
     @Test
     void testSetBody() {
-        Object body = new HashMap<String, String>() {{
-            put("field", "data");
-        }};
+        Object body = new HashMap<String, String>() {
+            {
+                put("field", "data");
+            }
+        };
         contextObject.setBody(body);
         assertEquals(body, contextObject.getBody());
     }
@@ -97,7 +99,8 @@ class JavalinContextObjectTest {
         HashMap<String, List<String>> cookies = new HashMap<>();
         cookies.put("sessionId", List.of("abc123"));
         cookies.put("userId", List.of("user456"));
-        contextObject = new JavalinContextObject("GET", "http://example.com", "192.168.1.1", new HashMap<>(), cookies, new HashMap<>());
+        contextObject = new JavalinContextObject(
+                "GET", "http://example.com", "192.168.1.1", new HashMap<>(), cookies, new HashMap<>());
 
         assertEquals("abc123", contextObject.getCookies().get("sessionId").get(0));
         assertEquals("user456", contextObject.getCookies().get("userId").get(0));
@@ -107,13 +110,12 @@ class JavalinContextObjectTest {
     @Test
     void testConstructorStripsPortFromRawIp() {
         JavalinContextObject contextObject = new JavalinContextObject(
-            "GET",
-            "http://example.com",
-            "109.132.232.101:58780",
-            new HashMap<>(),
-            new HashMap<>(),
-            new HashMap<>()
-        );
+                "GET",
+                "http://example.com",
+                "109.132.232.101:58780",
+                new HashMap<>(),
+                new HashMap<>(),
+                new HashMap<>());
 
         assertEquals("109.132.232.101", contextObject.getRemoteAddress());
     }
