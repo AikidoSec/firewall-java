@@ -5,7 +5,7 @@ To setup with Spring you just have to follow the normal installation instruction
 ## Rate-limiting
 Adding rate-limiting and user blocking capabilities to your Spring app requires you to run `ShouldBlockRequest.shouldBlockRequest()`.
 
-To do this using a filter we have provided an example of what that might look like : 
+To do this using a filter we have provided an example of what that might look like: 
 ```java
 @Component
 @Order(2)
