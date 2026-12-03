@@ -1,18 +1,19 @@
 package dev.aikido.agent_api.background.cloud;
 
-import static dev.aikido.agent_api.background.cloud.SSLContextHelper.createDefaultSSLContext;
-import static dev.aikido.agent_api.helpers.env.Endpoints.getAikidoRealtimeEndpoint;
-
 import com.google.gson.Gson;
 import dev.aikido.agent_api.helpers.env.Token;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
+
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Optional;
+
+import static dev.aikido.agent_api.background.cloud.SSLContextHelper.createDefaultSSLContext;
+import static dev.aikido.agent_api.helpers.env.Endpoints.getAikidoRealtimeEndpoint;
 
 public class RealtimeAPI {
     private static final Logger logger = LogManager.getLogger(RealtimeAPI.class);
@@ -25,7 +26,6 @@ public class RealtimeAPI {
         endpoint = getAikidoRealtimeEndpoint(token);
         this.token = token;
     }
-
     public record ConfigResponse(long configUpdatedAt) {}
 
     private synchronized HttpClient getHttpClient() throws Exception {
@@ -60,7 +60,6 @@ public class RealtimeAPI {
         Gson gson = new Gson();
         return Optional.of(gson.fromJson(res.body(), ConfigResponse.class));
     }
-
     private static HttpRequest createConfigRequest(String token, URI uri) {
         HttpRequest.Builder requestBuilder = HttpRequest.newBuilder()
                 .uri(uri) // Change to your target URL

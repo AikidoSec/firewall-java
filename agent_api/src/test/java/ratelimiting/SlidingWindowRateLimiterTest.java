@@ -1,13 +1,14 @@
 package ratelimiting;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.mockStatic;
-
 import dev.aikido.agent_api.helpers.UnixTimeMS;
 import dev.aikido.agent_api.ratelimiting.SlidingWindowRateLimiter;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mockStatic;
 
 class SlidingWindowRateLimiterTest {
     private SlidingWindowRateLimiter rateLimiter;
@@ -201,13 +202,13 @@ class SlidingWindowRateLimiterTest {
         }
 
         // Sleep for 500 ms to simulate time passing
-        TimeUnit.MILLISECONDS.sleep(windowSizeInMs + 100);
+        TimeUnit.MILLISECONDS.sleep(windowSizeInMs+100);
 
         // The next request should still be allowed as the window is sliding
         assertTrue(rateLimiter.isAllowed(key, windowSizeInMs, maxRequests));
 
         // Sleep for another 500 ms to allow the first batch to expire
-        TimeUnit.MILLISECONDS.sleep(windowSizeInMs + 100);
+        TimeUnit.MILLISECONDS.sleep(windowSizeInMs+100);
 
         // Now we should be able to make a new request
         assertTrue(rateLimiter.isAllowed(key, windowSizeInMs, maxRequests));
@@ -223,12 +224,12 @@ class SlidingWindowRateLimiterTest {
         }
 
         // Sleep for 200 ms to simulate time passing
-        TimeUnit.MILLISECONDS.sleep(windowSizeInMs / 2);
+        TimeUnit.MILLISECONDS.sleep(windowSizeInMs/2);
         // add 3 more requests :
         assertFalse(rateLimiter.isAllowed(key, windowSizeInMs, maxRequests));
         assertFalse(rateLimiter.isAllowed(key, windowSizeInMs, maxRequests));
         assertFalse(rateLimiter.isAllowed(key, windowSizeInMs, maxRequests));
-        TimeUnit.MILLISECONDS.sleep(windowSizeInMs / 2 + 50); // 50ms buffer, first requests are still in window
+        TimeUnit.MILLISECONDS.sleep(windowSizeInMs/2 + 50); // 50ms buffer, first requests are still in window
 
         // Make a burst of requests (should be allowed)
         for (int i = 0; i < 2; i++) {
@@ -237,7 +238,7 @@ class SlidingWindowRateLimiterTest {
         assertFalse(rateLimiter.isAllowed(key, windowSizeInMs, maxRequests));
 
         // Sleep for 500 ms to allow all batches to slide out window
-        TimeUnit.MILLISECONDS.sleep(windowSizeInMs + 100);
+        TimeUnit.MILLISECONDS.sleep(windowSizeInMs+100);
 
         // Now we should be able to make a new request
         assertTrue(rateLimiter.isAllowed(key, windowSizeInMs, maxRequests));
@@ -259,4 +260,5 @@ class SlidingWindowRateLimiterTest {
         // Now we should be able to make a new request
         assertTrue(rateLimiter.isAllowed(key, windowSizeInMs, maxRequests));
     }
+
 }

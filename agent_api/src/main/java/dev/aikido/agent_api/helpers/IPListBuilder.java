@@ -1,7 +1,10 @@
 package dev.aikido.agent_api.helpers;
 
 import dev.aikido.agent_api.helpers.net.IPList;
+
 import java.util.Collection;
+import java.util.List;
+import java.util.Set;
 
 public final class IPListBuilder {
     private IPListBuilder() {}

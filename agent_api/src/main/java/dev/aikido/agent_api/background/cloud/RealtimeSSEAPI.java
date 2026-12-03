@@ -1,10 +1,9 @@
 package dev.aikido.agent_api.background.cloud;
 
-import static dev.aikido.agent_api.helpers.env.Endpoints.getAikidoAPIEndpoint;
-
 import dev.aikido.agent_api.helpers.env.Token;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
+
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -13,6 +12,8 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.function.Consumer;
+
+import static dev.aikido.agent_api.helpers.env.Endpoints.getAikidoAPIEndpoint;
 
 public class RealtimeSSEAPI {
     private static final Logger logger = LogManager.getLogger(RealtimeSSEAPI.class);
@@ -30,22 +31,10 @@ public class RealtimeSSEAPI {
     private final int readTimeoutMs;
 
     public RealtimeSSEAPI(Token token) {
-        this(
-                token,
-                getAikidoAPIEndpoint(token),
-                DEFAULT_INITIAL_RECONNECT_MS,
-                DEFAULT_MAX_RECONNECT_MS,
-                DEFAULT_STABLE_CONNECTION_MS,
-                DEFAULT_READ_TIMEOUT_MS);
+        this(token, getAikidoAPIEndpoint(token), DEFAULT_INITIAL_RECONNECT_MS, DEFAULT_MAX_RECONNECT_MS, DEFAULT_STABLE_CONNECTION_MS, DEFAULT_READ_TIMEOUT_MS);
     }
 
-    public RealtimeSSEAPI(
-            Token token,
-            String realtimeEndpoint,
-            int initialReconnectMs,
-            int maxReconnectMs,
-            int stableConnectionMs,
-            int readTimeoutMs) {
+    public RealtimeSSEAPI(Token token, String realtimeEndpoint, int initialReconnectMs, int maxReconnectMs, int stableConnectionMs, int readTimeoutMs) {
         this.token = token;
         this.realtimeEndpoint = realtimeEndpoint;
         this.initialReconnectMs = initialReconnectMs;
@@ -54,11 +43,7 @@ public class RealtimeSSEAPI {
         this.readTimeoutMs = readTimeoutMs;
     }
 
-    private enum Outcome {
-        ERROR,
-        DISCONNECTED,
-        REJECTED
-    }
+    private enum Outcome { ERROR, DISCONNECTED, REJECTED }
 
     private record ConnectResult(Outcome outcome, int statusCode) {}
 
@@ -119,8 +104,8 @@ public class RealtimeSSEAPI {
             }
 
             logger.debug("SSE connected successfully");
-            try (BufferedReader reader =
-                    new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
                 SSEParser parser = new SSEParser(reader);
                 Optional<SSEParser.Event> event;
                 while ((event = parser.nextEvent()).isPresent()) {

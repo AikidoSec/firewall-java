@@ -4,6 +4,7 @@ import dev.aikido.agent_api.helpers.net.IPList;
 import inet.ipaddr.IPAddress;
 import inet.ipaddr.IPAddressString;
 import inet.ipaddr.IPAddressStringParameters;
+
 import java.util.List;
 
 public final class IsPrivateIP {
@@ -28,7 +29,7 @@ public final class IsPrivateIP {
             "240.0.0.0/4", // Reserved for Future Use (RFC 1112)
             "224.0.0.0/4", // Multicast (RFC 3171)
             "255.255.255.255/32" // Limited Broadcast (RFC 919)
-            );
+    );
     private static final List<String> PRIVATE_IPV6_RANGES = List.of(
             "::/128", // Unspecified address (RFC 4291)
             "::1/128", // Loopback address (RFC 4291)
@@ -37,7 +38,7 @@ public final class IsPrivateIP {
             "100::/64", // Discard prefix (RFC 6666)
             "2001:db8::/32", // Documentation prefix (RFC 3849)
             "3fff::/20" // Documentation prefix (RFC 9637)
-            );
+    );
     private static final IPList privateIpNetworks = new IPList();
     // The library would otherwise parse "" as the loopback address.
     private static final IPAddressStringParameters DISALLOW_EMPTY =
@@ -48,7 +49,8 @@ public final class IsPrivateIP {
         PRIVATE_IPV6_RANGES.stream().forEach(privateIpNetworks::add);
     }
 
-    private IsPrivateIP() {}
+    private IsPrivateIP() {
+    }
 
     public static boolean containsPrivateIP(List<String> ipAddresses) {
         for (String ip : ipAddresses) {

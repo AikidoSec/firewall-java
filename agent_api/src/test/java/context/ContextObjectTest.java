@@ -1,13 +1,14 @@
 package context;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 import dev.aikido.agent_api.context.ContextObject;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 class ContextObjectTest {
 
@@ -24,7 +25,6 @@ class ContextObjectTest {
         // Assert
         assertEquals(expectedBody, actualBody);
     }
-
     public static class TestContextObject extends ContextObject {
 
         // Constructor
@@ -105,3 +105,4 @@ class ContextObjectTest {
         assertFalse(context.getForcedProtectionOff().get());
     }
 }
+

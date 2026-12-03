@@ -1,6 +1,7 @@
 package dev.aikido.agent_api.storage.statistics;
 
 import dev.aikido.agent_api.helpers.UnixTimeMS;
+
 import java.util.HashMap;
 import java.util.Map;
 
@@ -30,6 +31,7 @@ public class Statistics {
         this(0, 0, 0);
     }
 
+
     // hits
     public void incrementTotalHits(int count) {
         totalHits += count;
@@ -38,6 +40,7 @@ public class Statistics {
     public int getTotalHits() {
         return totalHits;
     }
+
 
     // attack stats
     public void incrementAttacksDetected(String operation) {
@@ -82,7 +85,6 @@ public class Statistics {
     public void incrementRateLimitStats() {
         this.rateLimited += 1;
     }
-
     public int getRateLimitedStats() {
         return this.rateLimited;
     }
@@ -99,6 +101,7 @@ public class Statistics {
     public Map<String, OperationRecord> getOperations() {
         return new HashMap<>(this.operations);
     }
+
 
     // firewall lists
     public Map<String, Integer> getIpAddresses() {
@@ -132,12 +135,13 @@ public class Statistics {
         StatsTotalAndBlocked attackStats = new StatsTotalAndBlocked(attacksDetected, attacksBlocked);
         StatsTotalAndBlocked attackWaveStats = new StatsTotalAndBlocked(attackWavesDetected, attackWavesBlocked);
         return new StatsRecord(
-                this.startedAt,
-                endedAt,
-                new StatsRequestsRecord(totalHits, /* aborted: unknown */ 0, rateLimited, attackStats, attackWaveStats),
-                getOperations(),
-                Map.of("breakdown", getIpAddresses()),
-                Map.of("breakdown", getUserAgents()));
+            this.startedAt,
+            endedAt,
+            new StatsRequestsRecord(totalHits, /* aborted: unknown */ 0, rateLimited, attackStats, attackWaveStats),
+            getOperations(),
+            Map.of("breakdown", getIpAddresses()),
+            Map.of("breakdown", getUserAgents())
+        );
     }
 
     public void clear() {
@@ -154,20 +158,21 @@ public class Statistics {
     }
 
     // Stats records for sending out the heartbeat :
-    public record StatsTotalAndBlocked(int total, int blocked) {}
+    public record StatsTotalAndBlocked(int total, int blocked) {
+    }
 
     public record StatsRequestsRecord(
-            long total,
-            long aborted,
-            long rateLimited,
-            StatsTotalAndBlocked attacksDetected,
-            StatsTotalAndBlocked attackWaves) {}
+        long total,
+        long aborted,
+        long rateLimited,
+        StatsTotalAndBlocked attacksDetected,
+        StatsTotalAndBlocked attackWaves
+    ) {
+    }
 
-    public record StatsRecord(
-            long startedAt,
-            long endedAt,
-            StatsRequestsRecord requests,
-            Map<String, OperationRecord> operations,
-            Map<String, Map<String, Integer>> ipAddresses,
-            Map<String, Map<String, Integer>> userAgents) {}
+    public record StatsRecord(long startedAt, long endedAt, StatsRequestsRecord requests,
+                              Map<String, OperationRecord> operations,
+                              Map<String, Map<String, Integer>> ipAddresses,
+                              Map<String, Map<String, Integer>> userAgents) {
+    }
 }

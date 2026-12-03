@@ -1,6 +1,7 @@
 package utils;
 
 import dev.aikido.agent_api.context.ContextObject;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -18,23 +19,19 @@ public class EmptySampleContextObject extends ContextObject {
         this.cookies = new HashMap<>();
         this.redirectStartNodes = new ArrayList<>();
     }
-
     public EmptySampleContextObject(String argument) {
         this();
         this.query.put("arg", List.of(argument));
     }
-
     public EmptySampleContextObject(HashMap<String, List<String>> headers) {
         this();
         this.headers = headers;
     }
-
     public EmptySampleContextObject(String argument, String url) {
         this();
         this.query.put("arg", List.of(argument));
         this.url = url;
     }
-
     public EmptySampleContextObject(String argument, String route, String method) {
         this();
         this.query.put("arg", List.of(argument));
@@ -42,18 +39,15 @@ public class EmptySampleContextObject extends ContextObject {
         this.url = "https://example.com" + route;
         this.method = method;
     }
-
     public EmptySampleContextObject(String route, String method, Map<String, List<String>> queryParams) {
         this();
         this.route = route;
         this.method = method;
         this.query = new HashMap<>(queryParams);
     }
-
     public void setIp(String ip) {
         this.remoteAddress = ip;
     }
-
     public void setRoute(String route) {
         this.route = route;
     }

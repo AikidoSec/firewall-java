@@ -1,17 +1,19 @@
 package background;
 
-import static org.mockito.Mockito.*;
-
 import dev.aikido.agent_api.background.RealtimeSSETask;
 import dev.aikido.agent_api.background.cloud.RealtimeSSEAPI;
 import dev.aikido.agent_api.background.cloud.SSEParser;
 import dev.aikido.agent_api.background.cloud.api.APIResponse;
+import dev.aikido.agent_api.background.cloud.api.ReportingApi;
 import dev.aikido.agent_api.background.cloud.api.ReportingApiHTTP;
 import dev.aikido.agent_api.helpers.env.Token;
-import java.util.List;
-import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Optional;
+
+import static org.mockito.Mockito.*;
 
 public class RealtimeSSETaskTest {
     private ReportingApiHTTP reportingApi;
@@ -24,19 +26,7 @@ public class RealtimeSSETaskTest {
     }
 
     private APIResponse sampleConfig(long configUpdatedAt) {
-        return new APIResponse(
-                true,
-                null,
-                configUpdatedAt,
-                List.of(),
-                List.of(),
-                List.of(),
-                false,
-                List.of(),
-                true,
-                true,
-                List.of(),
-                0);
+        return new APIResponse(true, null, configUpdatedAt, List.of(), List.of(), List.of(), false, List.of(), true, true, List.of(), 0);
     }
 
     @Test
@@ -95,7 +85,9 @@ public class RealtimeSSETaskTest {
 
     @Test
     public void testThrottlesRepeatedEventAfterFetchFailure() {
-        when(reportingApi.fetchNewConfig()).thenReturn(Optional.empty()).thenReturn(Optional.of(sampleConfig(200)));
+        when(reportingApi.fetchNewConfig())
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(sampleConfig(200)));
         when(reportingApi.fetchBlockedLists()).thenReturn(Optional.empty());
 
         SSEParser.Event event = new SSEParser.Event("config-updated", "{\"configUpdatedAt\":200}");

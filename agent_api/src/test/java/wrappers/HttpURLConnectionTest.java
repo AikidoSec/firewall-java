@@ -1,22 +1,24 @@
 package wrappers;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.storage.Hostnames;
 import dev.aikido.agent_api.storage.HostnamesStore;
 import dev.aikido.agent_api.storage.PendingHostnamesStore;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.web.client.ResourceAccessException;
+import utils.EmptySampleContextObject;
+
 import java.io.IOException;
 import java.net.ConnectException;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.Objects;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import utils.EmptySampleContextObject;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class HttpURLConnectionTest {
 
@@ -98,24 +100,24 @@ public class HttpURLConnectionTest {
             fetchResponse("http://localhost:5000/api/test");
         });
         assertEquals(
-                "Aikido Zen has blocked a server-side request forgery",
-                exception1.getCause().getMessage());
+            "Aikido Zen has blocked a server-side request forgery",
+            exception1.getCause().getMessage());
         assertEquals(1, getHits("localhost", 5000));
 
         RuntimeException exception2 = assertThrows(RuntimeException.class, () -> {
             fetchResponse("http://localhost:5000");
         });
         assertEquals(
-                "Aikido Zen has blocked a server-side request forgery",
-                exception2.getCause().getMessage());
+            "Aikido Zen has blocked a server-side request forgery",
+            exception2.getCause().getMessage());
         assertEquals(2, getHits("localhost", 5000));
 
         RuntimeException exception3 = assertThrows(RuntimeException.class, () -> {
             fetchResponse("https://localhost:5000/api/test");
         });
         assertEquals(
-                "Aikido Zen has blocked a server-side request forgery",
-                exception3.getCause().getMessage());
+            "Aikido Zen has blocked a server-side request forgery",
+            exception3.getCause().getMessage());
         assertEquals(3, getHits("localhost", 5000));
     }
 
@@ -126,9 +128,7 @@ public class HttpURLConnectionTest {
         RuntimeException exception = assertThrows(RuntimeException.class, () -> {
             fetchResponse("http://localhost/api/test");
         });
-        assertEquals(
-                "Aikido Zen has blocked a server-side request forgery",
-                exception.getCause().getMessage());
+        assertEquals("Aikido Zen has blocked a server-side request forgery", exception.getCause().getMessage());
         assertEquals(1, getHits("localhost", 80));
     }
 

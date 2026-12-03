@@ -1,6 +1,7 @@
 package dev.aikido.agent_api.background.cloud.api;
 
 import dev.aikido.agent_api.background.cloud.api.events.APIEvent;
+
 import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.Optional;
@@ -33,11 +34,14 @@ public abstract class ReportingApi {
             List<ListsResponseEntry> allowedIPAddresses,
             String blockedUserAgents,
             String monitoredUserAgents,
-            List<UserAgentDetail> userAgentDetails) {}
+            List<UserAgentDetail> userAgentDetails
+    ) {}
 
-    public record ListsResponseEntry(String key, String source, String description, List<String> ips) {}
+    public record ListsResponseEntry(String key, String source, String description, List<String> ips) {
+    }
 
-    public record UserAgentDetail(String key, String pattern) {}
+    public record UserAgentDetail(String key, String pattern) {
+    }
     /**
      * Fetch blocked lists using a separate API call, these can include :
      * -> blocked IP Addresses (e.g. geo restrictions)

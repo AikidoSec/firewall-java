@@ -3,6 +3,7 @@ package dev.aikido.agent_api.vulnerabilities.sql_injection;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
 import dev.aikido.agent_api.vulnerabilities.Detector;
+
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -24,12 +25,14 @@ public class SqlDetector implements Detector {
         Dialect dialect = new Dialect(arguments[1]);
         boolean detectedAttack = detectSqlInjection(query, userInput, dialect);
         if (detectedAttack) {
-            Map<String, String> metadata = Map.of("sql", query, "dialect", dialect.getHumanName());
+            Map<String, String> metadata = Map.of(
+                "sql", query,
+                "dialect", dialect.getHumanName()
+            );
             return new DetectorResult(/* detectedAttack*/ true, metadata, SQLInjectionException.get(dialect));
         }
         return new DetectorResult();
     }
-
     public static boolean detectSqlInjection(String query, String userInput, Dialect dialect) {
         String queryLower = query.toLowerCase();
         String userInputNormalized = userInput.toLowerCase().trim();

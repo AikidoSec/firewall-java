@@ -10,6 +10,7 @@ import dev.aikido.agent_api.background.cloud.api.ReportingApiHTTP;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
+
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 

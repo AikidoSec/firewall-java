@@ -1,16 +1,17 @@
 package wrappers;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.vulnerabilities.sql_injection.SQLInjectionException;
-import java.sql.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import utils.EmptySampleContextObject;
+
+import java.sql.*;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 public class MysqlCJWrapperTest {
     private Connection connection;

@@ -1,8 +1,5 @@
 package dev.aikido.agent;
 
-import java.io.IOException;
-import java.lang.reflect.Modifier;
-import java.util.Collections;
 import net.bytebuddy.agent.builder.AgentBuilder;
 import net.bytebuddy.description.annotation.AnnotationList;
 import net.bytebuddy.description.field.FieldDescription;
@@ -14,6 +11,10 @@ import net.bytebuddy.description.type.RecordComponentList;
 import net.bytebuddy.description.type.TypeDescription;
 import net.bytebuddy.dynamic.ClassFileLocator;
 import net.bytebuddy.pool.TypePool;
+
+import java.io.IOException;
+import java.lang.reflect.Modifier;
+import java.util.Collections;
 
 /*
  * OpenTelemetry adds helper interfaces to some classes it instruments. For example:
@@ -39,13 +40,17 @@ public enum LenientPoolStrategy implements AgentBuilder.PoolStrategy {
             "io.opentelemetry.javaagent.bootstrap.field.VirtualFieldInstalledMarker";
 
     private static boolean isOtelVirtualField(String name) {
-        return name.startsWith(OTEL_VIRTUAL_FIELD_ACCESSOR_PREFIX) || name.equals(OTEL_VIRTUAL_FIELD_INSTALLED_MARKER);
+        return name.startsWith(OTEL_VIRTUAL_FIELD_ACCESSOR_PREFIX)
+                || name.equals(OTEL_VIRTUAL_FIELD_INSTALLED_MARKER);
     }
 
     @Override
     public TypePool typePool(ClassFileLocator classFileLocator, ClassLoader classLoader) {
         return new TypePool.LazyFacade(new LenientPool(
-                TypePool.CacheProvider.Simple.withObjectType(), classFileLocator, TypePool.Default.ReaderMode.FAST));
+                TypePool.CacheProvider.Simple.withObjectType(),
+                classFileLocator,
+                TypePool.Default.ReaderMode.FAST
+        ));
     }
 
     @Override
@@ -78,11 +83,8 @@ public enum LenientPoolStrategy implements AgentBuilder.PoolStrategy {
 
     private static final class EmptyStubType extends TypeDescription.Latent {
         EmptyStubType(String name) {
-            super(
-                    name,
-                    Modifier.PUBLIC | Modifier.ABSTRACT | Modifier.INTERFACE,
-                    TypeDescription.Generic.OBJECT,
-                    Collections.<TypeDescription.Generic>emptyList());
+            super(name, Modifier.PUBLIC | Modifier.ABSTRACT | Modifier.INTERFACE,
+                    TypeDescription.Generic.OBJECT, Collections.<TypeDescription.Generic>emptyList());
         }
 
         @Override

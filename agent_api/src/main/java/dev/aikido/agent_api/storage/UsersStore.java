@@ -3,6 +3,7 @@ package dev.aikido.agent_api.storage;
 import dev.aikido.agent_api.context.User;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
+
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -11,7 +12,9 @@ public final class UsersStore {
     private static final ReentrantLock mutex = new ReentrantLock();
     private static final Users users = new Users();
 
-    private UsersStore() {}
+    private UsersStore() {
+
+    }
 
     public static List<User> getUsersAsList() {
         mutex.lock();

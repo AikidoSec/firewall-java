@@ -1,13 +1,14 @@
 package dev.aikido.agent_api.storage.service_configuration;
 
-import static dev.aikido.agent_api.helpers.IPListBuilder.createIPList;
-import static dev.aikido.agent_api.helpers.patterns.SafePatternCompiler.compilePatternSafely;
-
 import dev.aikido.agent_api.background.cloud.api.ReportingApi;
 import dev.aikido.agent_api.helpers.net.IPList;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
+
+import static dev.aikido.agent_api.helpers.IPListBuilder.createIPList;
+import static dev.aikido.agent_api.helpers.patterns.SafePatternCompiler.compilePatternSafely;
 
 public class ParsedFirewallLists {
     private final List<IPEntry> blockedIps = new ArrayList<>();
@@ -17,7 +18,9 @@ public class ParsedFirewallLists {
     private Pattern blockedUserAgents = null;
     private Pattern monitoredUserAgents = null;
 
-    public ParsedFirewallLists() {}
+    public ParsedFirewallLists() {
+
+    }
 
     public List<Match> matchBlockedIps(String ip) {
         List<Match> matches = new ArrayList<>();
@@ -38,6 +41,7 @@ public class ParsedFirewallLists {
         }
         return matches;
     }
+
 
     // returns true if one or more matches has been found with allowlist.
     public boolean matchesAllowedIps(String ip) {
@@ -84,7 +88,8 @@ public class ParsedFirewallLists {
 
     public void updateBlockedIps(List<ReportingApi.ListsResponseEntry> blockedIpLists) {
         this.blockedIps.clear();
-        if (blockedIpLists == null) return;
+        if (blockedIpLists == null)
+            return;
         for (ReportingApi.ListsResponseEntry entry : blockedIpLists) {
             IPList ipList = createIPList(entry.ips());
             this.blockedIps.add(new IPEntry(entry.key(), entry.source(), entry.description(), ipList));
@@ -93,7 +98,8 @@ public class ParsedFirewallLists {
 
     public void updateMonitoredIps(List<ReportingApi.ListsResponseEntry> monitoredIpsList) {
         this.monitoredIps.clear();
-        if (monitoredIpsList == null) return;
+        if (monitoredIpsList == null)
+            return;
         for (ReportingApi.ListsResponseEntry entry : monitoredIpsList) {
             IPList ipList = createIPList(entry.ips());
             this.monitoredIps.add(new IPEntry(entry.key(), entry.source(), entry.description(), ipList));
@@ -102,7 +108,8 @@ public class ParsedFirewallLists {
 
     public void updateAllowedIps(List<ReportingApi.ListsResponseEntry> allowedIpLists) {
         allowedIps.clear();
-        if (allowedIpLists == null) return;
+        if (allowedIpLists == null)
+            return;
         for (ReportingApi.ListsResponseEntry entry : allowedIpLists) {
             IPList ipList = createIPList(entry.ips());
             allowedIps.add(new IPEntry(entry.key(), entry.source(), entry.description(), ipList));
@@ -111,7 +118,8 @@ public class ParsedFirewallLists {
 
     public void updateUADetails(List<ReportingApi.UserAgentDetail> userAgentDetails) {
         this.uaDetails.clear();
-        if (userAgentDetails == null) return;
+        if (userAgentDetails == null)
+            return;
         for (ReportingApi.UserAgentDetail entry : userAgentDetails) {
             Pattern pattern = compilePatternSafely(entry.pattern(), Pattern.CASE_INSENSITIVE);
             if (pattern != null) {
@@ -125,11 +133,16 @@ public class ParsedFirewallLists {
         this.monitoredUserAgents = compilePatternSafely(monitoredUAs, Pattern.CASE_INSENSITIVE);
     }
 
-    public record Match(String key, String description) {}
 
-    public record UABlockedResult(boolean block, List<String> matchedKeys) {}
+    public record Match(String key, String description) {
+    }
 
-    private record IPEntry(String key, String source, String description, IPList ips) {}
+    public record UABlockedResult(boolean block, List<String> matchedKeys) {
+    }
 
-    private record UADetailsEntry(String key, Pattern pattern) {}
+    private record IPEntry(String key, String source, String description, IPList ips) {
+    }
+
+    private record UADetailsEntry(String key, Pattern pattern) {
+    }
 }

@@ -1,6 +1,7 @@
 package dev.aikido.agent_api.vulnerabilities.outbound_blocking;
 
 import dev.aikido.agent_api.storage.service_configuration.Domain;
+
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;

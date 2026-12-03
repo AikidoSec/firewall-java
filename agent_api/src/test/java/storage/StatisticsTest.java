@@ -1,22 +1,21 @@
 package storage;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 import dev.aikido.agent_api.storage.statistics.OperationKind;
 import dev.aikido.agent_api.storage.statistics.OperationRecord;
 import dev.aikido.agent_api.storage.statistics.Statistics;
-import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
 public class StatisticsTest {
     private Statistics stats = null;
-
     @BeforeEach
     public void setup() {
         stats = new Statistics();
     }
-
     @Test
     public void testTotalHits() {
         assertEquals(0, stats.getTotalHits());
@@ -52,6 +51,7 @@ public class StatisticsTest {
         assertEquals(0, stats.getAttacksDetected());
         assertEquals(0, stats.getTotalHits());
         assertEquals(0, stats.getRateLimitedStats());
+
     }
 
     @Test
@@ -79,6 +79,7 @@ public class StatisticsTest {
         // Time :
         assertTrue(statsRecord.startedAt() > 0);
         assertTrue(statsRecord.endedAt() > 0);
+
     }
 
     @Test

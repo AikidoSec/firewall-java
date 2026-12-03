@@ -1,20 +1,20 @@
 package vulnerabilities.ssrf;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static utils.EmptyAPIResponses.emptyAPIResponse;
-import static utils.EmptyAPIResponses.setEmptyConfigWithEndpointList;
-
 import dev.aikido.agent_api.background.Endpoint;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.storage.AttackQueue;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.vulnerabilities.Attack;
 import dev.aikido.agent_api.vulnerabilities.ssrf.StoredSSRFDetector;
-import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import utils.EmptySampleContextObject;
+
+import java.util.List;
+import static org.junit.jupiter.api.Assertions.*;
+import static utils.EmptyAPIResponses.emptyAPIResponse;
+import static utils.EmptyAPIResponses.setEmptyConfigWithEndpointList;
 
 class StoredSSRFDetectorTest {
 
@@ -24,26 +24,20 @@ class StoredSSRFDetectorTest {
     void setUp() throws InterruptedException {
         AttackQueue.clear();
         setEmptyConfigWithEndpointList(List.of(
-                new Endpoint(
-                        /* method */ "*", /* route */
-                        "/api2/*",
-                        /* rlm params */ 0,
-                        0,
-                        /* Allowed IPs */ List.of(), /* graphql */
-                        false,
-                        /* forceProtectionOff */ true, /* rlm */
-                        false),
-                new Endpoint(
-                        /* method */ "*", /* route */
-                        "/api3/*",
-                        /* rlm params */ 0,
-                        0,
-                        /* Allowed IPs */ List.of(), /* graphql */
-                        false,
-                        /* forceProtectionOff */ false, /* rlm */
-                        false)));
+            new Endpoint(
+                /* method */ "*", /* route */ "/api2/*",
+                /* rlm params */ 0, 0,
+                /* Allowed IPs */ List.of(), /* graphql */ false,
+                /* forceProtectionOff */ true, /* rlm */ false
+            ),
+            new Endpoint(
+                /* method */ "*", /* route */ "/api3/*",
+                /* rlm params */ 0, 0,
+                /* Allowed IPs */ List.of(), /* graphql */ false,
+                /* forceProtectionOff */ false, /* rlm */ false
+            )
+        ));
     }
-
     @AfterEach
     void cleanup() {
         Context.set(null);
@@ -140,6 +134,7 @@ class StoredSSRFDetectorTest {
         Attack result = detector.run("fd00:ec2::254", List.of("fd00:ec2::254"), "testOperation");
         assertNull(result);
     }
+
 
     @Test
     void run_WhenIpIsNotImdsIp_ReturnsNull() {

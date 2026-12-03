@@ -11,7 +11,6 @@ import net.bytebuddy.matcher.ElementMatchers;
 
 public final class ByteBuddyInitializer {
     private static final Logger logger = LogManager.getLogger(ByteBuddyInitializer.class);
-
     public static AgentBuilder createAgentBuilder() {
         // byte buddy debug mode should be linked to the trace logs, since we rarely want to inspect them.
         boolean debugMode = logger.logsTraceLogs();
@@ -26,7 +25,8 @@ public final class ByteBuddyInitializer {
                 new ByteBuddy()
                         .with(MethodGraph.Compiler.ForDeclaredMethods.INSTANCE)
                         .with(VisibilityBridgeStrategy.Default.NEVER)
-                        .with(InstrumentedType.Factory.Default.FROZEN));
+                        .with(InstrumentedType.Factory.Default.FROZEN)
+        );
 
         agentBuilder = agentBuilder.with(LenientPoolStrategy.INSTANCE);
 
@@ -36,14 +36,16 @@ public final class ByteBuddyInitializer {
         // Disabling this would impair our ability to wrap Java's own classes :
         agentBuilder = agentBuilder.with(AgentBuilder.RedefinitionStrategy.RETRANSFORMATION);
         if (debugMode) {
-            agentBuilder = agentBuilder
+                agentBuilder = agentBuilder
                     .with(AgentBuilder.Listener.StreamWriting.toSystemError().withTransformationsOnly())
                     .with(AgentBuilder.InstallationListener.StreamWriting.toSystemError());
         }
 
-        agentBuilder = agentBuilder.ignore(ElementMatchers.nameContains("bytebuddy")
+        agentBuilder = agentBuilder.ignore(
+                ElementMatchers.nameContains("bytebuddy")
                 .or(ElementMatchers.nameContains("dev.aikido.agent"))
-                .or(ElementMatchers.nameStartsWith("io.opentelemetry.javaagent")));
+                .or(ElementMatchers.nameStartsWith("io.opentelemetry.javaagent"))
+        );
 
         agentBuilder = agentBuilder.with(AgentBuilder.TypeStrategy.Default.DECORATE);
 

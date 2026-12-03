@@ -1,12 +1,14 @@
 package context;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 import dev.aikido.agent_api.context.SpringWebfluxContextObject;
-import java.net.InetSocketAddress;
-import java.util.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+
+import java.net.InetSocketAddress;
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 class SpringWebfluxContextObjectTest {
 
@@ -33,8 +35,9 @@ class SpringWebfluxContextObjectTest {
         cookies.put("sessionId", Collections.singletonList("abc123"));
         query.put("param", Collections.singletonList("value"));
 
-        SpringWebfluxContextObject contextObject =
-                new SpringWebfluxContextObject(method, uri, rawIp, cookies, query, headers);
+        SpringWebfluxContextObject contextObject = new SpringWebfluxContextObject(
+                method, uri, rawIp, cookies, query, headers
+        );
 
         assertEquals(method, contextObject.getMethod());
         assertEquals(uri, contextObject.getUrl());
@@ -49,8 +52,9 @@ class SpringWebfluxContextObjectTest {
 
     @Test
     void testConstructorWithEmptyHeaders() {
-        SpringWebfluxContextObject contextObject =
-                new SpringWebfluxContextObject(method, uri, rawIp, cookies, query, new HashMap<>());
+        SpringWebfluxContextObject contextObject = new SpringWebfluxContextObject(
+                method, uri, rawIp, cookies, query, new HashMap<>()
+        );
 
         assertTrue(contextObject.getHeaders().isEmpty());
     }

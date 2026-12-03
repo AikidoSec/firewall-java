@@ -3,6 +3,8 @@ plugins {
 }
 
 spotless {
+    // Check only new or modified Java files since the last main commit before Spotless.
+    ratchetFrom 'cf2762ebcf6af1eb04d12d1a38349cadf90d205a'
     java {
         target 'agent/src/*/java/**/*.java', 'agent_api/src/*/java/**/*.java'
         palantirJavaFormat()

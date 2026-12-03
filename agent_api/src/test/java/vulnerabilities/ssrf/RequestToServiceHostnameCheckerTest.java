@@ -1,9 +1,11 @@
 package vulnerabilities.ssrf;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 import dev.aikido.agent_api.vulnerabilities.ssrf.RequestToServiceHostnameChecker;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 class RequestToServiceHostnameCheckerTest {
 
@@ -91,8 +93,7 @@ class RequestToServiceHostnameCheckerTest {
 
     @Test
     void testAllowedIPv6Addresses() {
-        assertFalse(
-                RequestToServiceHostnameChecker.isRequestToServiceHostname("2001:0db8:85a3:0000:0000:8a2e:0370:7334"));
+        assertFalse(RequestToServiceHostnameChecker.isRequestToServiceHostname("2001:0db8:85a3:0000:0000:8a2e:0370:7334"));
         assertFalse(RequestToServiceHostnameChecker.isRequestToServiceHostname("::1"));
         assertFalse(RequestToServiceHostnameChecker.isRequestToServiceHostname("::ffff:192.168.1.1"));
         assertFalse(RequestToServiceHostnameChecker.isRequestToServiceHostname("2130706433"));

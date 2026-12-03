@@ -4,14 +4,15 @@ import dev.aikido.agent_api.background.cloud.api.APIResponse;
 import dev.aikido.agent_api.background.cloud.api.ReportingApi;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
+
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 public final class ServiceConfigStore {
     private static final Logger logger = LogManager.getLogger(ServiceConfigStore.class);
     private static final ServiceConfiguration config = new ServiceConfiguration();
     private static final ReentrantReadWriteLock mutex = new ReentrantReadWriteLock();
-
-    private ServiceConfigStore() {}
+    private ServiceConfigStore() {
+    }
 
     public static ServiceConfiguration getConfig() {
         mutex.readLock().lock();

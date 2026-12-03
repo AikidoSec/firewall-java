@@ -1,19 +1,20 @@
 package dev.aikido.agent_api.vulnerabilities.ssrf;
 
-import static dev.aikido.agent_api.helpers.url.UrlParser.tryParseUrl;
-import static dev.aikido.agent_api.vulnerabilities.ssrf.RequestToItselfChecker.isRequestToItself;
-import static dev.aikido.agent_api.vulnerabilities.ssrf.RequestToServiceHostnameChecker.isRequestToServiceHostname;
-
 import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.vulnerabilities.StringsFromContext;
+
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+
+import static dev.aikido.agent_api.helpers.url.UrlParser.tryParseUrl;
+import static dev.aikido.agent_api.vulnerabilities.ssrf.RequestToItselfChecker.isRequestToItself;
+import static dev.aikido.agent_api.vulnerabilities.ssrf.RequestToServiceHostnameChecker.isRequestToServiceHostname;
 
 public final class FindHostnameInContext {
     private FindHostnameInContext() {}
-
     public record Res(String source, String pathToPayload, String payload) {}
 
     public static Res findHostnameInContext(String hostname, ContextObject context, int port) {
@@ -45,14 +46,13 @@ public final class FindHostnameInContext {
         }
         return null;
     }
-
     public static boolean hostnameInUserInput(String userInput, List<String> hostnameOptions, int port) {
-        if (userInput.length() <= 1) {
+        if(userInput.length() <= 1) {
             return false;
         }
 
         List<String> variants = List.of(userInput, "http://" + userInput, "https://" + userInput);
-        for (String variant : variants) {
+        for(String variant: variants) {
             URI userInputUrl = tryParseUrl(variant);
             if (userInputUrl == null || userInputUrl.getHost() == null) {
                 continue;

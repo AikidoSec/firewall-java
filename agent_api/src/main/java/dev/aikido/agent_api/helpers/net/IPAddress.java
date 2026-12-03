@@ -4,7 +4,8 @@ import java.net.InetAddress;
 import java.net.UnknownHostException;
 
 public final class IPAddress {
-    private IPAddress() {}
+    private IPAddress() {
+    }
 
     private static final String IP_ADDRESS;
 

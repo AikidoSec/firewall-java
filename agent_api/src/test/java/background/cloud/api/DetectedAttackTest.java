@@ -1,15 +1,16 @@
 package background.cloud.api;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 import dev.aikido.agent_api.background.cloud.api.events.DetectedAttack;
 import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.vulnerabilities.Attack;
 import dev.aikido.agent_api.vulnerabilities.Vulnerabilities;
-import java.util.HashMap;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 import utils.EmptySampleContextObject;
+
+import java.util.HashMap;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 class DetectedAttackTest {
 
@@ -22,14 +23,15 @@ class DetectedAttackTest {
         metadata.put("key", "value");
 
         Attack attack = new Attack(
-                "read",
-                Vulnerabilities.SQL_INJECTION,
-                "web",
-                "/api/resource",
-                metadata,
-                "test_payload",
-                "stack_trace",
-                null);
+            "read",
+            Vulnerabilities.SQL_INJECTION,
+            "web",
+            "/api/resource",
+            metadata,
+            "test_payload",
+            "stack_trace",
+            null
+        );
 
         // Act
         DetectedAttack.DetectedAttackEvent event = DetectedAttack.createAPIEvent(attack, context);
@@ -59,14 +61,15 @@ class DetectedAttackTest {
     void createAPIEvent_WithNullContext_ReturnsDetectedAttackEventWithNullRequest() {
         // Arrange
         Attack attack = new Attack(
-                "read",
-                Vulnerabilities.SQL_INJECTION,
-                "web",
-                "/api/resource",
-                Map.of("key", "value"),
-                "test_payload",
-                "stack_trace",
-                null);
+            "read",
+            Vulnerabilities.SQL_INJECTION,
+            "web",
+            "/api/resource",
+            Map.of("key", "value"),
+            "test_payload",
+            "stack_trace",
+            null
+        );
 
         // Act
         DetectedAttack.DetectedAttackEvent event = DetectedAttack.createAPIEvent(attack, null);

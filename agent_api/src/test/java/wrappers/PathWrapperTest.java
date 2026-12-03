@@ -1,28 +1,27 @@
 package wrappers;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import utils.EmptySampleContextObject;
+
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 public class PathWrapperTest {
     @AfterEach
     void cleanup() {
         Context.set(null);
     }
-
     @BeforeEach
     void beforeEach() {
         cleanup();
         ServiceConfigStore.updateBlocking(true);
     }
-
     private void setContextAndLifecycle(String url) {
         Context.set(new EmptySampleContextObject(url));
     }
@@ -37,7 +36,7 @@ public class PathWrapperTest {
         Exception exception = assertThrows(RuntimeException.class, () -> {
             myPath.resolve("../opt/");
         });
-        assertEquals("Aikido Zen has blocked Path Traversal", exception.getMessage());
+        assertEquals("Aikido Zen has blocked Path Traversal",  exception.getMessage());
     }
 
     @Test
@@ -53,7 +52,7 @@ public class PathWrapperTest {
         Exception exception = assertThrows(RuntimeException.class, () -> {
             basePath.resolve(maliciousPath);
         });
-        assertEquals("Aikido Zen has blocked Path Traversal", exception.getMessage());
+        assertEquals("Aikido Zen has blocked Path Traversal",  exception.getMessage());
     }
 
     @Test
@@ -66,7 +65,7 @@ public class PathWrapperTest {
         Exception exception = assertThrows(RuntimeException.class, () -> {
             myPath.resolveSibling("../opt/");
         });
-        assertEquals("Aikido Zen has blocked Path Traversal", exception.getMessage());
+        assertEquals("Aikido Zen has blocked Path Traversal",  exception.getMessage());
     }
 
     @Test
@@ -79,7 +78,7 @@ public class PathWrapperTest {
         Exception exception = assertThrows(RuntimeException.class, () -> {
             myPath.resolveSibling("..//opt/");
         });
-        assertEquals("Aikido Zen has blocked Path Traversal", exception.getMessage());
+        assertEquals("Aikido Zen has blocked Path Traversal",  exception.getMessage());
     }
 
     @Test
@@ -92,7 +91,7 @@ public class PathWrapperTest {
         Exception exception = assertThrows(RuntimeException.class, () -> {
             myPath.resolveSibling("..////./opt/");
         });
-        assertEquals("Aikido Zen has blocked Path Traversal", exception.getMessage());
+        assertEquals("Aikido Zen has blocked Path Traversal",  exception.getMessage());
     }
 
     @Test
@@ -100,12 +99,12 @@ public class PathWrapperTest {
         setContextAndLifecycle("../opt/test.txt");
         Path myPath = Paths.get("/var/");
         assertDoesNotThrow(() -> {
-            Path.of("/var", "log", ".././etc/").toFile();
+            Path.of("/var" , "log", ".././etc/").toFile();
         });
         Exception exception = assertThrows(RuntimeException.class, () -> {
-            Path.of("/var", "user", "../../opt/test.txt").toFile();
+            Path.of("/var" , "user", "../../opt/test.txt").toFile();
         });
-        assertEquals("Aikido Zen has blocked Path Traversal", exception.getMessage());
+        assertEquals("Aikido Zen has blocked Path Traversal",  exception.getMessage());
     }
 
     @Test
@@ -113,12 +112,12 @@ public class PathWrapperTest {
         setContextAndLifecycle(".././opt/test.txt");
         Path myPath = Paths.get("/var/");
         assertDoesNotThrow(() -> {
-            Path.of("/var", "log", ".././etc/");
+            Path.of("/var" , "log", ".././etc/");
         });
         Exception exception = assertThrows(RuntimeException.class, () -> {
-            Path.of("/var", "user", "../.././opt/test.txt");
+            Path.of("/var" , "user", "../.././opt/test.txt");
         });
-        assertEquals("Aikido Zen has blocked Path Traversal", exception.getMessage());
+        assertEquals("Aikido Zen has blocked Path Traversal",  exception.getMessage());
     }
 
     @Test
@@ -126,13 +125,14 @@ public class PathWrapperTest {
         setContextAndLifecycle("..////./opt/");
         Path myPath = Paths.get("/var/");
         assertDoesNotThrow(() -> {
-            Path.of("/var", "log", "..////./etc/");
+            Path.of("/var" , "log", "..////./etc/");
         });
         Exception exception = assertThrows(RuntimeException.class, () -> {
-            Path.of("/var", "user", "..////./opt/");
+            Path.of("/var" , "user", "..////./opt/");
         });
-        assertEquals("Aikido Zen has blocked Path Traversal", exception.getMessage());
+        assertEquals("Aikido Zen has blocked Path Traversal",  exception.getMessage());
     }
+
 
     @Test
     public void testPathTraversalInResolveSiblingWithPath() throws Exception {
@@ -147,7 +147,7 @@ public class PathWrapperTest {
         Exception exception = assertThrows(RuntimeException.class, () -> {
             basePath.resolveSibling(maliciousPath);
         });
-        assertEquals("Aikido Zen has blocked Path Traversal", exception.getMessage());
+        assertEquals("Aikido Zen has blocked Path Traversal",  exception.getMessage());
     }
 
     @Test
@@ -163,6 +163,6 @@ public class PathWrapperTest {
         Exception exception = assertThrows(RuntimeException.class, () -> {
             basePath.relativize(maliciousPath);
         });
-        assertEquals("Aikido Zen has blocked Path Traversal", exception.getMessage());
+        assertEquals("Aikido Zen has blocked Path Traversal",  exception.getMessage());
     }
 }

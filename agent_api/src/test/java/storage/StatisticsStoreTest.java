@@ -1,12 +1,12 @@
 package storage;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 import dev.aikido.agent_api.storage.statistics.OperationKind;
 import dev.aikido.agent_api.storage.statistics.Statistics;
 import dev.aikido.agent_api.storage.statistics.StatisticsStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 public class StatisticsStoreTest {
 
@@ -86,6 +86,7 @@ public class StatisticsStoreTest {
         assertEquals(0, record.operations().size());
         assertEquals(0, record.ipAddresses().get("breakdown").size());
         assertEquals(0, record.userAgents().get("breakdown").size());
+
     }
 
     @Test

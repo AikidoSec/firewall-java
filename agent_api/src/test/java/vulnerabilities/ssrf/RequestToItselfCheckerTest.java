@@ -1,12 +1,12 @@
 package vulnerabilities.ssrf;
 
-import static dev.aikido.agent_api.vulnerabilities.ssrf.RequestToItselfChecker.isRequestToItself;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junitpioneer.jupiter.SetEnvironmentVariable;
+
+import static dev.aikido.agent_api.vulnerabilities.ssrf.RequestToItselfChecker.isRequestToItself;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class RequestToItselfCheckerTest {
     @BeforeEach
@@ -76,4 +76,5 @@ public class RequestToItselfCheckerTest {
         assertFalse(isRequestToItself(null, null, 80));
         assertFalse(isRequestToItself(null, null, 443));
     }
+
 }

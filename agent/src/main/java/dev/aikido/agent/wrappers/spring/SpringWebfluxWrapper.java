@@ -1,8 +1,5 @@
 package dev.aikido.agent.wrappers.spring;
 
-import static net.bytebuddy.implementation.bytecode.assign.Assigner.Typing.DYNAMIC;
-import static net.bytebuddy.matcher.ElementMatchers.*;
-
 import dev.aikido.agent.wrappers.Wrapper;
 import dev.aikido.agent_api.collectors.WebRequestCollector;
 import dev.aikido.agent_api.collectors.WebResponseCollector;
@@ -10,10 +7,6 @@ import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.context.SpringWebfluxContextObject;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
-import java.lang.reflect.Executable;
-import java.nio.charset.StandardCharsets;
-import java.util.*;
-import java.util.stream.Collectors;
 import net.bytebuddy.asm.Advice;
 import net.bytebuddy.description.method.MethodDescription;
 import net.bytebuddy.description.type.TypeDescription;
@@ -24,6 +17,14 @@ import org.springframework.http.HttpCookie;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.http.server.reactive.ServerHttpResponse;
 import reactor.core.publisher.Mono;
+
+import java.lang.reflect.Executable;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.stream.Collectors;
+
+import static net.bytebuddy.implementation.bytecode.assign.Assigner.Typing.DYNAMIC;
+import static net.bytebuddy.matcher.ElementMatchers.*;
 
 /**
  * Wraps handle() function on HttpWebHandlerAdapter for Spring Webflux.
@@ -41,8 +42,7 @@ public class SpringWebfluxWrapper implements Wrapper {
     @Override
     public ElementMatcher<? super MethodDescription> getMatcher() {
 
-        return isDeclaredBy(getTypeMatcher())
-                .and(named("handle"))
+        return isDeclaredBy(getTypeMatcher()).and(named("handle"))
                 .and(takesArgument(0, nameContains("ServerHttpRequest")))
                 .and(takesArgument(1, nameContains("ServerHttpResponse")));
     }
@@ -52,14 +52,16 @@ public class SpringWebfluxWrapper implements Wrapper {
         return nameContainsIgnoreCase("org.springframework.web.server.adapter.HttpWebHandlerAdapter");
     }
 
-    public record SkipOnWrapper(Mono<Void> newReturnValue) {}
+    public record SkipOnWrapper(Mono<Void> newReturnValue) {
+    }
 
     public static class SpringWebfluxAdvice {
         @Advice.OnMethodEnter(skipOn = SkipOnWrapper.class, suppress = Throwable.class)
         public static Object onEnter(
                 @Advice.Origin Executable method,
                 @Advice.Argument(value = 0, typing = DYNAMIC, optional = true) ServerHttpRequest req,
-                @Advice.Argument(value = 1, typing = DYNAMIC, optional = true) ServerHttpResponse res) {
+                @Advice.Argument(value = 1, typing = DYNAMIC, optional = true) ServerHttpResponse res
+        ) {
             if (req == null) {
                 return null;
             }
@@ -70,19 +72,16 @@ public class SpringWebfluxWrapper implements Wrapper {
             // Extract cookies :
             HashMap<String, List<String>> cookieMap = new HashMap<>();
             for (Map.Entry<String, List<HttpCookie>> entry : req.getCookies().entrySet()) {
-                List<String> values =
-                        entry.getValue().stream().map(HttpCookie::getValue).collect(Collectors.toList());
+                List<String> values = entry.getValue().stream().map(HttpCookie::getValue).collect(Collectors.toList());
                 cookieMap.put(entry.getKey(), values);
             }
 
             // Create context object :
             ContextObject context = new SpringWebfluxContextObject(
-                    req.getMethod().toString(),
-                    req.getURI().toString(),
+                    req.getMethod().toString(), req.getURI().toString(),
                     Objects.requireNonNull(req.getRemoteAddress()),
-                    cookieMap,
-                    query,
-                    headers);
+                    cookieMap, query, headers
+            );
 
             // If the request gets blocked (e.g. IP Blocking), write a response here :
             WebRequestCollector.Res zenResponse = WebRequestCollector.report(context);
@@ -103,7 +102,9 @@ public class SpringWebfluxWrapper implements Wrapper {
          */
         @Advice.OnMethodExit(onThrowable = Throwable.class, suppress = Throwable.class)
         public static void onExit(
-                @Advice.Enter Object enterResult, @Advice.Return(readOnly = false) Mono<Void> returnValue) {
+                @Advice.Enter Object enterResult,
+                @Advice.Return(readOnly = false) Mono<Void> returnValue
+        ) {
             // enterResult can be two things : Either the SkipOnWrapper or the ServerHttpResponse
             // ServerHttpResponse -> Extract status code.
             // SkipOnWrapper -> we blocked a request (e.g. IP Blocking), and are returning the value below
@@ -118,4 +119,5 @@ public class SpringWebfluxWrapper implements Wrapper {
             }
         }
     }
+
 }

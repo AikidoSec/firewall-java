@@ -1,21 +1,22 @@
 package wrappers;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.statistics.OperationKind;
 import dev.aikido.agent_api.storage.statistics.StatisticsStore;
 import dev.aikido.agent_api.vulnerabilities.sql_injection.SQLInjectionException;
-import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.SQLException;
-import java.sql.Statement;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import utils.EmptySampleContextObject;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 public class MSSQLWrapperTest {
     private Connection connection;
@@ -59,9 +60,7 @@ public class MSSQLWrapperTest {
             connection.prepareStatement("SELECT * FROM pets;").executeQuery();
         });
         assertEquals("Aikido Zen has blocked SQL Injection, Dialect: Microsoft SQL", exception.getMessage());
-        var operation = StatisticsStore.getStatsRecord()
-                .operations()
-                .get("(Microsoft JDBC Driver 10.2 for SQL Server) java.sql.Connection.prepareStatement");
+        var operation = StatisticsStore.getStatsRecord().operations().get("(Microsoft JDBC Driver 10.2 for SQL Server) java.sql.Connection.prepareStatement");
         assertEquals(5, operation.total());
         assertEquals(1, operation.getAttacksDetected().get("blocked"));
         assertEquals(1, operation.getAttacksDetected().get("total"));

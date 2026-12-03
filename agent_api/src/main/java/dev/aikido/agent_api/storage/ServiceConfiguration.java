@@ -1,16 +1,17 @@
 package dev.aikido.agent_api.storage;
 
-import static dev.aikido.agent_api.helpers.IPListBuilder.createIPList;
-import static dev.aikido.agent_api.vulnerabilities.ssrf.IsPrivateIP.isPrivateIp;
-
 import dev.aikido.agent_api.background.Endpoint;
 import dev.aikido.agent_api.background.cloud.api.APIResponse;
 import dev.aikido.agent_api.background.cloud.api.ReportingApi;
 import dev.aikido.agent_api.helpers.net.IPList;
 import dev.aikido.agent_api.storage.service_configuration.ParsedFirewallLists;
-import dev.aikido.agent_api.storage.statistics.StatisticsStore;
 import dev.aikido.agent_api.vulnerabilities.outbound_blocking.OutboundDomains;
+import dev.aikido.agent_api.storage.statistics.StatisticsStore;
+
 import java.util.*;
+
+import static dev.aikido.agent_api.helpers.IPListBuilder.createIPList;
+import static dev.aikido.agent_api.vulnerabilities.ssrf.IsPrivateIP.isPrivateIp;
 
 /**
  * This class holds all config objects from Aikido's servers, i.e. endpoints, blocked IPs, bypassed users, ...
@@ -118,7 +119,7 @@ public class ServiceConfiguration {
 
         // Check for monitored IP addresses
         List<ParsedFirewallLists.Match> monitoredIpMatches = firewallLists.matchMonitoredIps(ip);
-        for (ParsedFirewallLists.Match monitoredMatch : monitoredIpMatches) {
+        for (ParsedFirewallLists.Match monitoredMatch: monitoredIpMatches) {
             StatisticsStore.incrementIpHits(monitoredMatch.key());
         }
 
@@ -150,7 +151,8 @@ public class ServiceConfiguration {
         return result.block();
     }
 
-    public record BlockedResult(boolean blocked, String description) {}
+    public record BlockedResult(boolean blocked, String description) {
+    }
 
     public boolean shouldBlockOutgoingRequest(String hostname) {
         return this.outboundDomains.shouldBlockOutgoingRequest(hostname);

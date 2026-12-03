@@ -2,6 +2,7 @@ package dev.aikido.agent_api.background.cloud.api;
 
 import dev.aikido.agent_api.background.Endpoint;
 import dev.aikido.agent_api.storage.service_configuration.Domain;
+
 import java.util.List;
 
 public record APIResponse(
@@ -17,7 +18,8 @@ public record APIResponse(
         boolean block,
         List<String> excludedUserIdsFromRateLimiting,
         List<String> enabledFeatures,
-        long heartbeatIntervalInMS) {
+        long heartbeatIntervalInMS
+) {
     public APIResponse(
             boolean success,
             String error,
@@ -30,20 +32,9 @@ public record APIResponse(
             boolean receivedAnyStats,
             boolean block,
             List<String> excludedUserIdsFromRateLimiting,
-            long heartbeatIntervalInMS) {
-        this(
-                success,
-                error,
-                configUpdatedAt,
-                endpoints,
-                blockedUserIds,
-                allowedIPAddresses,
-                blockNewOutgoingRequests,
-                domains,
-                receivedAnyStats,
-                block,
-                excludedUserIdsFromRateLimiting,
-                List.of(),
-                heartbeatIntervalInMS);
+            long heartbeatIntervalInMS
+    ) {
+        this(success, error, configUpdatedAt, endpoints, blockedUserIds, allowedIPAddresses, blockNewOutgoingRequests,
+                domains, receivedAnyStats, block, excludedUserIdsFromRateLimiting, List.of(), heartbeatIntervalInMS);
     }
 }

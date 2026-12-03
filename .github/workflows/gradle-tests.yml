@@ -22,6 +22,19 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Fetch Spotless baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Keep this in sync with ratchetFrom in build.gradle.
+          SPOTLESS_BASELINE: cf2762ebcf6af1eb04d12d1a38349cadf90d205a
+        run: |
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+            git fetch --no-tags --depth=1 origin "$SPOTLESS_BASELINE"
+
       - name: Set up JDK
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:

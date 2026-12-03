@@ -1,14 +1,14 @@
 package api_discovery;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 import com.google.gson.Gson;
 import dev.aikido.agent_api.api_discovery.DataSchemaGenerator;
 import dev.aikido.agent_api.api_discovery.DataSchemaItem;
 import dev.aikido.agent_api.api_discovery.DataSchemaType;
+import org.junit.jupiter.api.Test;
+
 import java.math.BigDecimal;
 import java.util.*;
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
 
 public class DataSchemaGeneratorTest {
 
@@ -44,8 +44,7 @@ public class DataSchemaGeneratorTest {
         assertEquals(DataSchemaType.OBJECT, schema.type());
         assertEquals(DataSchemaType.NUMBER, schema.properties().get("test").type());
         assertEquals(DataSchemaType.ARRAY, schema.properties().get("arr").type());
-        assertEquals(
-                DataSchemaType.NUMBER, schema.properties().get("arr").items().type());
+        assertEquals(DataSchemaType.NUMBER, schema.properties().get("arr").items().type());
     }
 
     @Test
@@ -69,7 +68,6 @@ public class DataSchemaGeneratorTest {
         private MyRecursiveTestClass myClass8;
         private MyRecursiveTestClass myClass9;
         private MyRecursiveTestClass myClass10;
-
         MyRecursiveTestClass(String world) {
             this.world = world;
         }
@@ -98,9 +96,7 @@ public class DataSchemaGeneratorTest {
         DataSchemaItem schema = DataSchemaGenerator.getDataSchema(input);
         assertEquals(DataSchemaType.OBJECT, schema.type());
         assertEquals(DataSchemaType.OBJECT, schema.properties().get("test").type());
-        assertEquals(
-                DataSchemaType.STRING,
-                schema.properties().get("test").properties().get("world").type());
+        assertEquals(DataSchemaType.STRING, schema.properties().get("test").properties().get("world").type());
     }
 
     @Test
@@ -113,16 +109,12 @@ public class DataSchemaGeneratorTest {
         assertEquals(DataSchemaType.OBJECT, schema.type());
         assertEquals(DataSchemaType.NUMBER, schema.properties().get("test").type());
         assertEquals(DataSchemaType.ARRAY, schema.properties().get("arr").type());
-        assertEquals(
-                DataSchemaType.OBJECT, schema.properties().get("arr").items().type());
-        assertEquals(
-                DataSchemaType.BOOL,
-                schema.properties().get("arr").items().properties().get("sub").type());
+        assertEquals(DataSchemaType.OBJECT, schema.properties().get("arr").items().type());
+        assertEquals(DataSchemaType.BOOL, schema.properties().get("arr").items().properties().get("sub").type());
         assertEquals(DataSchemaType.EMPTY, schema.properties().get("x").type());
     }
 
     private record MyRecord(String a, Number abc, List<String> stringslist) {}
-
     @Test
     public void testExtractsFromClasses() {
         MyRecord myRecord = new MyRecord("Hello World", null, List.of("Abc", "def", "ghi"));
@@ -143,7 +135,6 @@ public class DataSchemaGeneratorTest {
         transient Number abc = null;
         List<String> stringslist = List.of("Abc", "def", "ghi");
     }
-
     @Test
     public void testTransientFields() {
         Map<String, Object> input = new HashMap<>();
@@ -164,7 +155,6 @@ public class DataSchemaGeneratorTest {
         transient boolean abc = false;
         List<Boolean> stringslist = List.of(true, false, true);
     }
-
     @Test
     public void testBooleanField() {
         Map<String, Object> input = new HashMap<>();
@@ -198,11 +188,13 @@ public class DataSchemaGeneratorTest {
         String schemaAsString = gson.toJson(schema);
         assertTrue(schemaAsString.contains("string"));
 
+
         obj = generateTestObjectWithDepth(20);
         schema = DataSchemaGenerator.getDataSchema(obj);
         schemaAsString = gson.toJson(schema);
 
         assertTrue(schemaAsString.contains("string"));
+
 
         obj = generateTestObjectWithDepth(21);
         schema = DataSchemaGenerator.getDataSchema(obj);

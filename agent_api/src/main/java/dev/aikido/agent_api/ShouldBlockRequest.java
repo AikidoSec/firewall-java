@@ -9,8 +9,8 @@ import dev.aikido.agent_api.storage.ServiceConfiguration;
 import dev.aikido.agent_api.storage.statistics.StatisticsStore;
 
 public final class ShouldBlockRequest {
-    private ShouldBlockRequest() {}
-
+    private ShouldBlockRequest() {
+    }
     private static final ShouldBlockRequestResult NO_BLOCK = new ShouldBlockRequestResult(false, null);
 
     /**
@@ -43,28 +43,34 @@ public final class ShouldBlockRequest {
         if (currentUser != null) {
             if (config.isUserBlocked(currentUser.id())) {
                 BlockedRequestResult blockedRequestResult = new BlockedRequestResult(
-                        /* type */ "blocked", /* trigger */ "user", /* ip */ context.getRemoteAddress());
+                    /* type */    "blocked",
+                    /* trigger */ "user",
+                    /* ip */      context.getRemoteAddress()
+                );
                 return new ShouldBlockRequestResult(true, blockedRequestResult);
             }
         }
 
         // Rate-limiting for group, user, or IP.
         ShouldRateLimit.RateLimitDecision rateLimitDecision = ShouldRateLimit.shouldRateLimit(
-                context.getRouteMetadata(), context.getUser(), context.getRateLimitGroup(), context.getRemoteAddress());
+            context.getRouteMetadata(), context.getUser(), context.getRateLimitGroup(), context.getRemoteAddress()
+        );
         if (rateLimitDecision.block()) {
             StatisticsStore.incrementRateLimitedStats();
             BlockedRequestResult blockedRequestResult = new BlockedRequestResult(
-                    /* type */ "ratelimited",
-                    /* trigger */ rateLimitDecision.trigger(),
-                    /* ip */ context.getRemoteAddress(),
-                    rateLimitDecision.retryAfterSeconds());
+                /* type */    "ratelimited",
+                /* trigger */ rateLimitDecision.trigger(),
+                /* ip */      context.getRemoteAddress(),
+                rateLimitDecision.retryAfterSeconds()
+            );
             return new ShouldBlockRequestResult(true, blockedRequestResult);
         }
 
         return NO_BLOCK;
     }
 
-    public record ShouldBlockRequestResult(boolean block, BlockedRequestResult data) {}
+    public record ShouldBlockRequestResult(boolean block, BlockedRequestResult data) {
+    }
 
     public record BlockedRequestResult(String type, String trigger, String ip, long retryAfterSeconds) {
         public BlockedRequestResult(String type, String trigger, String ip) {

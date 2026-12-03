@@ -3,6 +3,7 @@ package dev.aikido.agent_api.storage;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
 import dev.aikido.agent_api.ratelimiting.SlidingWindowRateLimiter;
+
 import java.util.concurrent.locks.ReentrantLock;
 
 public final class RateLimiterStore {
@@ -10,9 +11,10 @@ public final class RateLimiterStore {
     private static final ReentrantLock mutex = new ReentrantLock();
     private static final SlidingWindowRateLimiter rateLimiter = new SlidingWindowRateLimiter(
             /*maxItems:*/ 5000, /*TTL in ms:*/ 120 * 60 * 1000 // 120 minutes
-            );
+    );
 
-    private RateLimiterStore() {}
+    private RateLimiterStore() {
+    }
 
     public static boolean isAllowed(String key, long windowSizeInMS, long maxRequests) {
         return getRetryAfterSeconds(key, windowSizeInMS, maxRequests) == 0;

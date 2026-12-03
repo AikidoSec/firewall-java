@@ -3,6 +3,7 @@ package dev.aikido.agent_api.vulnerabilities.sql_injection;
 import com.dylibso.chicory.runtime.ExportFunction;
 import com.dylibso.chicory.runtime.Instance;
 import com.dylibso.chicory.runtime.Memory;
+
 import java.nio.charset.StandardCharsets;
 
 final class WasmInstance {
@@ -19,8 +20,12 @@ final class WasmInstance {
     }
 
     int detect(String query, String userInput, int dialect) {
-        byte[] queryBytes = query == null ? new byte[0] : query.getBytes(StandardCharsets.UTF_8);
-        byte[] userInputBytes = userInput == null ? new byte[0] : userInput.getBytes(StandardCharsets.UTF_8);
+        byte[] queryBytes = query == null
+                ? new byte[0]
+                : query.getBytes(StandardCharsets.UTF_8);
+        byte[] userInputBytes = userInput == null
+                ? new byte[0]
+                : userInput.getBytes(StandardCharsets.UTF_8);
         try (Allocation queryAllocation = allocate(queryBytes.length);
                 Allocation userInputAllocation = allocate(userInputBytes.length)) {
             memory.write(queryAllocation.pointer, queryBytes);
@@ -30,7 +35,8 @@ final class WasmInstance {
                     queryBytes.length,
                     Integer.toUnsignedLong(userInputAllocation.pointer),
                     userInputBytes.length,
-                    dialect);
+                    dialect
+            );
             if (result.length == 0) {
                 throw new IllegalStateException("detect_sql_injection returned no result");
             }

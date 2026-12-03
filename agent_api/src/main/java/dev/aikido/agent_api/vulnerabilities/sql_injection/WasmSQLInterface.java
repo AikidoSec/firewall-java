@@ -6,6 +6,7 @@ import com.dylibso.chicory.wasm.WasmModule;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
 import dev.aikido.agent_api.vulnerabilities.sql_injection.generated.ZenInternals;
+
 import java.util.ArrayDeque;
 import java.util.function.Function;
 
@@ -104,8 +105,9 @@ public final class WasmSQLInterface {
         }
 
         private WasmInstance newInstance() {
-            Instance instance =
-                    Instance.builder(module).withMachineFactory(machineFactory).build();
+            Instance instance = Instance.builder(module)
+                    .withMachineFactory(machineFactory)
+                    .build();
             return new WasmInstance(instance);
         }
     }
@@ -129,4 +131,5 @@ public final class WasmSQLInterface {
             }
         }
     }
+
 }

@@ -1,12 +1,13 @@
 package vulnerabilities.outbound_blocking;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 import dev.aikido.agent_api.storage.service_configuration.Domain;
 import dev.aikido.agent_api.vulnerabilities.outbound_blocking.OutboundDomains;
-import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 public class OutboundDomainsTest {
 
@@ -97,7 +98,10 @@ public class OutboundDomainsTest {
 
     @Test
     public void testMultipleDomainsWithMixedModes() {
-        outboundDomains.update(List.of(new Domain("blocked.com", "block"), new Domain("allowed.com", "allow")), false);
+        outboundDomains.update(List.of(
+                new Domain("blocked.com", "block"),
+                new Domain("allowed.com", "allow")
+        ), false);
         assertTrue(outboundDomains.shouldBlockOutgoingRequest("blocked.com"));
         assertFalse(outboundDomains.shouldBlockOutgoingRequest("allowed.com"));
         assertFalse(outboundDomains.shouldBlockOutgoingRequest("other.com"));

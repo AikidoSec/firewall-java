@@ -1,20 +1,21 @@
 package background.cloud.api;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
-
+import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.background.cloud.GetManagerInfo;
 import dev.aikido.agent_api.background.cloud.api.events.Heartbeat;
-import dev.aikido.agent_api.context.User;
 import dev.aikido.agent_api.storage.Hostnames;
-import dev.aikido.agent_api.storage.ServiceConfigStore;
-import dev.aikido.agent_api.storage.routes.RouteEntry;
 import dev.aikido.agent_api.storage.statistics.Statistics;
-import java.util.Collections;
-import java.util.List;
+import dev.aikido.agent_api.storage.routes.RouteEntry;
+import dev.aikido.agent_api.context.User;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
+
+import java.util.Collections;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 public class HeartbeatEventTest {
 
@@ -36,7 +37,7 @@ public class HeartbeatEventTest {
                 false, // preventedPrototypePollution
                 "development", // nodeEnv
                 new GetManagerInfo.Platform("Java", "11") // platform
-                );
+        );
 
         mockedGetManagerInfo = mockStatic(GetManagerInfo.class);
     }

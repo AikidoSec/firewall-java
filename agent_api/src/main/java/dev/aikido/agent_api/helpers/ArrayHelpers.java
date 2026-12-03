@@ -3,7 +3,8 @@ package dev.aikido.agent_api.helpers;
 import java.util.Collection;
 
 public final class ArrayHelpers {
-    private ArrayHelpers() {}
+    private ArrayHelpers() {
+    }
 
     public static String lastElement(String[] array) {
         if (array == null || array.length == 0) {

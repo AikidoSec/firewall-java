@@ -1,13 +1,14 @@
 package background.cloud;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 import dev.aikido.agent_api.background.cloud.SSEParser;
+import org.junit.jupiter.api.Test;
+
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.StringReader;
 import java.util.Optional;
-import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 public class SSEParserTest {
     private SSEParser parserFor(String raw) {

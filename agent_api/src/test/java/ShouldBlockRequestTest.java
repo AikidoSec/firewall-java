@@ -1,8 +1,3 @@
-import static dev.aikido.agent_api.helpers.UnixTimeMS.getUnixTimeMS;
-import static org.junit.jupiter.api.Assertions.*;
-import static utils.EmptyAPIResponses.emptyAPIResponse;
-import static utils.EmptyAPIResponses.setEmptyConfigWithEndpointList;
-
 import dev.aikido.agent_api.ShouldBlockRequest;
 import dev.aikido.agent_api.background.Endpoint;
 import dev.aikido.agent_api.background.cloud.api.APIResponse;
@@ -12,11 +7,18 @@ import dev.aikido.agent_api.context.User;
 import dev.aikido.agent_api.storage.RateLimiterStore;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.statistics.StatisticsStore;
-import java.sql.SQLException;
-import java.util.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+
+import java.sql.SQLException;
+import java.util.*;
+
+import static dev.aikido.agent_api.helpers.UnixTimeMS.getUnixTimeMS;
+import static org.junit.jupiter.api.Assertions.*;
+import static utils.EmptyAPIResponses.emptyAPIResponse;
+import static utils.EmptyAPIResponses.setEmptyConfigWithEndpointList;
+
 
 public class ShouldBlockRequestTest {
     public static class SampleContextObject extends ContextObject {
@@ -40,8 +42,7 @@ public class ShouldBlockRequestTest {
         ServiceConfigStore.updateFromAPIResponse(emptyAPIResponse);
         StatisticsStore.clear();
         RateLimiterStore.clear();
-    }
-    ;
+    };
 
     @AfterEach
     public void tearDown() throws SQLException {
@@ -84,18 +85,10 @@ public class ShouldBlockRequestTest {
         Context.set(ctx);
 
         ServiceConfigStore.updateFromAPIResponse(new APIResponse(
-                true,
-                "",
-                getUnixTimeMS(),
-                List.of(),
-                /* blockedUserIds */ List.of("ID1", "ID2", "ID3"),
-                List.of(),
-                false,
-                null,
-                false,
-                true,
-                List.of(),
-                0));
+                true, "", getUnixTimeMS(), List.of(),
+                /* blockedUserIds */ List.of("ID1", "ID2", "ID3"), List.of(),
+                false, null, false, true, List.of(), 0
+        ));
         var res2 = ShouldBlockRequest.shouldBlockRequest();
         assertTrue(res2.block());
         assertTrue(Context.get().middlewareExecuted());
@@ -103,6 +96,8 @@ public class ShouldBlockRequestTest {
         assertEquals("user", res2.data().trigger());
         assertEquals("blocked", res2.data().type());
         assertEquals("192.168.1.1", res2.data().ip());
+
+
 
         // Test users blocked but no user set :
         Context.set(new SampleContextObject());
@@ -124,16 +119,18 @@ public class ShouldBlockRequestTest {
     @Test
     public void testEndpointsExistButNoMatch() throws SQLException {
         Context.set(null);
-        setEmptyConfigWithEndpointList(
-                List.of(new Endpoint("POST", "/api2/*", 1, 1000, Collections.emptyList(), false, false, false)));
+        setEmptyConfigWithEndpointList(List.of(
+                new Endpoint("POST", "/api2/*", 1, 1000, Collections.emptyList(), false, false, false)
+        ));
 
         // Test with thread cache set & rate-limiting disabled :
         var res1 = ShouldBlockRequest.shouldBlockRequest();
         assertFalse(res1.block());
 
         Context.set(null);
-        setEmptyConfigWithEndpointList(
-                List.of(new Endpoint("POST", "/api2/*", 1, 1000, Collections.emptyList(), false, false, true)));
+        setEmptyConfigWithEndpointList(List.of(
+                new Endpoint("POST", "/api2/*", 1, 1000, Collections.emptyList(), false, false, true)
+        ));
 
         // Test with thread cache set & rate-limiting enabled :
         var res2 = ShouldBlockRequest.shouldBlockRequest();
@@ -143,16 +140,18 @@ public class ShouldBlockRequestTest {
     @Test
     public void testEndpointsExistWithMatch() throws SQLException {
         Context.set(null);
-        setEmptyConfigWithEndpointList(
-                List.of(new Endpoint("GET", "/api/*", 1, 1000, Collections.emptyList(), false, false, false)));
+        setEmptyConfigWithEndpointList(List.of(
+            new Endpoint("GET", "/api/*", 1, 1000, Collections.emptyList(), false, false, false)
+        ));
 
         // Test with match & rate-limiting disabled :
         var res1 = ShouldBlockRequest.shouldBlockRequest();
         assertFalse(res1.block());
 
         Context.set(null);
-        setEmptyConfigWithEndpointList(
-                List.of(new Endpoint("GET", "/api/*", 1, 1000, Collections.emptyList(), false, false, true)));
+        setEmptyConfigWithEndpointList(List.of(
+            new Endpoint("GET", "/api/*", 1, 1000, Collections.emptyList(), false, false, true)
+        ));
 
         // Test with match & rate-limiting enabled :
         var res2 = ShouldBlockRequest.shouldBlockRequest();
@@ -161,8 +160,9 @@ public class ShouldBlockRequestTest {
 
     @Test
     public void testEndpointsExistAndGetsRateLimited() throws SQLException {
-        setEmptyConfigWithEndpointList(
-                List.of(new Endpoint("GET", "/api/*", 2, 1000, Collections.emptyList(), false, false, true)));
+        setEmptyConfigWithEndpointList(List.of(
+                new Endpoint("GET", "/api/*", 2, 1000, Collections.emptyList(), false, false, true)
+        ));
 
         // Test with match
         Context.set(new SampleContextObject());
@@ -186,8 +186,9 @@ public class ShouldBlockRequestTest {
 
     @Test
     public void testZeroRequestLimitBlocksWithoutRetryDelay() {
-        setEmptyConfigWithEndpointList(
-                List.of(new Endpoint("GET", "/api/*", 0, 1000, Collections.emptyList(), false, false, true)));
+        setEmptyConfigWithEndpointList(List.of(
+                new Endpoint("GET", "/api/*", 0, 1000, Collections.emptyList(), false, false, true)
+        ));
         Context.set(new SampleContextObject());
 
         var result = ShouldBlockRequest.shouldBlockRequest();
@@ -200,8 +201,9 @@ public class ShouldBlockRequestTest {
     @Test
     public void testThreadClientInvalid() throws SQLException {
         Context.set(new SampleContextObject());
-        setEmptyConfigWithEndpointList(
-                List.of(new Endpoint("GET", "/api/*", 1, 1000, Collections.emptyList(), false, false, true)));
+        setEmptyConfigWithEndpointList(List.of(
+                new Endpoint("GET", "/api/*", 1, 1000, Collections.emptyList(), false, false, true)
+        ));
 
         // Test with match & rate-limiting enabled :
         var res1 = ShouldBlockRequest.shouldBlockRequest();
@@ -235,21 +237,12 @@ public class ShouldBlockRequestTest {
         // Set up thread cache with multiple endpoints and a blocked user
         List<Endpoint> endpoints = List.of(
                 new Endpoint("GET", "/api/resource", 1, 1000, Collections.emptyList(), false, false, true),
-                new Endpoint("POST", "/api/resource", 1, 1000, Collections.emptyList(), false, false, true));
+                new Endpoint("POST", "/api/resource", 1, 1000, Collections.emptyList(), false, false, true)
+        );
         List<String> blockedUserIds = List.of("ID1");
         ServiceConfigStore.updateFromAPIResponse(new APIResponse(
-                true,
-                "",
-                getUnixTimeMS(),
-                endpoints,
-                blockedUserIds,
-                List.of(),
-                false,
-                null,
-                true,
-                false,
-                List.of(),
-                0));
+                true, "", getUnixTimeMS(), endpoints, blockedUserIds, List.of(), false, null,true, false, List.of(), 0
+        ));
 
         // Call the method
         var res = ShouldBlockRequest.shouldBlockRequest();
@@ -267,8 +260,9 @@ public class ShouldBlockRequestTest {
         Context.set(new SampleContextObject());
 
         // Set up thread cache with endpoints
-        setEmptyConfigWithEndpointList(
-                List.of(new Endpoint("GET", "/api/resource", 1, 1000, Collections.emptyList(), false, false, true)));
+        setEmptyConfigWithEndpointList(List.of(
+                new Endpoint("GET", "/api/resource", 1, 1000, Collections.emptyList(), false, false, true)
+        ));
 
         // Call the method
         var res = ShouldBlockRequest.shouldBlockRequest();

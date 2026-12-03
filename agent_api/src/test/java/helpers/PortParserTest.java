@@ -1,11 +1,12 @@
 package helpers;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-
 import dev.aikido.agent_api.helpers.url.PortParser;
+import org.junit.jupiter.api.Test;
+
 import java.net.MalformedURLException;
 import java.net.URL;
-import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 public class PortParserTest {
 

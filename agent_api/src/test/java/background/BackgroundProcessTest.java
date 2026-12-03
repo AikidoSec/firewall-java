@@ -1,9 +1,9 @@
 package background;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
-
 import dev.aikido.agent_api.background.BackgroundProcess;
 import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class BackgroundProcessTest {
     @Test

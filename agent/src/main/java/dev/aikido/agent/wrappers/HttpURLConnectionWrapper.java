@@ -1,15 +1,15 @@
 package dev.aikido.agent.wrappers;
-
-import static net.bytebuddy.implementation.bytecode.assign.Assigner.Typing.DYNAMIC;
-import static net.bytebuddy.matcher.ElementMatchers.*;
-
-import java.lang.reflect.Method;
-import java.net.*;
 import net.bytebuddy.asm.Advice;
 import net.bytebuddy.description.method.MethodDescription;
 import net.bytebuddy.description.type.TypeDescription;
 import net.bytebuddy.matcher.ElementMatcher;
 import net.bytebuddy.matcher.ElementMatchers;
+
+import java.lang.reflect.Method;
+import java.net.*;
+
+import static net.bytebuddy.implementation.bytecode.assign.Assigner.Typing.DYNAMIC;
+import static net.bytebuddy.matcher.ElementMatchers.*;
 
 public class HttpURLConnectionWrapper implements Wrapper {
     public String getName() {
@@ -17,7 +17,6 @@ public class HttpURLConnectionWrapper implements Wrapper {
         // https://docs.oracle.com/javase/8/docs/api/java/net/HttpURLConnection.html
         return ConstructorAdvice.class.getName();
     }
-
     public ElementMatcher<? super MethodDescription> getMatcher() {
         return isConstructor().and(isDeclaredBy(is(HttpURLConnection.class)));
     }
@@ -32,14 +31,15 @@ public class HttpURLConnectionWrapper implements Wrapper {
         // The classpath is not the same anymore, and we can't import our modules directly.
         // To bypass this issue we load collectors from a .jar file
         @Advice.OnMethodExit(suppress = Throwable.class)
-        public static void before(@Advice.This(typing = DYNAMIC) Object target) throws Exception {
+        public static void before(
+                @Advice.This(typing = DYNAMIC) Object target
+        ) throws Exception {
             String jarFilePath = System.getProperty("AIK_agent_api_jar");
             URLClassLoader classLoader = null;
             try {
-                URL[] urls = {new URL(jarFilePath)};
+                URL[] urls = { new URL(jarFilePath) };
                 classLoader = new URLClassLoader(urls);
-            } catch (MalformedURLException ignored) {
-            }
+            } catch (MalformedURLException ignored) {}
             if (classLoader == null) {
                 return;
             }
@@ -51,8 +51,8 @@ public class HttpURLConnectionWrapper implements Wrapper {
             Class<?> clazz = classLoader.loadClass("dev.aikido.agent_api.collectors.URLCollector");
 
             // Run report with "argument"
-            for (Method method2 : clazz.getMethods()) {
-                if (method2.getName().equals("report")) {
+            for (Method method2: clazz.getMethods()) {
+                if(method2.getName().equals("report")) {
                     method2.invoke(null, url);
                     break;
                 }

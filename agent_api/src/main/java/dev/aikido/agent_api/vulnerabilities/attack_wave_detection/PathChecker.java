@@ -1,16 +1,20 @@
 package dev.aikido.agent_api.vulnerabilities.attack_wave_detection;
 
+import dev.aikido.agent_api.helpers.ArrayHelpers;
+
+import java.util.Set;
+
 import static dev.aikido.agent_api.helpers.ArrayHelpers.containsIgnoreCase;
 import static dev.aikido.agent_api.vulnerabilities.attack_wave_detection.Paths.*;
 
-import dev.aikido.agent_api.helpers.ArrayHelpers;
-import java.util.Set;
-
 public final class PathChecker {
-    private PathChecker() {}
+    private PathChecker() {
+    }
 
     // Extensions that a Java app would not normally serve — only count as scan hits on 404
-    private static final Set<String> FOREIGN_EXTENSIONS = Set.of("php", "php3", "php4", "php5", "phtml");
+    private static final Set<String> FOREIGN_EXTENSIONS = Set.of(
+        "php", "php3", "php4", "php5", "phtml"
+    );
 
     public static boolean isWebScanPath(String path, int statusCode) {
         String normalized = path.toLowerCase();

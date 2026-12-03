@@ -1,15 +1,16 @@
 package dev.aikido.agent_api.storage;
 
-import static dev.aikido.agent_api.background.cloud.api.events.DetectedAttack.createAPIEvent;
-
 import dev.aikido.agent_api.background.cloud.api.events.APIEvent;
 import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
 import dev.aikido.agent_api.storage.statistics.StatisticsStore;
 import dev.aikido.agent_api.vulnerabilities.Attack;
+
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
+
+import static dev.aikido.agent_api.background.cloud.api.events.DetectedAttack.createAPIEvent;
 
 public final class AttackQueue {
     private static final Logger logger = LogManager.getLogger(AttackQueue.class);
@@ -17,7 +18,9 @@ public final class AttackQueue {
     private static final int MAX_QUEUE_SIZE = 100;
     private static final BlockingQueue<APIEvent> queue = new LinkedBlockingQueue<>(MAX_QUEUE_SIZE);
 
-    private AttackQueue() {}
+    private AttackQueue() {
+
+    }
 
     public static void attackDetected(Attack attack, ContextObject context) {
         // increment statistics
@@ -31,10 +34,8 @@ public final class AttackQueue {
         if (ServiceConfigStore.getConfig().isBlockingEnabled()) {
             blockingMode = "blocked";
         }
-        logger.error(
-                "%s attack %s: operation=%s, source=%s", attack.kind, blockingMode, attack.operation, attack.source);
-        System.err.println(
-                attack); // we print out the JSON using System.err so that it is not prefixed by another string.
+        logger.error("%s attack %s: operation=%s, source=%s", attack.kind, blockingMode, attack.operation, attack.source);
+        System.err.println(attack); // we print out the JSON using System.err so that it is not prefixed by another string.
 
         // generate attack API event
         APIEvent detectedAttack = createAPIEvent(attack, context);

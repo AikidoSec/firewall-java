@@ -1,9 +1,9 @@
 package dev.aikido.agent_api.ratelimiting;
 
-import static dev.aikido.agent_api.helpers.UnixTimeMS.getUnixTimeMS;
-
 import java.util.ArrayList;
 import java.util.List;
+
+import static dev.aikido.agent_api.helpers.UnixTimeMS.getUnixTimeMS;
 
 public class SlidingWindowRateLimiter implements RateLimiter {
     private static final long RETRY_NOT_POSSIBLE = -1;

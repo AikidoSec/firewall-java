@@ -1,10 +1,11 @@
 package helpers;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 import dev.aikido.agent_api.helpers.patterns.SafePatternCompiler;
-import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
+
+import java.util.regex.Pattern;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 public class SafePatternCompilerTest {
 

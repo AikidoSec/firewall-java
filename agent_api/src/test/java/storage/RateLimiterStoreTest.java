@@ -1,11 +1,11 @@
 package storage;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import dev.aikido.agent_api.storage.RateLimiterStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class RateLimiterStoreTest {
 
@@ -39,7 +39,7 @@ public class RateLimiterStoreTest {
         assertFalse(RateLimiterStore.isAllowed(key, windowSizeInMS, maxRequests));
 
         // Wait for the window to expire
-        Thread.sleep(windowSizeInMS + 100);
+        Thread.sleep(windowSizeInMS+100);
 
         // Should be allowed again after the window expires
         assertTrue(RateLimiterStore.isAllowed(key, windowSizeInMS, maxRequests));

@@ -1,18 +1,20 @@
 package storage;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.mock;
-
 import dev.aikido.agent_api.background.Endpoint;
 import dev.aikido.agent_api.background.cloud.api.APIResponse;
 import dev.aikido.agent_api.background.cloud.api.ReportingApi;
 import dev.aikido.agent_api.storage.ServiceConfiguration;
-import dev.aikido.agent_api.storage.service_configuration.Domain;
 import dev.aikido.agent_api.storage.statistics.StatisticsStore;
-import java.util.Collections;
-import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import dev.aikido.agent_api.storage.service_configuration.Domain;
+
+import java.util.Collections;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
 
 public class ServiceConfigurationTest {
 
@@ -37,8 +39,8 @@ public class ServiceConfigurationTest {
                 null,
                 true,
                 true,
-                null,
-                0);
+                null, 0
+        );
 
         serviceConfiguration.updateConfig(apiResponse);
 
@@ -57,8 +59,19 @@ public class ServiceConfigurationTest {
 
     @Test
     public void testUpdateConfigWithUnsuccessfulResponse() {
-        APIResponse apiResponse =
-                new APIResponse(false, "Error", 0L, null, null, null, false, null, false, false, null, 0);
+        APIResponse apiResponse = new APIResponse(
+                false,
+                "Error",
+                0L,
+                null,
+                null,
+                null,
+                false,
+                null,
+                false,
+                false,
+                null, 0
+        );
 
         serviceConfiguration.updateConfig(apiResponse);
         assertFalse(serviceConfiguration.isBlockingEnabled());
@@ -66,39 +79,36 @@ public class ServiceConfigurationTest {
 
     @Test
     public void testIsIpBlocked() {
-        ReportingApi.ListsResponseEntry blockedEntry =
-                new ReportingApi.ListsResponseEntry("my-key", "source", "blocked", List.of("192.168.1.1"));
-        ReportingApi.APIListsResponse listsResponse =
-                new ReportingApi.APIListsResponse(List.of(blockedEntry), List.of(), List.of(), "", "", List.of());
+        ReportingApi.ListsResponseEntry blockedEntry = new ReportingApi.ListsResponseEntry("my-key", "source", "blocked", List.of("192.168.1.1"));
+        ReportingApi.APIListsResponse listsResponse = new ReportingApi.APIListsResponse(
+            List.of(blockedEntry), List.of(), List.of(),
+            "", "", List.of()
+        );
 
         serviceConfiguration.updateBlockedLists(listsResponse);
 
         ServiceConfiguration.BlockedResult result = serviceConfiguration.isIpBlocked("192.168.1.1");
         assertTrue(result.blocked());
         assertEquals("blocked", result.description());
-        assertEquals(
-                1,
-                StatisticsStore.getStatsRecord().ipAddresses().get("breakdown").get("my-key"));
+        assertEquals(1, StatisticsStore.getStatsRecord().ipAddresses().get("breakdown").get("my-key"));
     }
 
     @Test
     public void testIsIpBlockedOrMonitored() {
-        var blockedEntry =
-                new ReportingApi.ListsResponseEntry("blocked-key", "source", "blocked", List.of("192.168.1.1"));
-        var monitoredEntry =
-                new ReportingApi.ListsResponseEntry("monitored-key", "source", "blocked", List.of("192.168.2.0/24"));
+        var blockedEntry = new ReportingApi.ListsResponseEntry("blocked-key", "source", "blocked", List.of("192.168.1.1"));
+        var monitoredEntry = new ReportingApi.ListsResponseEntry("monitored-key", "source", "blocked", List.of("192.168.2.0/24"));
 
         ReportingApi.APIListsResponse listsResponse = new ReportingApi.APIListsResponse(
-                List.of(blockedEntry), List.of(monitoredEntry), List.of(), null, null, List.of());
+            List.of(blockedEntry), List.of(monitoredEntry),
+            List.of(), null, null, List.of()
+        );
 
         serviceConfiguration.updateBlockedLists(listsResponse);
 
         ServiceConfiguration.BlockedResult result = serviceConfiguration.isIpBlocked("192.168.1.1");
         assertTrue(result.blocked());
         assertEquals("blocked", result.description());
-        assertEquals(
-                1,
-                StatisticsStore.getStatsRecord().ipAddresses().get("breakdown").get("blocked-key"));
+        assertEquals(1, StatisticsStore.getStatsRecord().ipAddresses().get("breakdown").get("blocked-key"));
         assertNull(StatisticsStore.getStatsRecord().ipAddresses().get("monitored-key"));
 
         // now test with multiple ip that are only monitored
@@ -106,20 +116,18 @@ public class ServiceConfigurationTest {
         assertFalse(serviceConfiguration.isIpBlocked("192.168.2.128").blocked());
         assertFalse(serviceConfiguration.isIpBlocked("192.168.3.20").blocked());
         assertFalse(serviceConfiguration.isIpBlocked("192.168.2.5").blocked());
-        assertEquals(
-                1,
-                StatisticsStore.getStatsRecord().ipAddresses().get("breakdown").get("blocked-key"));
-        assertEquals(
-                3,
-                StatisticsStore.getStatsRecord().ipAddresses().get("breakdown").get("monitored-key"));
+        assertEquals(1, StatisticsStore.getStatsRecord().ipAddresses().get("breakdown").get("blocked-key"));
+        assertEquals(3, StatisticsStore.getStatsRecord().ipAddresses().get("breakdown").get("monitored-key"));
     }
 
     @Test
     public void testIsIpAllowed() {
-        ReportingApi.ListsResponseEntry allowedEntry =
-                new ReportingApi.ListsResponseEntry("key", "source", "allowed", List.of("192.168.1.1"));
-        ReportingApi.APIListsResponse listsResponse =
-                new ReportingApi.APIListsResponse(List.of(), List.of(), List.of(allowedEntry), null, null, List.of());
+        ReportingApi.ListsResponseEntry allowedEntry = new ReportingApi.ListsResponseEntry("key", "source", "allowed", List.of("192.168.1.1"));
+        ReportingApi.APIListsResponse listsResponse = new ReportingApi.APIListsResponse(
+            List.of(), List.of(),
+                List.of(allowedEntry),
+            null, null, List.of()
+        );
 
         serviceConfiguration.updateBlockedLists(listsResponse);
 
@@ -130,35 +138,32 @@ public class ServiceConfigurationTest {
     @Test
     public void testIsBlockedUserAgent() {
         ReportingApi.APIListsResponse listsResponse = new ReportingApi.APIListsResponse(
-                List.of(),
-                List.of(),
-                List.of(),
-                "blocked-agent",
-                null,
-                List.of(new ReportingApi.UserAgentDetail("blocked-bots", "blocked-agent")));
+            List.of(), List.of(), List.of(),
+            "blocked-agent", null, List.of(
+            new ReportingApi.UserAgentDetail("blocked-bots", "blocked-agent")
+        )
+        );
 
         serviceConfiguration.updateBlockedLists(listsResponse);
 
         assertTrue(serviceConfiguration.isBlockedUserAgent("blocked-agent"));
         assertFalse(serviceConfiguration.isBlockedUserAgent("allowed-agent"));
-        assertEquals(
-                1,
-                StatisticsStore.getStatsRecord().userAgents().get("breakdown").get("blocked-bots"));
+        assertEquals(1, StatisticsStore.getStatsRecord().userAgents().get("breakdown").get("blocked-bots"));
     }
 
     @Test
     public void testMonitoredAndBlockedUserAgents() {
         ReportingApi.APIListsResponse listsResponse = new ReportingApi.APIListsResponse(
-                List.of(),
-                List.of(),
-                List.of(),
-                "blocked-agent|blocked*",
-                "blocked-agent|allowed*",
-                List.of(
-                        new ReportingApi.UserAgentDetail("monitoring1", "blocked-agent"),
-                        new ReportingApi.UserAgentDetail("blocking1", "blocked-agent"),
-                        new ReportingApi.UserAgentDetail("monitoring2", "allowed*"),
-                        new ReportingApi.UserAgentDetail("blocking2", "blocked*")));
+            List.of(), List.of(), List.of(),
+            "blocked-agent|blocked*",
+            "blocked-agent|allowed*",
+            List.of(
+                new ReportingApi.UserAgentDetail("monitoring1", "blocked-agent"),
+                new ReportingApi.UserAgentDetail("blocking1", "blocked-agent"),
+                new ReportingApi.UserAgentDetail("monitoring2", "allowed*"),
+                new ReportingApi.UserAgentDetail("blocking2", "blocked*")
+            )
+        );
 
         serviceConfiguration.updateBlockedLists(listsResponse);
 
@@ -181,6 +186,7 @@ public class ServiceConfigurationTest {
         assertTrue(serviceConfiguration.isMiddlewareInstalled());
     }
 
+
     @Test
     public void testIsIpBlockedWithPrivateIp() {
         // Private IPs should never be blocked
@@ -191,8 +197,10 @@ public class ServiceConfigurationTest {
     @Test
     public void testIsIpBlockedWithEmptyAllowedList() {
         // If allowed IPs list is empty, any IP should not be blocked by allowed list logic
-        ReportingApi.APIListsResponse listsResponse =
-                new ReportingApi.APIListsResponse(List.of(), List.of(), List.of(), null, null, List.of());
+        ReportingApi.APIListsResponse listsResponse = new ReportingApi.APIListsResponse(
+            List.of(), List.of(), List.of(),
+            null, null, List.of()
+        );
 
         serviceConfiguration.updateBlockedLists(listsResponse);
 
@@ -202,12 +210,12 @@ public class ServiceConfigurationTest {
 
     @Test
     public void testIsIpBlockedWithMultipleBlockedEntries() {
-        ReportingApi.ListsResponseEntry blockedEntry1 =
-                new ReportingApi.ListsResponseEntry("key", "source", "blocked", List.of("192.168.1.1"));
-        ReportingApi.ListsResponseEntry blockedEntry2 =
-                new ReportingApi.ListsResponseEntry("key", "source", "blocked", List.of("192.168.1.2"));
+        ReportingApi.ListsResponseEntry blockedEntry1 = new ReportingApi.ListsResponseEntry("key", "source", "blocked", List.of("192.168.1.1"));
+        ReportingApi.ListsResponseEntry blockedEntry2 = new ReportingApi.ListsResponseEntry("key", "source", "blocked", List.of("192.168.1.2"));
         ReportingApi.APIListsResponse listsResponse = new ReportingApi.APIListsResponse(
-                List.of(blockedEntry1, blockedEntry2), List.of(), List.of(), null, null, List.of());
+            List.of(blockedEntry1, blockedEntry2), List.of(), List.of(),
+            null, null, List.of()
+        );
 
         serviceConfiguration.updateBlockedLists(listsResponse);
 
@@ -219,12 +227,12 @@ public class ServiceConfigurationTest {
 
     @Test
     public void testIsIpBlockedWithMixedAllowedAndBlockedEntries() {
-        ReportingApi.ListsResponseEntry allowedEntry =
-                new ReportingApi.ListsResponseEntry("key", "source", "allowed", List.of("192.168.1.1"));
-        ReportingApi.ListsResponseEntry blockedEntry =
-                new ReportingApi.ListsResponseEntry("key", "source", "blocked", List.of("192.168.1.2"));
+        ReportingApi.ListsResponseEntry allowedEntry = new ReportingApi.ListsResponseEntry("key", "source", "allowed", List.of("192.168.1.1"));
+        ReportingApi.ListsResponseEntry blockedEntry = new ReportingApi.ListsResponseEntry("key", "source", "blocked", List.of("192.168.1.2"));
         ReportingApi.APIListsResponse listsResponse = new ReportingApi.APIListsResponse(
-                List.of(blockedEntry), List.of(), List.of(allowedEntry), null, null, List.of());
+            List.of(blockedEntry), List.of(), List.of(allowedEntry),
+            null, null, List.of()
+        );
 
         serviceConfiguration.updateBlockedLists(listsResponse);
 
@@ -237,12 +245,11 @@ public class ServiceConfigurationTest {
     @Test
     public void testIsBlockedUserAgentWithNullRegex() {
         ReportingApi.APIListsResponse listsResponse = new ReportingApi.APIListsResponse(
-                List.of(),
-                List.of(),
-                List.of(),
-                null,
-                null,
-                List.of(new ReportingApi.UserAgentDetail("key", "any-agent")));
+            List.of(), List.of(), List.of(),
+            null, null, List.of(
+            new ReportingApi.UserAgentDetail("key", "any-agent")
+        )
+        );
 
         serviceConfiguration.updateBlockedLists(listsResponse);
 
@@ -252,15 +259,13 @@ public class ServiceConfigurationTest {
     @Test
     public void testIsBlockedUserAgentWithInvalidRegex() {
         ReportingApi.APIListsResponse listsResponse = new ReportingApi.APIListsResponse(
-                List.of(),
-                List.of(),
-                List.of(),
-                "valid",
-                "a{2,1}",
-                List.of(
-                        new ReportingApi.UserAgentDetail("invalid-pattern-1", "a{2,1}"),
-                        new ReportingApi.UserAgentDetail("invalid-pattern-2", "[abc"),
-                        new ReportingApi.UserAgentDetail("valid-pattern", "valid")));
+            List.of(), List.of(), List.of(),
+            "valid", "a{2,1}", List.of(
+            new ReportingApi.UserAgentDetail("invalid-pattern-1", "a{2,1}"),
+            new ReportingApi.UserAgentDetail("invalid-pattern-2", "[abc"),
+            new ReportingApi.UserAgentDetail("valid-pattern", "valid")
+        )
+        );
 
         serviceConfiguration.updateBlockedLists(listsResponse);
         assertFalse(serviceConfiguration.isBlockedUserAgent("[abc"));
@@ -270,12 +275,16 @@ public class ServiceConfigurationTest {
         assertNull(StatisticsStore.getStatsRecord().ipAddresses().get("invalid-pattern-2z"));
 
         assertTrue(serviceConfiguration.isBlockedUserAgent("valid pattern matches"));
+
     }
 
     @Test
     public void testIsBlockedUserAgentWithCaseInsensitiveMatch() {
         ReportingApi.APIListsResponse listsResponse = new ReportingApi.APIListsResponse(
-                List.of(), List.of(), List.of(), "blocked-agent|blockwhatever", "", List.of());
+            List.of(), List.of(), List.of(),
+            "blocked-agent|blockwhatever",
+            "", List.of()
+        );
 
         serviceConfiguration.updateBlockedLists(listsResponse);
 
@@ -292,8 +301,19 @@ public class ServiceConfigurationTest {
     @Test
     public void testReceivedAnyStats() {
         assertTrue(serviceConfiguration.hasReceivedAnyStats());
-        APIResponse apiResponse =
-                new APIResponse(true, null, 12345L, null, null, null, false, null, false, true, null, 0);
+        APIResponse apiResponse = new APIResponse(
+                true,
+                null,
+                12345L,
+                null,
+                null,
+                null,
+                false,
+                null,
+                false,
+                true,
+                null, 0
+        );
 
         serviceConfiguration.updateConfig(apiResponse);
         assertFalse(serviceConfiguration.hasReceivedAnyStats());
@@ -303,7 +323,18 @@ public class ServiceConfigurationTest {
     public void testIsIpBypassedWithEmptyBypassedList() {
         // If bypassed IPs list is empty, no IP should be bypassed
         serviceConfiguration.updateConfig(new APIResponse(
-                true, null, 12345L, null, null, Collections.emptyList(), false, null, true, true, null, 0));
+                true,
+                null,
+                12345L,
+                null,
+                null,
+                Collections.emptyList(),
+                false,
+                null,
+                true,
+                true,
+                null, 0
+        ));
 
         assertFalse(serviceConfiguration.isIpBypassed("192.168.1.1"));
     }
@@ -321,8 +352,8 @@ public class ServiceConfigurationTest {
                 null,
                 true,
                 true,
-                null,
-                0);
+                null, 0
+        );
 
         serviceConfiguration.updateConfig(apiResponse);
 
@@ -334,7 +365,18 @@ public class ServiceConfigurationTest {
     public void testIsUserBlockedWithEmptyBlockedUserList() {
         // If blocked user IDs list is empty, no user should be blocked
         serviceConfiguration.updateConfig(new APIResponse(
-                true, null, 12345L, null, Collections.emptyList(), null, false, null, true, true, null, 0));
+                true,
+                null,
+                12345L,
+                null,
+                Collections.emptyList(),
+                null,
+                false,
+                null,
+                true,
+                true,
+                null, 0
+        ));
 
         assertFalse(serviceConfiguration.isUserBlocked("user1"));
     }
@@ -346,27 +388,47 @@ public class ServiceConfigurationTest {
 
         // Populated via updateConfig
         serviceConfiguration.updateConfig(new APIResponse(
-                true, null, 12345L, null, null, null, false, null, true, true, List.of("user1", "user2"), 0));
+                true, null, 12345L, null, null, null,
+                false, null, true, true,
+                List.of("user1", "user2"), 0
+        ));
         assertTrue(serviceConfiguration.isUserExcludedFromRateLimiting("user1"));
         assertTrue(serviceConfiguration.isUserExcludedFromRateLimiting("user2"));
         assertFalse(serviceConfiguration.isUserExcludedFromRateLimiting("user3"));
 
         // Subsequent update replaces the set
-        serviceConfiguration.updateConfig(
-                new APIResponse(true, null, 12345L, null, null, null, false, null, true, true, List.of("user3"), 0));
+        serviceConfiguration.updateConfig(new APIResponse(
+                true, null, 12345L, null, null, null,
+                false, null, true, true,
+                List.of("user3"), 0
+        ));
         assertFalse(serviceConfiguration.isUserExcludedFromRateLimiting("user1"));
         assertTrue(serviceConfiguration.isUserExcludedFromRateLimiting("user3"));
 
         // Empty list clears all
         serviceConfiguration.updateConfig(new APIResponse(
-                true, null, 12345L, null, null, null, false, null, true, true, Collections.emptyList(), 0));
+                true, null, 12345L, null, null, null,
+                false, null, true, true,
+                Collections.emptyList(), 0
+        ));
         assertFalse(serviceConfiguration.isUserExcludedFromRateLimiting("user3"));
     }
 
     @Test
     public void testIsUserBlockedWithMultipleBlockedUsers() {
         APIResponse apiResponse = new APIResponse(
-                true, null, 12345L, null, List.of("user1", "user2"), null, false, null, true, true, null, 0);
+                true,
+                null,
+                12345L,
+                null,
+                List.of("user1", "user2"),
+                null,
+                false,
+                null,
+                true,
+                true,
+                null, 0
+        );
 
         serviceConfiguration.updateConfig(apiResponse);
 
@@ -377,7 +439,18 @@ public class ServiceConfigurationTest {
     @Test
     public void testGetEndpoints() {
         APIResponse apiResponse = new APIResponse(
-                true, null, 12345L, List.of(mock(Endpoint.class)), null, null, false, null, true, true, null, 0);
+                true,
+                null,
+                12345L,
+                List.of(mock(Endpoint.class)),
+                null,
+                null,
+                false,
+                null,
+                true,
+                true,
+                null, 0
+        );
 
         serviceConfiguration.updateConfig(apiResponse);
 
@@ -387,7 +460,18 @@ public class ServiceConfigurationTest {
     @Test
     public void testGetEndpointsWithEmptyList() {
         APIResponse apiResponse = new APIResponse(
-                true, null, 12345L, Collections.emptyList(), null, null, false, null, true, true, null, 0);
+                true,
+                null,
+                12345L,
+                Collections.emptyList(),
+                null,
+                null,
+                false,
+                null,
+                true,
+                true,
+                null, 0
+        );
 
         serviceConfiguration.updateConfig(apiResponse);
 
@@ -396,10 +480,11 @@ public class ServiceConfigurationTest {
 
     @Test
     public void testIsIpBlockedWithSubnet() {
-        ReportingApi.ListsResponseEntry blockedEntry =
-                new ReportingApi.ListsResponseEntry("key", "source", "blocked", List.of("192.168.1.0/24"));
-        ReportingApi.APIListsResponse listsResponse =
-                new ReportingApi.APIListsResponse(List.of(blockedEntry), List.of(), List.of(), null, null, List.of());
+        ReportingApi.ListsResponseEntry blockedEntry = new ReportingApi.ListsResponseEntry("key", "source", "blocked", List.of("192.168.1.0/24"));
+        ReportingApi.APIListsResponse listsResponse = new ReportingApi.APIListsResponse(
+                List.of(blockedEntry),
+            List.of(), List.of(), null, null, List.of()
+        );
 
         serviceConfiguration.updateBlockedLists(listsResponse);
 
@@ -410,12 +495,12 @@ public class ServiceConfigurationTest {
 
     @Test
     public void testIsIpBlockedWithMixedSubnetAndSingleIP() {
-        ReportingApi.ListsResponseEntry blockedEntry1 =
-                new ReportingApi.ListsResponseEntry("key", "source", "blocked", List.of("192.168.1.0/24"));
-        ReportingApi.ListsResponseEntry blockedEntry2 =
-                new ReportingApi.ListsResponseEntry("key", "source", "blocked", List.of("10.0.0.1"));
+        ReportingApi.ListsResponseEntry blockedEntry1 = new ReportingApi.ListsResponseEntry("key", "source", "blocked", List.of("192.168.1.0/24"));
+        ReportingApi.ListsResponseEntry blockedEntry2 = new ReportingApi.ListsResponseEntry("key", "source", "blocked", List.of("10.0.0.1"));
         ReportingApi.APIListsResponse listsResponse = new ReportingApi.APIListsResponse(
-                List.of(blockedEntry1, blockedEntry2), List.of(), List.of(), null, null, List.of());
+                List.of(blockedEntry1, blockedEntry2),
+            List.of(), List.of(), null, null, List.of()
+        );
 
         serviceConfiguration.updateBlockedLists(listsResponse);
 
@@ -427,8 +512,10 @@ public class ServiceConfigurationTest {
 
     @Test
     public void testIsIpBlockedWithEmptyBlockedList() {
-        ReportingApi.APIListsResponse listsResponse =
-                new ReportingApi.APIListsResponse(List.of(), List.of(), List.of(), "", "", List.of());
+        ReportingApi.APIListsResponse listsResponse = new ReportingApi.APIListsResponse(
+            List.of(), List.of(), List.of(),
+            "", "", List.of()
+        );
 
         serviceConfiguration.updateBlockedLists(listsResponse);
 
@@ -439,7 +526,11 @@ public class ServiceConfigurationTest {
     @Test
     public void testIsBlockedUserAgentWithEmptyRegex() {
         ReportingApi.APIListsResponse listsResponse = new ReportingApi.APIListsResponse(
-                List.of(), List.of(), List.of(), "", "", List.of(new ReportingApi.UserAgentDetail("key", "any-agent")));
+            List.of(), List.of(), List.of(),
+            "", "", List.of(
+            new ReportingApi.UserAgentDetail("key", "any-agent")
+        )
+        );
 
         serviceConfiguration.updateBlockedLists(listsResponse);
 
@@ -449,14 +540,13 @@ public class ServiceConfigurationTest {
     @Test
     public void testIsBlockedUserAgentWithComplexRegex() {
         ReportingApi.APIListsResponse listsResponse = new ReportingApi.APIListsResponse(
-                List.of(),
-                List.of(),
-                List.of(),
-                "blocked.*agent|another.*pattern",
-                "",
+            List.of(), List.of(), List.of(),
+            "blocked.*agent|another.*pattern", "",
                 List.of(
-                        new ReportingApi.UserAgentDetail("block1", "blocked.*agent"),
-                        new ReportingApi.UserAgentDetail("block2", "another.*pattern")));
+                    new ReportingApi.UserAgentDetail("block1", "blocked.*agent"),
+                    new ReportingApi.UserAgentDetail("block2", "another.*pattern")
+                )
+        );
 
         serviceConfiguration.updateBlockedLists(listsResponse);
 
@@ -464,24 +554,19 @@ public class ServiceConfigurationTest {
         assertTrue(serviceConfiguration.isBlockedUserAgent("blocked-agent2"));
         assertTrue(serviceConfiguration.isBlockedUserAgent("another-pattern"));
         assertFalse(serviceConfiguration.isBlockedUserAgent("allowed-agent"));
-        assertEquals(
-                2,
-                StatisticsStore.getStatsRecord().userAgents().get("breakdown").get("block1"));
-        assertEquals(
-                1,
-                StatisticsStore.getStatsRecord().userAgents().get("breakdown").get("block2"));
-        assertNull(
-                StatisticsStore.getStatsRecord().userAgents().get("breakdown").get("unknownblock"));
+        assertEquals(2, StatisticsStore.getStatsRecord().userAgents().get("breakdown").get("block1"));
+        assertEquals(1, StatisticsStore.getStatsRecord().userAgents().get("breakdown").get("block2"));
+        assertNull(StatisticsStore.getStatsRecord().userAgents().get("breakdown").get("unknownblock"));
     }
 
     @Test
     public void testIsIpBlockedWithAllowedAndBlockedIPs() {
-        ReportingApi.ListsResponseEntry allowedEntry =
-                new ReportingApi.ListsResponseEntry("key", "source", "allowed", List.of("10.0.0.1"));
-        ReportingApi.ListsResponseEntry blockedEntry =
-                new ReportingApi.ListsResponseEntry("key", "source", "blocked", List.of("192.168.1.1"));
+        ReportingApi.ListsResponseEntry allowedEntry = new ReportingApi.ListsResponseEntry("key", "source", "allowed", List.of("10.0.0.1"));
+        ReportingApi.ListsResponseEntry blockedEntry = new ReportingApi.ListsResponseEntry("key", "source", "blocked", List.of("192.168.1.1"));
         ReportingApi.APIListsResponse listsResponse = new ReportingApi.APIListsResponse(
-                List.of(blockedEntry), List.of(), List.of(allowedEntry), null, null, List.of());
+            List.of(blockedEntry), List.of(), List.of(allowedEntry),
+            null, null, List.of()
+        );
 
         serviceConfiguration.updateBlockedLists(listsResponse);
 
@@ -493,10 +578,12 @@ public class ServiceConfigurationTest {
 
     @Test
     public void testIsIpBlockedWithOnlyAllowedIPs() {
-        ReportingApi.ListsResponseEntry allowedEntry =
-                new ReportingApi.ListsResponseEntry("key", "source", "allowed", List.of("10.0.0.1"));
-        ReportingApi.APIListsResponse listsResponse =
-                new ReportingApi.APIListsResponse(List.of(), List.of(), List.of(allowedEntry), null, null, List.of());
+        ReportingApi.ListsResponseEntry allowedEntry = new ReportingApi.ListsResponseEntry("key", "source", "allowed", List.of("10.0.0.1"));
+        ReportingApi.APIListsResponse listsResponse = new ReportingApi.APIListsResponse(
+            List.of(), List.of(),
+                List.of(allowedEntry),
+            null, null, List.of()
+        );
 
         serviceConfiguration.updateBlockedLists(listsResponse);
 
@@ -508,10 +595,11 @@ public class ServiceConfigurationTest {
 
     @Test
     public void testIsIpBlockedWithOnlyBlockedIPs() {
-        ReportingApi.ListsResponseEntry blockedEntry =
-                new ReportingApi.ListsResponseEntry("key", "source", "blocked", List.of("192.168.1.1"));
-        ReportingApi.APIListsResponse listsResponse =
-                new ReportingApi.APIListsResponse(List.of(blockedEntry), List.of(), List.of(), null, null, List.of());
+        ReportingApi.ListsResponseEntry blockedEntry = new ReportingApi.ListsResponseEntry("key", "source", "blocked", List.of("192.168.1.1"));
+        ReportingApi.APIListsResponse listsResponse = new ReportingApi.APIListsResponse(
+                List.of(blockedEntry),
+            List.of(), List.of(), null, null, List.of()
+        );
 
         serviceConfiguration.updateBlockedLists(listsResponse);
 
@@ -524,18 +612,11 @@ public class ServiceConfigurationTest {
     @Test
     public void testShouldBlockOutgoingRequest() {
         APIResponse apiResponse = new APIResponse(
-                true,
-                null,
-                0L,
-                null,
-                null,
-                null,
+                true, null, 0L, null, null, null,
                 true,
                 List.of(new Domain("example.com", "block"), new Domain("allowed.com", "allow")),
-                true,
-                true,
-                null,
-                0);
+                true, true, null, 0
+        );
         serviceConfiguration.updateConfig(apiResponse);
 
         // blockNewOutgoingRequests=true: unknown hostname gets blocked
@@ -546,18 +627,11 @@ public class ServiceConfigurationTest {
         assertTrue(serviceConfiguration.shouldBlockOutgoingRequest("example.com"));
 
         APIResponse apiResponse2 = new APIResponse(
-                true,
-                null,
-                0L,
-                null,
-                null,
-                null,
+                true, null, 0L, null, null, null,
                 false,
                 List.of(new Domain("example.com", "block"), new Domain("allowed.com", "allow")),
-                true,
-                true,
-                null,
-                0);
+                true, true, null, 0
+        );
         serviceConfiguration.updateConfig(apiResponse2);
 
         // blockNewOutgoingRequests=false: unknown hostname is not blocked
@@ -570,21 +644,15 @@ public class ServiceConfigurationTest {
 
     @Test
     public void testIsIpBlockedWithAllowedIPsAndBlockedIPs() {
-        ReportingApi.ListsResponseEntry allowedEntry1 =
-                new ReportingApi.ListsResponseEntry("key", "source", "allowed", List.of("10.0.0.1"));
-        ReportingApi.ListsResponseEntry allowedEntry2 =
-                new ReportingApi.ListsResponseEntry("key", "source", "allowed", List.of("10.0.0.2"));
-        ReportingApi.ListsResponseEntry allowedEntry3 =
-                new ReportingApi.ListsResponseEntry("key", "source", "allowed", List.of("10.0.0.3"));
-        ReportingApi.ListsResponseEntry blockedEntry =
-                new ReportingApi.ListsResponseEntry("key", "source", "blocked", List.of("10.0.0.2"));
+        ReportingApi.ListsResponseEntry allowedEntry1 = new ReportingApi.ListsResponseEntry("key", "source", "allowed", List.of("10.0.0.1"));
+        ReportingApi.ListsResponseEntry allowedEntry2 = new ReportingApi.ListsResponseEntry("key", "source", "allowed", List.of("10.0.0.2"));
+        ReportingApi.ListsResponseEntry allowedEntry3 = new ReportingApi.ListsResponseEntry("key", "source", "allowed", List.of("10.0.0.3"));
+        ReportingApi.ListsResponseEntry blockedEntry = new ReportingApi.ListsResponseEntry("key", "source", "blocked", List.of("10.0.0.2"));
         ReportingApi.APIListsResponse listsResponse = new ReportingApi.APIListsResponse(
-                List.of(blockedEntry),
-                List.of(),
+            List.of(blockedEntry), List.of(),
                 List.of(allowedEntry1, allowedEntry2, allowedEntry3),
-                null,
-                null,
-                List.of());
+            null, null, List.of()
+        );
 
         serviceConfiguration.updateBlockedLists(listsResponse);
 
@@ -605,8 +673,10 @@ public class ServiceConfigurationTest {
 
     @Test
     public void testUpdateConfigWithNullEnabledFeaturesDoesNotThrow() {
-        APIResponse apiResponse =
-                new APIResponse(true, null, 0L, null, null, null, false, null, true, false, null, null, 0);
+        APIResponse apiResponse = new APIResponse(
+                true, null, 0L, null, null, null,
+                false, null, true, false, null, null, 0
+        );
         assertDoesNotThrow(() -> serviceConfiguration.updateConfig(apiResponse));
         assertFalse(serviceConfiguration.isRealtimeUpdatesEnabled());
     }
@@ -614,7 +684,9 @@ public class ServiceConfigurationTest {
     @Test
     public void testIsRealtimeUpdatesEnabledTrueWhenPresent() {
         APIResponse apiResponse = new APIResponse(
-                true, null, 0L, null, null, null, false, null, true, false, null, List.of("realtime_updates"), 0);
+                true, null, 0L, null, null, null,
+                false, null, true, false, null, List.of("realtime_updates"), 0
+        );
         serviceConfiguration.updateConfig(apiResponse);
 
         assertTrue(serviceConfiguration.isRealtimeUpdatesEnabled());
@@ -623,12 +695,16 @@ public class ServiceConfigurationTest {
     @Test
     public void testIsRealtimeUpdatesEnabledFalseWhenRemoved() {
         APIResponse enabled = new APIResponse(
-                true, null, 0L, null, null, null, false, null, true, false, null, List.of("realtime_updates"), 0);
+                true, null, 0L, null, null, null,
+                false, null, true, false, null, List.of("realtime_updates"), 0
+        );
         serviceConfiguration.updateConfig(enabled);
         assertTrue(serviceConfiguration.isRealtimeUpdatesEnabled());
 
-        APIResponse disabled =
-                new APIResponse(true, null, 0L, null, null, null, false, null, true, false, null, List.of(), 0);
+        APIResponse disabled = new APIResponse(
+                true, null, 0L, null, null, null,
+                false, null, true, false, null, List.of(), 0
+        );
         serviceConfiguration.updateConfig(disabled);
         assertFalse(serviceConfiguration.isRealtimeUpdatesEnabled());
     }
@@ -636,7 +712,9 @@ public class ServiceConfigurationTest {
     @Test
     public void testIsRealtimeUpdatesEnabledFalseForUnrelatedFeature() {
         APIResponse apiResponse = new APIResponse(
-                true, null, 0L, null, null, null, false, null, true, false, null, List.of("some_other_feature"), 0);
+                true, null, 0L, null, null, null,
+                false, null, true, false, null, List.of("some_other_feature"), 0
+        );
         serviceConfiguration.updateConfig(apiResponse);
 
         assertFalse(serviceConfiguration.isRealtimeUpdatesEnabled());

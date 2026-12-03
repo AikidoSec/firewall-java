@@ -9,9 +9,7 @@ import dev.aikido.agent_api.vulnerabilities.Vulnerabilities;
 
 public final class CommandCollector {
     private CommandCollector() {}
-
     private static final Logger logger = LogManager.getLogger(CommandCollector.class);
-
     public static void report(Object command) {
         if (command instanceof String commandStr) {
             if (commandStr.isEmpty()) {
@@ -24,8 +22,7 @@ public final class CommandCollector {
             StatisticsStore.registerCall("runtime.Exec", OperationKind.EXEC_OP);
 
             // scan
-            Scanner.scanForGivenVulnerability(
-                    Vulnerabilities.SHELL_INJECTION, "runtime.Exec", new String[] {commandStr});
+            Scanner.scanForGivenVulnerability(Vulnerabilities.SHELL_INJECTION, "runtime.Exec", new String[]{commandStr});
         }
     }
 }

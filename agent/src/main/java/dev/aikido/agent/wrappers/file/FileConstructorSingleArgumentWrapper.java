@@ -1,8 +1,11 @@
 package dev.aikido.agent.wrappers.file;
-
-import static net.bytebuddy.matcher.ElementMatchers.*;
-
 import dev.aikido.agent.wrappers.Wrapper;
+import net.bytebuddy.asm.Advice;
+import net.bytebuddy.description.method.MethodDescription;
+import net.bytebuddy.description.type.TypeDescription;
+import net.bytebuddy.matcher.ElementMatcher;
+import net.bytebuddy.matcher.ElementMatchers;
+
 import java.io.File;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -10,11 +13,8 @@ import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
 import java.net.URLClassLoader;
-import net.bytebuddy.asm.Advice;
-import net.bytebuddy.description.method.MethodDescription;
-import net.bytebuddy.description.type.TypeDescription;
-import net.bytebuddy.matcher.ElementMatcher;
-import net.bytebuddy.matcher.ElementMatchers;
+
+import static net.bytebuddy.matcher.ElementMatchers.*;
 
 /**
  * File(URI uri)
@@ -26,11 +26,10 @@ public class FileConstructorSingleArgumentWrapper implements Wrapper {
         // https://docs.oracle.com/javase/8/docs/api/java/io/File.html
         return FileConstructorSingleArgumentAdvice.class.getName();
     }
-
     public ElementMatcher<? super MethodDescription> getMatcher() {
-        return isDeclaredBy(isSubTypeOf(File.class))
-                .and(isConstructor())
-                .and(takesArgument(0, String.class).or(takesArgument(0, URI.class)));
+        return isDeclaredBy(isSubTypeOf(File.class)).and(isConstructor()).and(
+                takesArgument(0, String.class).or(takesArgument(0, URI.class))
+        );
     }
 
     @Override
@@ -43,15 +42,15 @@ public class FileConstructorSingleArgumentWrapper implements Wrapper {
         // The classpath is not the same anymore, and we can't import our modules directly.
         // To bypass this issue we load collectors from a .jar file
         @Advice.OnMethodEnter
-        public static void before(@Advice.Argument(0) Object argument) throws Throwable {
+        public static void before(
+                @Advice.Argument(0) Object argument
+        ) throws Throwable {
             try {
                 String prop = System.getProperty("AIK_INTERNAL_coverage_run");
                 if (prop != null && prop.equals("1")) {
                     return;
                 }
-                if (Thread.currentThread()
-                        .getClass()
-                        .toString()
+                if (Thread.currentThread().getClass().toString()
                         .equals("class dev.aikido.agent_api.background.BackgroundProcess")) {
                     return; // Do not wrap File calls in background process.
                 }
@@ -78,10 +77,7 @@ public class FileConstructorSingleArgumentWrapper implements Wrapper {
                 reportMethod.invoke(null, argument, "java.io.File");
                 classLoader.close(); // Close the class loader
             } catch (InvocationTargetException invocationTargetException) {
-                if (invocationTargetException
-                        .getCause()
-                        .toString()
-                        .startsWith("dev.aikido.agent_api.vulnerabilities")) {
+                if (invocationTargetException.getCause().toString().startsWith("dev.aikido.agent_api.vulnerabilities")) {
                     throw invocationTargetException.getCause();
                 }
                 // Ignore non-aikido throwables.
