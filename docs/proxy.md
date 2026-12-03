@@ -16,7 +16,7 @@ The `AIKIDO_TRUST_PROXY` environment variable controls whether Zen reads the IP 
 | Value                              | Behavior                                                                                                                                                                                                                                                                                                                                                                                        |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | _(not set)_ or `true`              | **Default.** Trust the header and use the first non-private IP found, scanning from right to left. Suitable for most deployments behind a reverse proxy.                                                                                                                                                                                                                                        |
-| `false`                            | Ignore the header entirely and always use the remote address of the request socket. Use this when your server is directly exposed to the internet without a proxy in front of it.                                                                                                                                                                                                               |
+| `false`                            | Ignore the header and use the remote address reported by the server or framework. Use this when your server is directly exposed without a proxy, or when the server already resolves the client IP before Zen runs. |
 | `1.2.3.4/32, …` _(CIDR notation)_  | Only trusted if the request's remote address matches one of the specified CIDR ranges; otherwise the header is ignored and the remote address is used. When trusted, use the first non-private IP that does not belong to any of the specified CIDR ranges, scanning from right to left. Multiple ranges can be separated by commas. Use this when your proxies have known public IP addresses. |
 | `1`, `2`, … _(positive integer n)_ | Trust the header and use the _n_-th IP from the right (1 = rightmost). Use this when a fixed number of trusted proxies are in front of your server. Private IPs are not skipped.                                                                                                                                                                                                                    |
 
@@ -31,6 +31,15 @@ The `AIKIDO_TRUST_PROXY` environment variable controls whether Zen reads the IP 
 ## How the client IP is selected
 
 Each proxy appends the address it received the connection from to `x-forwarded-for`. Everything to the left of the last trusted proxy's entry can be spoofed by the client, so Zen scans from right to left and stops at the first IP that is not part of your own infrastructure.
+
+## Spring MVC, Spring WebFlux, and Javalin
+
+Choose one layer to resolve the client IP. Zen's CIDR mode needs the original connection address to identify the proxy, and hop-count mode needs the full forwarded header chain to count hops correctly.
+
+- **Spring MVC or Spring WebFlux:** If Zen should resolve the client IP, set `server.forward-headers-strategy=NONE` in Spring Boot. This disables Spring Boot's automatic forwarded-header handling.
+- **Javalin:** If Zen should resolve the client IP, keep Javalin's default IP resolver and leave Jetty's `ForwardedRequestCustomizer` disabled. A custom resolver or Jetty forwarding configuration can change the address Zen receives.
+
+If your server or framework already resolves the client IP before Zen runs, set `AIKIDO_TRUST_PROXY=false`. Zen will use the reported address without parsing the header again. In WebFlux, Zen runs before Spring's `FRAMEWORK` transformer, so `AIKIDO_TRUST_PROXY=false` alone does not make Zen use the IP that transformer resolves later.
 
 ## Choosing a mode
 
