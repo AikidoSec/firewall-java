@@ -52,8 +52,10 @@ public class SpringBootForwardedHeadersWrapper implements Wrapper {
     public static void warnIfForwardingEnabled(String strategy, String webType) {
         boolean servlet = "SERVLET".equals(webType);
         boolean reactive = "REACTIVE".equals(webType);
-        if ((!servlet && !reactive)
-                || TrustProxy.getConfig() instanceof TrustProxy.BooleanConfig config && !config.value()) {
+        if (!servlet && !reactive) {
+            return;
+        }
+        if (TrustProxy.getConfig() instanceof TrustProxy.BooleanConfig config && !config.value()) {
             return;
         }
 
