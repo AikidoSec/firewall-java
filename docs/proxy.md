@@ -23,6 +23,11 @@ The `AIKIDO_TRUST_PROXY` environment variable controls whether Zen reads the IP 
 > [!WARNING]
 > In the default mode (`true` or not set), Zen picks the rightmost **non-private** IP in the header. This only works if all proxies in front of your app communicate over private networks and use private IP addresses. If there is a proxy with a public IP in the chain (e.g. a CDN like Cloudflare in front of your load balancer), Zen will treat that proxy's IP as the client IP. In this case, use the CIDR or number-of-proxies mode below. If your server is directly exposed to the internet, set `AIKIDO_TRUST_PROXY=false`.
 
+## Upgrading from boolean-only proxy settings
+
+- `AIKIDO_TRUST_PROXY=1` previously meant the same as `true`. It now means one trusted hop: Zen uses the rightmost entry in the IP header. If you used `1` as shorthand for enabling the default behavior, change it to `true`.
+- With `AIKIDO_TRUST_PROXY=true` or unset, Zen previously picked the leftmost valid IP. It now picks the rightmost valid non-private IP, or uses the connection's remote address if there is none. This can change which IP Zen uses for blocking and rate limiting.
+
 ## How the client IP is selected
 
 Each proxy appends the address it received the connection from to `x-forwarded-for`. Everything to the left of the last trusted proxy's entry can be spoofed by the client, so Zen scans from right to left and stops at the first IP that is not part of your own infrastructure.
