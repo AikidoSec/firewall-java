@@ -54,8 +54,9 @@ public final class WebRequestCollector {
 
         logger.debug("New context: %s", newContext);
 
-        // Increment total hits :
-        StatisticsStore.incrementHits();
+        if (!ServiceConfigStore.isExcludedFromRequestCount(newContext.getRoute())) {
+            StatisticsStore.incrementHits();
+        }
 
         Res endpointAllowlistRes = checkEndpointAllowlist(newContext.getRouteMetadata(), newContext.getRemoteAddress(), config);
         if (endpointAllowlistRes != null)

@@ -40,7 +40,7 @@ public class RealtimeTask extends TimerTask {
 
                 // fetch the new config
                 Optional<APIResponse> newConfig = reportingApi.fetchNewConfig();
-                newConfig.ifPresent(ServiceConfigStore.getConfig()::updateConfig);
+                newConfig.ifPresent(ServiceConfigStore::updateFromAPIResponse);
 
                 // Fetch blocked lists from separate API route
                 Optional<ReportingApi.APIListsResponse> blockedListsRes = reportingApi.fetchBlockedLists();
