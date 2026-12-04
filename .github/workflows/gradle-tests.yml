@@ -26,7 +26,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Keep this in sync with ratchetFrom in build.gradle.
-          ref: cf2762ebcf6af1eb04d12d1a38349cadf90d205a
+          ref: 7faf2969b7f4dc85fbab6c67506ade9aea6d8688
           path: .spotless-baseline
           fetch-depth: 1
           persist-credentials: false

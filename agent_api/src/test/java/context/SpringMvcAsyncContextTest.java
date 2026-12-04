@@ -1,5 +1,19 @@
 package context;
 
+import static dev.aikido.agent_api.helpers.UnixTimeMS.getUnixTimeMS;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static utils.EmptyAPIResponses.emptyAPIResponse;
+
 import dev.aikido.agent_api.background.cloud.api.APIResponse;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
@@ -7,6 +21,13 @@ import dev.aikido.agent_api.storage.PendingHostnamesStore;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.routes.RoutesStore;
 import dev.aikido.agent_api.vulnerabilities.StringsFromContext;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -23,28 +44,6 @@ import org.springframework.web.context.request.async.WebAsyncTask;
 import org.springframework.web.filter.RequestContextFilter;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
 
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
-
-import static dev.aikido.agent_api.helpers.UnixTimeMS.getUnixTimeMS;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-import static utils.EmptyAPIResponses.emptyAPIResponse;
-
 class SpringMvcAsyncContextTest {
     private static final long TIMEOUT_MILLIS = 5000;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -60,7 +59,9 @@ class SpringMvcAsyncContextTest {
                 .addFilters(new RequestContextFilter())
                 .setAsyncRequestTimeout(TIMEOUT_MILLIS)
                 .build();
-        mvc.getDispatcherServlet().getWebApplicationContext().getBean(RequestMappingHandlerAdapter.class)
+        mvc.getDispatcherServlet()
+                .getWebApplicationContext()
+                .getBean(RequestMappingHandlerAdapter.class)
                 .setTaskExecutor(new TaskExecutorAdapter(executor));
     }
 
@@ -91,9 +92,10 @@ class SpringMvcAsyncContextTest {
         var observation = (ContextObservation) result.getAsyncResult(TIMEOUT_MILLIS);
         assertNotSame(servletThread, observation.thread());
         assertSame(worker, observation.thread());
-        assertEquals("async-request", observation.marker(),
-                "The Callable should see the current request's query parameter");
-        assertNull(executor.submit(Context::get).get(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS),
+        assertEquals(
+                "async-request", observation.marker(), "The Callable should see the current request's query parameter");
+        assertNull(
+                executor.submit(Context::get).get(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS),
                 "Request context should not leak into unrelated work on the same worker");
     }
 
@@ -114,9 +116,10 @@ class SpringMvcAsyncContextTest {
     void restoresPreviousWorkerStateAfterCallableThrows() throws Exception {
         ContextObject previousContext = new ContextObject();
         executor.submit(() -> {
-            Context.set(previousContext);
-            PendingHostnamesStore.add("previous.example", 443);
-        }).get(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
+                    Context.set(previousContext);
+                    PendingHostnamesStore.add("previous.example", 443);
+                })
+                .get(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
 
         var result = mvc.perform(get("/async-throw").param("marker", "throwing-request"))
                 .andExpect(request().asyncStarted())
@@ -125,18 +128,28 @@ class SpringMvcAsyncContextTest {
         var failure = assertInstanceOf(IllegalStateException.class, result.getAsyncResult(TIMEOUT_MILLIS));
         assertEquals("throwing-request", failure.getMessage());
         executor.submit(() -> {
-            assertSame(previousContext, Context.get());
-            assertEquals(Set.of(443), PendingHostnamesStore.getPorts("previous.example"));
-            assertTrue(PendingHostnamesStore.getPorts("task.example").isEmpty());
-        }).get(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
+                    assertSame(previousContext, Context.get());
+                    assertEquals(Set.of(443), PendingHostnamesStore.getPorts("previous.example"));
+                    assertTrue(PendingHostnamesStore.getPorts("task.example").isEmpty());
+                })
+                .get(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
     }
 
     @Test
     void preservesRequestBypassOnlyForTheCallable() throws Exception {
         ServiceConfigStore.updateFromAPIResponse(new APIResponse(
-                true, "", getUnixTimeMS(), List.of(), List.of(), List.of("192.168.1.1"),
-                false, null, true, false, List.of(), 0
-        ));
+                true,
+                "",
+                getUnixTimeMS(),
+                List.of(),
+                List.of(),
+                List.of("192.168.1.1"),
+                false,
+                null,
+                true,
+                false,
+                List.of(),
+                0));
         var result = mvc.perform(get("/async-context").with(request -> {
                     request.setRemoteAddr("192.168.1.1");
                     return request;
@@ -151,6 +164,7 @@ class SpringMvcAsyncContextTest {
     }
 
     private record ContextObservation(Thread thread, String marker, boolean bypassed) {}
+
     private record Body(String marker) {}
 
     @RestController
@@ -161,7 +175,9 @@ class SpringMvcAsyncContextTest {
             if (context == null) {
                 return "no-context";
             }
-            return context.getQuery().getOrDefault("marker", List.of("no-marker")).get(0);
+            return context.getQuery()
+                    .getOrDefault("marker", List.of("no-marker"))
+                    .get(0);
         }
 
         @GetMapping("/async-context")
@@ -178,7 +194,8 @@ class SpringMvcAsyncContextTest {
         @GetMapping("/async-throw")
         public Callable<String> throwingTask() {
             return () -> {
-                boolean previousHostnameVisible = !PendingHostnamesStore.getPorts("previous.example").isEmpty();
+                boolean previousHostnameVisible =
+                        !PendingHostnamesStore.getPorts("previous.example").isEmpty();
                 PendingHostnamesStore.add("task.example", 443);
                 if (previousHostnameVisible) {
                     throw new IllegalStateException("Previous worker state was visible in this request");
