@@ -3,6 +3,7 @@ package dev.aikido.agent_api.context;
 import dev.aikido.agent_api.helpers.extraction.StringExtractor;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
+import dev.aikido.agent_api.storage.RedirectNode;
 
 import java.util.*;
 
@@ -51,7 +52,10 @@ public class SpringMVCContextObject extends SpringContextObject {
         executedMiddleware = request.executedMiddleware;
         forcedProtectionOff = request.forcedProtectionOff;
         trackedEventCount = request.trackedEventCount;
-        redirectStartNodes = new ArrayList<>();
+        redirectStartNodes = new ArrayList<>(request.redirectStartNodes.size());
+        for (RedirectNode start : request.redirectStartNodes) {
+            redirectStartNodes.add(start.copyChain());
+        }
 
         // The body can be an arbitrary application object. Keep the extracted strings and paths
         // instead of sharing the original object with the servlet thread.
