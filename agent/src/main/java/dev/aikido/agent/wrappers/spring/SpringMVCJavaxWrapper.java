@@ -3,7 +3,6 @@ package dev.aikido.agent.wrappers.spring;
 import dev.aikido.agent.wrappers.Wrapper;
 import dev.aikido.agent_api.collectors.WebRequestCollector;
 import dev.aikido.agent_api.collectors.WebResponseCollector;
-import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.context.SpringMVCContextObject;
 import dev.aikido.agent_api.helpers.logging.LogManager;
@@ -62,8 +61,7 @@ public class SpringMVCJavaxWrapper implements Wrapper {
         public static Object interceptOnEnter(
             @Advice.Origin Executable method,
             @Advice.Argument(value = 0, typing = DYNAMIC, optional = true) HttpServletRequest request,
-            @Advice.Argument(value = 1, typing = DYNAMIC, optional = true) HttpServletResponse response,
-            @Advice.Local("restoreRequestScope") Runnable restoreRequestScope) throws Throwable {
+            @Advice.Argument(value = 1, typing = DYNAMIC, optional = true) HttpServletResponse response) throws Throwable {
             if (request == null) {
                 logger.debug("@OnMethodEnter: request is null, not parsing request.");
                 return response;
@@ -94,8 +92,7 @@ public class SpringMVCJavaxWrapper implements Wrapper {
                     request.getParameterMap(), cookiesMap, headersMap, request.getQueryString()
             );
 
-            // Keep the request state within this filter invocation.
-            restoreRequestScope = Context.openAsyncScope(null, false);
+            // Write a new response:
             WebRequestCollector.Res res = WebRequestCollector.report(contextObject);
             if (res != null) {
                 logger.trace("Writing a new response");
@@ -107,18 +104,11 @@ public class SpringMVCJavaxWrapper implements Wrapper {
             return response;
         }
 
-        @Advice.OnMethodExit(onThrowable = Throwable.class, suppress = Throwable.class)
-        public static void interceptOnExit(@Advice.Enter Object response,
-                                           @Advice.Local("restoreRequestScope") Runnable restoreRequestScope) {
-            try {
-                if (response instanceof HttpServletResponse httpServletResponse) {
-                    WebResponseCollector.report(httpServletResponse.getStatus());
-                }
-            } finally {
-                if (restoreRequestScope != null) {
-                    restoreRequestScope.run();
-                }
+         @Advice.OnMethodExit(onThrowable = Throwable.class, suppress = Throwable.class)
+         public static void interceptOnExit(@Advice.Enter Object response) {
+            if (response != null && response instanceof HttpServletResponse httpServletResponse) {
+                WebResponseCollector.report(httpServletResponse.getStatus()); // Report status code.
             }
-        }
+         }
     }
 }
