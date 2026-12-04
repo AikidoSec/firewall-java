@@ -5,6 +5,7 @@ import dev.aikido.agent.wrappers.file.FileConstructorMultiArgumentWrapper;
 import dev.aikido.agent.wrappers.file.FileConstructorSingleArgumentWrapper;
 import dev.aikido.agent.wrappers.javalin.*;
 import dev.aikido.agent.wrappers.jdbc.*;
+import dev.aikido.agent.wrappers.spring.SpringBootForwardedHeadersWrapper;
 import dev.aikido.agent.wrappers.spring.SpringMVCJavaxWrapper;
 import dev.aikido.agent.wrappers.spring.SpringWebfluxWrapper;
 import dev.aikido.agent.wrappers.spring.SpringControllerWrapper;
@@ -18,6 +19,7 @@ public final class Wrappers {
     private Wrappers() {}
     public static final List<Wrapper> WRAPPERS = Arrays.asList(
             new PostgresWrapper(),
+            new SpringBootForwardedHeadersWrapper(),
             new SpringMVCJakartaWrapper(),
             new SpringMVCJavaxWrapper(),
             new SpringMVCAsyncWrapper(),

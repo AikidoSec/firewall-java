@@ -1,5 +1,6 @@
 package storage;
 
+import com.google.gson.Gson;
 import dev.aikido.agent_api.background.Endpoint;
 import dev.aikido.agent_api.background.cloud.api.APIResponse;
 import dev.aikido.agent_api.background.cloud.api.ReportingApi;
@@ -718,5 +719,31 @@ public class ServiceConfigurationTest {
         serviceConfiguration.updateConfig(apiResponse);
 
         assertFalse(serviceConfiguration.isRealtimeUpdatesEnabled());
+    }
+
+    @Test
+    public void testRequestCountExclusionsFromCloudConfig() {
+        Gson gson = new Gson();
+        serviceConfiguration.updateConfig(gson.fromJson("""
+                {"success":true,"requestCountExclusions":{"exact":["/api/create"],"suffix":["","/pets"]}}
+                """, APIResponse.class));
+
+        assertTrue(serviceConfiguration.isExcludedFromRequestCount("/api/create"));
+        assertTrue(serviceConfiguration.isExcludedFromRequestCount("/api/pets"));
+        assertFalse(serviceConfiguration.isExcludedFromRequestCount("/other/api/create"));
+        assertFalse(serviceConfiguration.isExcludedFromRequestCount("/"));
+        assertFalse(serviceConfiguration.isExcludedFromRequestCount(null));
+
+        serviceConfiguration.updateConfig(gson.fromJson("""
+                {"success":true}
+                """, APIResponse.class));
+        assertTrue(serviceConfiguration.isExcludedFromRequestCount("/api/create"));
+        assertTrue(serviceConfiguration.isExcludedFromRequestCount("/api/pets"));
+
+        serviceConfiguration.updateConfig(gson.fromJson("""
+                {"success":true,"requestCountExclusions":{}}
+                """, APIResponse.class));
+        assertFalse(serviceConfiguration.isExcludedFromRequestCount("/api/create"));
+        assertFalse(serviceConfiguration.isExcludedFromRequestCount("/api/pets"));
     }
 }

@@ -63,5 +63,4 @@ jobs:
                       test-outbound-domain-blocking,
                       test-stored-ssrf,
                       test-api-spec-large-body,
-                      test-force-protection-off-stats,
-                      test-request-count-exclusions
+                      test-force-protection-off-stats
