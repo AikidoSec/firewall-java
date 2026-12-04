@@ -10,6 +10,7 @@ import dev.aikido.agent.wrappers.spring.SpringWebfluxWrapper;
 import dev.aikido.agent.wrappers.spring.SpringControllerWrapper;
 import dev.aikido.agent.wrappers.spring.SpringMVCJakartaWrapper;
 import dev.aikido.agent.wrappers.spring.SpringMVCAsyncWrapper;
+import dev.aikido.agent.wrappers.spring.SpringMVCExecutorWrapper;
 
 import java.util.Arrays;
 import java.util.List;
@@ -21,6 +22,7 @@ public final class Wrappers {
             new SpringMVCJakartaWrapper(),
             new SpringMVCJavaxWrapper(),
             new SpringMVCAsyncWrapper(),
+            new SpringMVCExecutorWrapper(),
             new SpringWebfluxWrapper(),
             new SpringControllerWrapper(),
             new FileConstructorSingleArgumentWrapper(),

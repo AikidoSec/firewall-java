@@ -60,7 +60,9 @@ public class SpringMVCContextObject extends SpringContextObject {
         // The body can be an arbitrary application object. Keep the extracted strings and paths
         // instead of sharing the original object with the servlet thread.
         try {
-            cache.put("body", StringExtractor.extractStringsFromObject(request.getBody()));
+            Map<String, String> bodyStrings = request.cache.get("body");
+            cache.put("body", bodyStrings == null
+                    ? StringExtractor.extractStringsFromObject(request.getBody()) : new HashMap<>(bodyStrings));
         } catch (Throwable e) {
             logger.debug(e);
         }
