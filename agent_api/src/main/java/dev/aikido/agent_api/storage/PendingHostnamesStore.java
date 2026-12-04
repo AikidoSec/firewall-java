@@ -40,4 +40,10 @@ public final class PendingHostnamesStore {
     public static void clear() {
         store.get().clear();
     }
+
+    public static Runnable openScope() {
+        Map<String, Set<Integer>> previous = store.get();
+        store.remove();
+        return () -> store.set(previous);
+    }
 }

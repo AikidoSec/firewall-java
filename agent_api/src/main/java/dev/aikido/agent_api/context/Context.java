@@ -24,4 +24,25 @@ public final class Context {
     public static boolean isBypassed() {
         return threadLocalBypassed.get();
     }
+
+    public static Runnable openAsyncScope(ContextObject context, boolean bypassed) {
+        ContextObject previous = get();
+        boolean previouslyBypassed = isBypassed();
+        Runnable restoreHostnames = PendingHostnamesStore.openScope();
+        install(context, bypassed);
+        return () -> {
+            install(previous, previouslyBypassed);
+            restoreHostnames.run();
+        };
+    }
+
+    private static void install(ContextObject context, boolean bypassed) {
+        reset();
+        if (context != null) {
+            set(context);
+        }
+        if (bypassed) {
+            markBypassed();
+        }
+    }
 }

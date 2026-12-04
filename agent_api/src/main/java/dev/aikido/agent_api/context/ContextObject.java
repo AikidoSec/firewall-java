@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import dev.aikido.agent_api.storage.RedirectNode;
 
 import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class ContextObject {
     protected String method;
@@ -24,7 +25,7 @@ public class ContextObject {
     protected transient ArrayList<RedirectNode> redirectStartNodes;
     protected transient Map<String, Map<String, String>> cache = new HashMap<>();
     protected transient Optional<Boolean> forcedProtectionOff = Optional.empty();
-    protected transient int trackedEventCount = 0;
+    protected transient AtomicInteger trackedEventCount = new AtomicInteger();
 
     public boolean middlewareExecuted() {return executedMiddleware; }
     public void setExecutedMiddleware(boolean value) { executedMiddleware = value; }
@@ -105,12 +106,8 @@ public class ContextObject {
         return new RouteMetadata(route, url, method);
     }
 
-    /**
-     * Increments the number of custom events tracked during this request and
-     * returns the new count. Used to enforce a per-request limit on track(...) calls.
-     */
     public int incrementTrackedEventCount() {
-        return ++trackedEventCount;
+        return trackedEventCount.incrementAndGet();
     }
 
     @Override
