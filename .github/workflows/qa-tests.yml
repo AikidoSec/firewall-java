@@ -53,7 +53,7 @@ jobs:
                   cp firewall-java/.github/workflows/Dockerfile.qa zen-demo-java/Dockerfile
 
             - name: Run Firewall QA Tests
-              uses: AikidoSec/firewall-tester-action@1588f09c352b7f54503069f934360a2d739caddd # Includes the shared proxy tests from #219
+              uses: AikidoSec/firewall-tester-action@fd5d3459fa6d19717a810896b1e620da697b047e # v1.1.4
               with:
                   dockerfile_path: ./zen-demo-java/Dockerfile
                   app_port: 8080
