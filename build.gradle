@@ -4,7 +4,7 @@ plugins {
 
 spotless {
     // Adopt formatting gradually to avoid a repository-wide reformat.
-    ratchetFrom 'cf2762ebcf6af1eb04d12d1a38349cadf90d205a'
+    ratchetFrom '7faf2969b7f4dc85fbab6c67506ade9aea6d8688'
     java {
         target 'agent/src/*/java/**/*.java', 'agent_api/src/*/java/**/*.java'
         palantirJavaFormat()
