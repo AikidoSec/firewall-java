@@ -20,7 +20,8 @@ public final class ShouldBlockRequest {
      *      data: {
      *          type: "blocked" | "ratelimited",
      *          trigger: "ip" | "user" | "group",
-     *          ip?: string
+     *          ip?: string,
+     *          retryAfterSeconds: long (zero when there is no retry delay)
      *      }
      *  }
      */
@@ -59,7 +60,8 @@ public final class ShouldBlockRequest {
             BlockedRequestResult blockedRequestResult = new BlockedRequestResult(
                 /* type */    "ratelimited",
                 /* trigger */ rateLimitDecision.trigger(),
-                /* ip */      context.getRemoteAddress()
+                /* ip */      context.getRemoteAddress(),
+                rateLimitDecision.retryAfterSeconds()
             );
             return new ShouldBlockRequestResult(true, blockedRequestResult);
         }
@@ -70,6 +72,9 @@ public final class ShouldBlockRequest {
     public record ShouldBlockRequestResult(boolean block, BlockedRequestResult data) {
     }
 
-    public record BlockedRequestResult(String type, String trigger, String ip) {
+    public record BlockedRequestResult(String type, String trigger, String ip, long retryAfterSeconds) {
+        public BlockedRequestResult(String type, String trigger, String ip) {
+            this(type, trigger, ip, 0);
+        }
     }
 }

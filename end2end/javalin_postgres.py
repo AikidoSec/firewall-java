@@ -1,5 +1,6 @@
 from __init__ import events
 from utils import App, Request
+from utils.test_ip_blocking import test_repeated_forwarded_for
 
 javalin_postgres_app = App(8088)
 
@@ -44,4 +45,5 @@ javalin_postgres_app.add_payload(
 )
 javalin_postgres_app.test_all_payloads()
 javalin_postgres_app.test_blocking()
+test_repeated_forwarded_for(javalin_postgres_app.urls["enabled"])
 javalin_postgres_app.test_rate_limiting()

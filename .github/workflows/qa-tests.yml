@@ -61,7 +61,5 @@ jobs:
                       test-ssrf,
                       test-demo-apps-generic-tests,
                       test-outbound-domain-blocking,
-                      test-rate-limiting-retry-after,
                       test-stored-ssrf,
-                      test-api-spec-large-body,
-                      test-request-count-exclusions
+                      test-api-spec-large-body

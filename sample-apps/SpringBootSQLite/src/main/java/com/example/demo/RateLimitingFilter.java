@@ -24,6 +24,10 @@ public class RateLimitingFilter implements Filter {
                 if (shouldBlockRequestResult.data().trigger().equals("ip")) {
                     message = message + " (Your IP: " + shouldBlockRequestResult.data().ip() + ")";
                 }
+                long retryAfterSeconds = shouldBlockRequestResult.data().retryAfterSeconds();
+                if (retryAfterSeconds > 0) {
+                    ((HttpServletResponse) response).setHeader("Retry-After", Long.toString(retryAfterSeconds));
+                }
                 setResponse(response, message, 429);
             } else if (shouldBlockRequestResult.data().type().equals("blocked")) {
                 setResponse(response, "You are blocked by Zen.", 403);

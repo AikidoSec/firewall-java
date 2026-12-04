@@ -27,6 +27,8 @@ public class ServiceConfiguration {
     private IPList bypassedIPs = new IPList();
     private HashSet<String> blockedUserIDs = new HashSet<>();
     private HashSet<String> excludedUserIdsFromRateLimiting = new HashSet<>();
+    private Set<String> requestCountExclusionsExact = Set.of();
+    private List<String> requestCountExclusionsSuffix = List.of();
     private HashSet<String> enabledFeatures = new HashSet<>();
     private List<Endpoint> endpoints = new ArrayList<>();
     private OutboundDomains outboundDomains = new OutboundDomains();
@@ -52,6 +54,13 @@ public class ServiceConfiguration {
         }
         if (apiResponse.excludedUserIdsFromRateLimiting() != null) {
             this.excludedUserIdsFromRateLimiting = new HashSet<>(apiResponse.excludedUserIdsFromRateLimiting());
+        }
+        APIResponse.RequestCountExclusions exclusions = apiResponse.requestCountExclusions();
+        if (exclusions != null) {
+            this.requestCountExclusionsExact = exclusions.exact() == null ? Set.of() : new HashSet<>(exclusions.exact());
+            this.requestCountExclusionsSuffix = exclusions.suffix() == null ? List.of() : exclusions.suffix().stream()
+                    .filter(suffix -> suffix != null && !suffix.isEmpty())
+                    .toList();
         }
         if (apiResponse.enabledFeatures() != null) {
             this.enabledFeatures = new HashSet<>(apiResponse.enabledFeatures());
@@ -101,6 +110,21 @@ public class ServiceConfiguration {
 
     public boolean isUserExcludedFromRateLimiting(String userId) {
         return this.excludedUserIdsFromRateLimiting.contains(userId);
+    }
+
+    public boolean isExcludedFromRequestCount(String route) {
+        if (route == null || route.isEmpty()) {
+            return false;
+        }
+        if (requestCountExclusionsExact.contains(route)) {
+            return true;
+        }
+        for (String suffix : requestCountExclusionsSuffix) {
+            if (route.endsWith(suffix)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public boolean isIpBypassed(String ip) {

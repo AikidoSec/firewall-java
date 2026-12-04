@@ -20,6 +20,7 @@ com.squareup.okio:okio:3.0.0=testCompileClasspath,testRuntimeClasspath
 commons-codec:commons-codec:1.11=testCompileClasspath,testRuntimeClasspath
 commons-logging:commons-logging:1.2=testCompileClasspath,testRuntimeClasspath
 io.javalin:javalin:6.3.0=compileClasspath
+javax.servlet:javax.servlet-api:4.0.1=testCompileClasspath,testRuntimeClasspath
 mysql:mysql-connector-java:8.0.33=testCompileClasspath,testRuntimeClasspath
 net.bytebuddy:byte-buddy-agent:1.12.22=testCompileClasspath,testRuntimeClasspath
 net.bytebuddy:byte-buddy:1.12.22=testCompileClasspath,testRuntimeClasspath

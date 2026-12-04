@@ -6,6 +6,7 @@ import java.util.List;
 import static dev.aikido.agent_api.helpers.UnixTimeMS.getUnixTimeMS;
 
 public class SlidingWindowRateLimiter implements RateLimiter {
+    private static final long RETRY_NOT_POSSIBLE = -1;
     private final LRUCache<String, List<Long>> rateLimitedItems;
 
     public SlidingWindowRateLimiter(int maxItems, long timeToLiveInMs) {
@@ -19,6 +20,15 @@ public class SlidingWindowRateLimiter implements RateLimiter {
 
     @Override
     public boolean isAllowed(String key, long windowSizeInMs, long maxRequests) {
+        return getRetryAfterSeconds(key, windowSizeInMs, maxRequests) == 0;
+    }
+
+    /** Returns zero if allowed, a positive retry delay in seconds, or a negative value if no retry can succeed. */
+    public long getRetryAfterSeconds(String key, long windowSizeInMs, long maxRequests) {
+        if (maxRequests < 1) {
+            return RETRY_NOT_POSSIBLE;
+        }
+
         long currentTime = getUnixTimeMS();
         List<Long> requestTimestamps = rateLimitedItems.get(key);
         if (requestTimestamps == null) {
@@ -26,10 +36,10 @@ public class SlidingWindowRateLimiter implements RateLimiter {
         }
 
         // clear entries that are not in the rate-limiting window anymore
-        requestTimestamps.removeIf(entry -> entry < currentTime - windowSizeInMs);
+        requestTimestamps.removeIf(entry -> entry <= currentTime - windowSizeInMs);
 
         // Ensure the number of entries exceeds maxRequests by only 1
-        while (requestTimestamps.size() > (maxRequests+1)) {
+        while (requestTimestamps.size() - 1L > maxRequests) {
             // We remove the oldest entry, since this one has become useless if the limit is already exceeded
             requestTimestamps.remove(0);
         }
@@ -38,7 +48,14 @@ public class SlidingWindowRateLimiter implements RateLimiter {
         requestTimestamps.add(currentTime);
         rateLimitedItems.set(key, requestTimestamps);
 
-        // If the total amount of requests in the current window exceeds max requests, we rate-limit
-        return requestTimestamps.size() <= maxRequests;
+        if (requestTimestamps.size() <= maxRequests) {
+            return 0;
+        }
+
+        // Count blocked attempts too. Enough entries must expire to leave room for the next request.
+        int lastEntryToExpire = requestTimestamps.size() - (int) maxRequests;
+        long elapsedMs = currentTime - requestTimestamps.get(lastEntryToExpire);
+        long remainingMs = Math.max(1, windowSizeInMs - elapsedMs);
+        return 1 + (remainingMs - 1) / 1000;
     }
 }

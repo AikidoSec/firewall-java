@@ -1,5 +1,9 @@
 package dev.aikido.agent_api.collectors;
 
+import static dev.aikido.agent_api.api_discovery.GetApiInfo.getApiInfo;
+import static dev.aikido.agent_api.helpers.url.IsUsefulRoute.isUsefulRoute;
+import static dev.aikido.agent_api.vulnerabilities.SkipVulnerabilityScanDecider.shouldSkipVulnerabilityScan;
+
 import dev.aikido.agent_api.api_discovery.APISpec;
 import dev.aikido.agent_api.background.cloud.api.events.DetectedAttackWave;
 import dev.aikido.agent_api.context.Context;
@@ -9,10 +13,6 @@ import dev.aikido.agent_api.storage.AttackQueue;
 import dev.aikido.agent_api.storage.attack_wave_detector.AttackWaveDetectorStore;
 import dev.aikido.agent_api.storage.routes.RoutesStore;
 import dev.aikido.agent_api.storage.statistics.StatisticsStore;
-
-import static dev.aikido.agent_api.api_discovery.GetApiInfo.getApiInfo;
-import static dev.aikido.agent_api.helpers.url.IsUsefulRoute.isUsefulRoute;
-import static dev.aikido.agent_api.vulnerabilities.SkipVulnerabilityScanDecider.shouldSkipVulnerabilityScan;
 
 public final class WebResponseCollector {
     private WebResponseCollector() {}
@@ -31,9 +31,7 @@ public final class WebResponseCollector {
 
         // Check for attack waves
         if (AttackWaveDetectorStore.check(context, statusCode)) {
-            AttackQueue.add(
-                DetectedAttackWave.createAPIEvent(context)
-            );
+            AttackQueue.add(DetectedAttackWave.createAPIEvent(context));
             StatisticsStore.incrementAttackWavesDetected();
         }
 
@@ -46,7 +44,8 @@ public final class WebResponseCollector {
             return;
         }
 
-        // Skip routes with protection forced off, so that discovered routes and API specs only reflect traffic Zen inspects
+        // Skip routes with protection forced off, so that discovered routes and API specs only reflect traffic Zen
+        // inspects
         if (shouldSkipVulnerabilityScan(context)) {
             return;
         }
