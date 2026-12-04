@@ -51,7 +51,7 @@ public final class WebRequestCollector {
 
         logger.debug("New context: %s", newContext);
 
-        // Count only inspected requests that are not explicitly excluded from request stats.
+        // Skip request counting when protection is forced off or the route is excluded from request counts.
         if (!shouldSkipVulnerabilityScan(newContext)
                 && !ServiceConfigStore.isExcludedFromRequestCount(newContext.getRoute())) {
             StatisticsStore.incrementHits();
