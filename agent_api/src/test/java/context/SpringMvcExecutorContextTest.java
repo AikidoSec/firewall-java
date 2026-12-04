@@ -1,5 +1,18 @@
 package context;
 
+import static dev.aikido.agent_api.helpers.UnixTimeMS.getUnixTimeMS;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static utils.EmptyAPIResponses.emptyAPIResponse;
+
 import dev.aikido.agent_api.background.cloud.api.APIResponse;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
@@ -7,19 +20,6 @@ import dev.aikido.agent_api.storage.PendingHostnamesStore;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.routes.RoutesStore;
 import dev.aikido.agent_api.vulnerabilities.StringsFromContext;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
-import org.springframework.http.MediaType;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.filter.RequestContextFilter;
-
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -36,19 +36,18 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
-
-import static dev.aikido.agent_api.helpers.UnixTimeMS.getUnixTimeMS;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-import static utils.EmptyAPIResponses.emptyAPIResponse;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.filter.RequestContextFilter;
 
 class SpringMvcExecutorContextTest {
     private ExecutorService executor;
@@ -59,7 +58,10 @@ class SpringMvcExecutorContextTest {
     private Future<Observation> submitted;
     private Future<Future<Map<String, String>>> nested;
 
-    enum Pool { FIXED, SINGLE }
+    enum Pool {
+        FIXED,
+        SINGLE
+    }
 
     private void setUp(ExecutorService executor) throws Exception {
         this.executor = executor;
@@ -111,8 +113,9 @@ class SpringMvcExecutorContextTest {
     @Test
     void keepsBodyInputsAcrossNestedSubmissions() throws Exception {
         setUp(Pool.SINGLE);
-        mvc.perform(post("/nested").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"marker\":\"nested-body-marker\"}"))
+        mvc.perform(post("/nested")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"marker\":\"nested-body-marker\"}"))
                 .andExpect(status().isOk());
 
         assertEquals(Map.of("nested-body-marker", ".marker"), await(await(nested)));
@@ -142,8 +145,8 @@ class SpringMvcExecutorContextTest {
                 blockWorker(release);
                 performRequest(path, "failure-marker");
                 if (submitted instanceof CompletableFuture<Observation> future) {
-                    afterSupply = future.handle((value, error) -> Thread.currentThread() == worker
-                            && Context.get() == previous && Context.isBypassed());
+                    afterSupply = future.handle((value, error) ->
+                            Thread.currentThread() == worker && Context.get() == previous && Context.isBypassed());
                 }
             } finally {
                 release.countDown();
@@ -166,16 +169,26 @@ class SpringMvcExecutorContextTest {
     void propagatesExplicitIpBypassOnlyWithinTask() throws Exception {
         setUp(Pool.SINGLE);
         ServiceConfigStore.updateFromAPIResponse(new APIResponse(
-                true, "", getUnixTimeMS(), List.of(), List.of(), List.of("192.168.1.1"),
-                false, null, true, false, List.of(), 0
-        ));
+                true,
+                "",
+                getUnixTimeMS(),
+                List.of(),
+                List.of(),
+                List.of("192.168.1.1"),
+                false,
+                null,
+                true,
+                false,
+                List.of(),
+                0));
         var previous = new ContextObject();
         await(executor.submit(() -> Context.set(previous)));
         for (String path : List.of("submit", "supply")) {
             mvc.perform(get("/" + path).with(request -> {
-                request.setRemoteAddr("192.168.1.1");
-                return request;
-            })).andExpect(status().isOk());
+                        request.setRemoteAddr("192.168.1.1");
+                        return request;
+                    }))
+                    .andExpect(status().isOk());
             assertTrue(synchronous.bypassed());
             assertEquals(new Observation(worker, null, true), await(submitted));
             assertSame(previous, await(executor.submit(Context::get)));
@@ -191,7 +204,9 @@ class SpringMvcExecutorContextTest {
         Future<?> cancelled;
         try {
             blockWorker(release);
-            requestWork = () -> { throw new AssertionError("Cancelled work ran"); };
+            requestWork = () -> {
+                throw new AssertionError("Cancelled work ran");
+            };
             performRequest("submit", "cancelled-marker");
             cancelled = submitted;
             assertSame(cancelled, pool.getQueue().peek());
@@ -263,7 +278,9 @@ class SpringMvcExecutorContextTest {
 
     private static Observation observe() {
         var context = Context.get();
-        String marker = context == null ? null : context.getQuery().getOrDefault("marker", List.of("")).get(0);
+        String marker = context == null
+                ? null
+                : context.getQuery().getOrDefault("marker", List.of("")).get(0);
         return new Observation(Thread.currentThread(), marker, Context.isBypassed());
     }
 
@@ -272,6 +289,7 @@ class SpringMvcExecutorContextTest {
     }
 
     private record Observation(Thread thread, String marker, boolean bypassed) {}
+
     private record Body(String marker) {}
 
     @RestController
@@ -294,10 +312,12 @@ class SpringMvcExecutorContextTest {
             await(executor.submit(() -> {
                 assertEquals(synchronous.marker(), observe().marker());
             }));
-            submitted = executor.submit(() -> {
-                assertSame(worker, Thread.currentThread());
-                assertEquals(synchronous.marker(), observe().marker());
-            }, new Observation(worker, synchronous.marker(), false));
+            submitted = executor.submit(
+                    () -> {
+                        assertSame(worker, Thread.currentThread());
+                        assertEquals(synchronous.marker(), observe().marker());
+                    },
+                    new Observation(worker, synchronous.marker(), false));
         }
 
         @PostMapping("/nested")
@@ -310,8 +330,9 @@ class SpringMvcExecutorContextTest {
         public void rejected() {
             synchronous = observe();
             assertThrows(RejectedExecutionException.class, () -> executor.submit(requestWork::get));
-            assertThrows(RejectedExecutionException.class, () -> CompletableFuture.supplyAsync(
-                    SpringMvcExecutorContextTest::observe, executor));
+            assertThrows(
+                    RejectedExecutionException.class,
+                    () -> CompletableFuture.supplyAsync(SpringMvcExecutorContextTest::observe, executor));
             assertEquals(synchronous, observe());
         }
 
@@ -319,11 +340,15 @@ class SpringMvcExecutorContextTest {
         public void inline() throws Exception {
             submit();
             assertEquals(synchronous, observe());
-            assertEquals(synchronous, await(CompletableFuture.supplyAsync(() -> {
-                Observation observation = observe();
-                Context.reset();
-                return observation;
-            }, executor)));
+            assertEquals(
+                    synchronous,
+                    await(CompletableFuture.supplyAsync(
+                            () -> {
+                                Observation observation = observe();
+                                Context.reset();
+                                return observation;
+                            },
+                            executor)));
             assertEquals(synchronous, observe());
         }
     }

@@ -1,25 +1,24 @@
 package dev.aikido.agent.wrappers.spring;
 
+import static net.bytebuddy.implementation.bytecode.assign.Assigner.Typing.DYNAMIC;
+import static net.bytebuddy.matcher.ElementMatchers.is;
+import static net.bytebuddy.matcher.ElementMatchers.isDeclaredBy;
+import static net.bytebuddy.matcher.ElementMatchers.named;
+import static net.bytebuddy.matcher.ElementMatchers.takesArguments;
+
 import dev.aikido.agent.wrappers.Wrapper;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.SpringMVCContextObject;
-import net.bytebuddy.asm.Advice;
-import net.bytebuddy.description.method.MethodDescription;
-import net.bytebuddy.description.type.TypeDescription;
-import net.bytebuddy.matcher.ElementMatcher;
-
 import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.function.Supplier;
-
-import static net.bytebuddy.implementation.bytecode.assign.Assigner.Typing.DYNAMIC;
-import static net.bytebuddy.matcher.ElementMatchers.is;
-import static net.bytebuddy.matcher.ElementMatchers.isDeclaredBy;
-import static net.bytebuddy.matcher.ElementMatchers.named;
-import static net.bytebuddy.matcher.ElementMatchers.takesArguments;
+import net.bytebuddy.asm.Advice;
+import net.bytebuddy.description.method.MethodDescription;
+import net.bytebuddy.description.type.TypeDescription;
+import net.bytebuddy.matcher.ElementMatcher;
 
 public class SpringMVCExecutorWrapper implements Wrapper {
     @Override
@@ -29,8 +28,10 @@ public class SpringMVCExecutorWrapper implements Wrapper {
 
     @Override
     public ElementMatcher<? super MethodDescription> getMatcher() {
-        return isDeclaredBy(AbstractExecutorService.class).and(named("submit"))
-                .or(isDeclaredBy(CompletableFuture.class).and(named("supplyAsync"))
+        return isDeclaredBy(AbstractExecutorService.class)
+                .and(named("submit"))
+                .or(isDeclaredBy(CompletableFuture.class)
+                        .and(named("supplyAsync"))
                         .and(takesArguments(Supplier.class, Executor.class)));
     }
 
@@ -42,10 +43,12 @@ public class SpringMVCExecutorWrapper implements Wrapper {
 
     public static class SubmissionAdvice {
         @Advice.OnMethodEnter(suppress = Throwable.class)
-        public static void before(@Advice.This(optional = true) Object receiver,
-                                  @Advice.Origin("#d") String descriptor,
-                                  @Advice.Argument(value = 0, readOnly = false, typing = DYNAMIC) Object task,
-                                  @Advice.Argument(value = 1, optional = true) Object secondArgument) throws Exception {
+        public static void before(
+                @Advice.This(optional = true) Object receiver,
+                @Advice.Origin("#d") String descriptor,
+                @Advice.Argument(value = 0, readOnly = false, typing = DYNAMIC) Object task,
+                @Advice.Argument(value = 1, optional = true) Object secondArgument)
+                throws Exception {
             Object executor = receiver != null ? receiver : secondArgument;
             if (task == null || executor == null) {
                 return;
@@ -61,7 +64,8 @@ public class SpringMVCExecutorWrapper implements Wrapper {
 
             // Inlined advice runs in java.base; use the premain loader to share the application's Zen state.
             Class<?> bridge = Class.forName(
-                    "dev.aikido.agent.wrappers.spring.SpringMVCExecutorWrapper$TaskContext", false,
+                    "dev.aikido.agent.wrappers.spring.SpringMVCExecutorWrapper$TaskContext",
+                    false,
                     ClassLoader.getSystemClassLoader());
             task = bridge.getMethod("wrap", Object.class, String.class).invoke(null, task, descriptor);
         }

@@ -104,6 +104,7 @@ Enhancement suggestions are tracked as [GitHub issues](https://github.com/Aikido
 - run `$ make build` to build a `dist/` folder which includes the agent.jar and agent_api.jar files
 - run `$ make mock_init` to build and start the mock aikido server (uses docker)
 - run `$ make test` to test the library with JUnit 5
+- run `$ ./gradlew spotlessApply` to format changed Java files in `agent` and `agent_api`, or `$ ./gradlew spotlessCheck` to check them without editing
 - run `$ make clean` to clean up the repository
 
 ### Commit Messages

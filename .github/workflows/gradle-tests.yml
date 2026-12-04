@@ -22,6 +22,20 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check out Spotless baseline
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Keep this in sync with ratchetFrom in build.gradle.
+          ref: 7faf2969b7f4dc85fbab6c67506ade9aea6d8688
+          path: .spotless-baseline
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Import Spotless baseline into the build checkout
+        run: |
+          git fetch --no-tags --depth=1 ./.spotless-baseline HEAD
+          rm -rf -- .spotless-baseline
+
       - name: Set up JDK
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
@@ -30,6 +44,9 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+
+      - name: Check Java formatting
+        run: ./gradlew spotlessCheck
 
       - name: Build with Gradle
         working-directory: ./

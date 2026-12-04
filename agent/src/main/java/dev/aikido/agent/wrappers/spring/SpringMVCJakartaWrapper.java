@@ -1,31 +1,30 @@
 package dev.aikido.agent.wrappers.spring;
 
+import static net.bytebuddy.implementation.bytecode.assign.Assigner.Typing.DYNAMIC;
+import static net.bytebuddy.matcher.ElementMatchers.nameContains;
+import static net.bytebuddy.matcher.ElementMatchers.takesArgument;
+
 import dev.aikido.agent.wrappers.Wrapper;
 import dev.aikido.agent_api.collectors.WebRequestCollector;
 import dev.aikido.agent_api.collectors.WebResponseCollector;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.context.SpringMVCContextObject;
-import jakarta.servlet.http.Cookie;
-import jakarta.servlet.http.HttpServletResponse;
-import net.bytebuddy.asm.Advice;
-import net.bytebuddy.description.method.MethodDescription;
-import net.bytebuddy.description.type.TypeDescription;
-import net.bytebuddy.matcher.ElementMatcher;
-import net.bytebuddy.matcher.ElementMatchers;
-
-import jakarta.servlet.http.HttpServletRequest;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
-
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.lang.reflect.Executable;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.List;
-import static net.bytebuddy.implementation.bytecode.assign.Assigner.Typing.DYNAMIC;
-import static net.bytebuddy.matcher.ElementMatchers.nameContains;
-import static net.bytebuddy.matcher.ElementMatchers.takesArgument;
+import net.bytebuddy.asm.Advice;
+import net.bytebuddy.description.method.MethodDescription;
+import net.bytebuddy.description.type.TypeDescription;
+import net.bytebuddy.matcher.ElementMatcher;
+import net.bytebuddy.matcher.ElementMatchers;
 
 public class SpringMVCJakartaWrapper implements Wrapper {
     public static final Logger logger = LogManager.getLogger(SpringMVCJakartaWrapper.class);
@@ -35,14 +34,16 @@ public class SpringMVCJakartaWrapper implements Wrapper {
         // We wrap the function doFilterInternal which gets called with
         // HttpServletRequest request, HttpServletResponse response
         // And is part of org.springframework.web.filter.RequestContextFilter
-        // See: https://github.com/spring-projects/spring-framework/blob/4749d810db0261ce16ae5f32da6d375bb8087430/spring-web/src/main/java/org/springframework/web/filter/RequestContextFilter.java#L92
+        // See:
+        // https://github.com/spring-projects/spring-framework/blob/4749d810db0261ce16ae5f32da6d375bb8087430/spring-web/src/main/java/org/springframework/web/filter/RequestContextFilter.java#L92
         return SpringMVCAdvice.class.getName();
     }
+
     @Override
     public ElementMatcher<? super MethodDescription> getMatcher() {
         return ElementMatchers.nameContainsIgnoreCase("doFilterInternal")
-            .and(takesArgument(0, nameContains("jakarta")))
-            .and(takesArgument(1, nameContains("jakarta")));
+                .and(takesArgument(0, nameContains("jakarta")))
+                .and(takesArgument(1, nameContains("jakarta")));
     }
 
     @Override
@@ -52,7 +53,8 @@ public class SpringMVCJakartaWrapper implements Wrapper {
 
     public static class SpringMVCAdvice {
         // Wrapper to skip if it's inside this wrapper (i.e. our own response : )
-        public record SkipOnWrapper(HttpServletResponse response) {};
+        public record SkipOnWrapper(HttpServletResponse response) {}
+        ;
         /**
          * @return the first value of Object is used as a boolean, if it's true code will
          * not execute (skip execution). The second value is the servlet request.
@@ -62,7 +64,8 @@ public class SpringMVCJakartaWrapper implements Wrapper {
                 @Advice.Origin Executable method,
                 @Advice.Argument(value = 0, typing = DYNAMIC, optional = true) HttpServletRequest request,
                 @Advice.Argument(value = 1, typing = DYNAMIC, optional = true) HttpServletResponse response,
-                @Advice.Local("restoreRequestScope") Runnable restoreRequestScope) throws Throwable {
+                @Advice.Local("restoreRequestScope") Runnable restoreRequestScope)
+                throws Throwable {
             if (request == null) {
                 return response;
             }
@@ -88,9 +91,13 @@ public class SpringMVCJakartaWrapper implements Wrapper {
             }
 
             ContextObject contextObject = new SpringMVCContextObject(
-                    request.getMethod(), request.getRequestURL(), request.getRemoteAddr(),
-                    request.getParameterMap(), cookiesMap, headersMap, request.getQueryString()
-            );
+                    request.getMethod(),
+                    request.getRequestURL(),
+                    request.getRemoteAddr(),
+                    request.getParameterMap(),
+                    cookiesMap,
+                    headersMap,
+                    request.getQueryString());
 
             // Keep the request state within this filter invocation.
             restoreRequestScope = Context.openAsyncScope(null, false);
@@ -106,8 +113,8 @@ public class SpringMVCJakartaWrapper implements Wrapper {
         }
 
         @Advice.OnMethodExit(onThrowable = Throwable.class, suppress = Throwable.class)
-        public static void interceptOnExit(@Advice.Enter Object response,
-                                           @Advice.Local("restoreRequestScope") Runnable restoreRequestScope) {
+        public static void interceptOnExit(
+                @Advice.Enter Object response, @Advice.Local("restoreRequestScope") Runnable restoreRequestScope) {
             try {
                 if (response instanceof HttpServletResponse httpServletResponse) {
                     WebResponseCollector.report(httpServletResponse.getStatus());

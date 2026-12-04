@@ -1,9 +1,6 @@
 package dev.aikido.agent_api.context;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
 import dev.aikido.agent_api.storage.RedirectNode;
-
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -13,6 +10,7 @@ public class ContextObject {
     protected String url;
     protected String route;
     protected String remoteAddress;
+    protected boolean isBehindTrustedProxy;
     protected HashMap<String, List<String>> headers;
     protected HashMap<String, List<String>> query;
     protected HashMap<String, List<String>> cookies;
@@ -27,15 +25,26 @@ public class ContextObject {
     protected transient Optional<Boolean> forcedProtectionOff = Optional.empty();
     protected transient AtomicInteger trackedEventCount = new AtomicInteger();
 
-    public boolean middlewareExecuted() {return executedMiddleware; }
-    public void setExecutedMiddleware(boolean value) { executedMiddleware = value; }
+    public boolean middlewareExecuted() {
+        return executedMiddleware;
+    }
 
-    public User getUser() { return user; }
-    public void setUser(User user) { this.user = user; }
+    public void setExecutedMiddleware(boolean value) {
+        executedMiddleware = value;
+    }
+
+    public User getUser() {
+        return user;
+    }
+
+    public void setUser(User user) {
+        this.user = user;
+    }
 
     public String getRateLimitGroup() {
         return rateLimitGroup;
     }
+
     public void setRateLimitGroup(String groupId) {
         this.rateLimitGroup = groupId;
     }
@@ -43,6 +52,7 @@ public class ContextObject {
     public Object getBody() {
         return body;
     }
+
     public void setBody(Object body) {
         this.body = body;
         this.cache.remove("body"); // Reset cache
@@ -51,33 +61,52 @@ public class ContextObject {
     public String getMethod() {
         return method;
     }
+
     public String getSource() {
         return source;
     }
-    public List<RedirectNode> getRedirectStartNodes() { return redirectStartNodes; }
-    public void addRedirectNode(RedirectNode node) { this.redirectStartNodes.add(node); }
 
-    public Object getParams() { return params; }
+    public List<RedirectNode> getRedirectStartNodes() {
+        return redirectStartNodes;
+    }
+
+    public void addRedirectNode(RedirectNode node) {
+        this.redirectStartNodes.add(node);
+    }
+
+    public Object getParams() {
+        return params;
+    }
+
     public String getUrl() {
         return url;
     }
+
     public String getRoute() {
         return route;
     }
+
     public String getRemoteAddress() {
         return remoteAddress;
     }
+
+    public boolean isBehindTrustedProxy() {
+        return isBehindTrustedProxy;
+    }
+
     public HashMap<String, List<String>> getHeaders() {
         return headers;
     }
+
     public String getHeader(String key) {
         return getHeader(this.headers, key);
     }
+
     public static String getHeader(HashMap<String, List<String>> headers, String key) {
         if (headers == null || headers.isEmpty()) {
             return null;
         }
-        for (Map.Entry<String, List<String>> entry: headers.entrySet()) {
+        for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
             if (entry.getKey().equalsIgnoreCase(key)) {
                 List<String> headerValues = entry.getValue();
                 if (headerValues != null && !headerValues.isEmpty()) {
@@ -87,17 +116,23 @@ public class ContextObject {
         }
         return null;
     }
+
     public HashMap<String, List<String>> getQuery() {
         return query;
     }
+
     public HashMap<String, List<String>> getCookies() {
         return cookies;
     }
-    public Map<String, Map<String, String>> getCache() { return cache; }
+
+    public Map<String, Map<String, String>> getCache() {
+        return cache;
+    }
 
     public void setForcedProtectionOff(boolean forcedProtectionOff) {
         this.forcedProtectionOff = Optional.of(forcedProtectionOff);
     }
+
     public Optional<Boolean> getForcedProtectionOff() {
         return this.forcedProtectionOff;
     }
@@ -112,10 +147,9 @@ public class ContextObject {
 
     @Override
     public String toString() {
-        return "ContextObject{" +
-            "method='" + method + '\'' +
-            ", route='" + route + '\'' +
-            ", source='" + source + '\'' +
-            '}';
+        return "ContextObject{" + "method='"
+                + method + '\'' + ", route='"
+                + route + '\'' + ", source='"
+                + source + '\'' + '}';
     }
 }

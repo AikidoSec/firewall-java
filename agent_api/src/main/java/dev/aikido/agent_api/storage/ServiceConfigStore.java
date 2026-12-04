@@ -50,6 +50,15 @@ public final class ServiceConfigStore {
         }
     }
 
+    public static boolean isExcludedFromRequestCount(String route) {
+        mutex.readLock().lock();
+        try {
+            return config.isExcludedFromRequestCount(route);
+        } finally {
+            mutex.readLock().unlock();
+        }
+    }
+
     public static void updateFromAPIResponse(APIResponse apiResponse) {
         mutex.writeLock().lock();
         try {

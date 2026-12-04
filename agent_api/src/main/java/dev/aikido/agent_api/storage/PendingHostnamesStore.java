@@ -10,8 +10,7 @@ import java.util.*;
 public final class PendingHostnamesStore {
     private PendingHostnamesStore() {}
 
-    private static final ThreadLocal<Map<String, Set<Integer>>> store =
-            ThreadLocal.withInitial(LinkedHashMap::new);
+    private static final ThreadLocal<Map<String, Set<Integer>>> store = ThreadLocal.withInitial(LinkedHashMap::new);
 
     public static void add(String hostname, int port) {
         Map<String, Set<Integer>> map = store.get();
