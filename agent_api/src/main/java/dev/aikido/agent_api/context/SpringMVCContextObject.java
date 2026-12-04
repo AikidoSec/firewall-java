@@ -48,6 +48,7 @@ public class SpringMVCContextObject extends SpringContextObject {
         url = request.url;
         route = request.route;
         remoteAddress = request.remoteAddress;
+        isBehindTrustedProxy = request.isBehindTrustedProxy;
         headers = copyValues(request.headers);
         query = copyValues(request.query);
         cookies = copyValues(request.cookies);
@@ -71,7 +72,7 @@ public class SpringMVCContextObject extends SpringContextObject {
             } else if (request.body != null || !request.bodyMap.isEmpty()) {
                 cache.put("body", StringExtractor.extractStringsFromObject(request.getBody()));
             } else {
-                // Neither a request body nor any collected body parameters are available.
+                // Cache the empty result so the scanner skips body extraction when it reads this snapshot.
                 cache.put("body", Map.of());
             }
         } catch (Throwable e) {

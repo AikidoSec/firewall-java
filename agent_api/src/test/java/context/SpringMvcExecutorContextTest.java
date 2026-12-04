@@ -16,6 +16,7 @@ import static utils.EmptyAPIResponses.emptyAPIResponse;
 import dev.aikido.agent_api.background.cloud.api.APIResponse;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
+import dev.aikido.agent_api.helpers.net.TrustProxy;
 import dev.aikido.agent_api.storage.PendingHostnamesStore;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.routes.RoutesStore;
@@ -40,6 +41,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junitpioneer.jupiter.SetEnvironmentVariable;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -101,6 +103,27 @@ class SpringMvcExecutorContextTest {
         setUp(pool);
         performRequest("supply", "supplied-marker");
         assertWorkerMarker("supplied-marker");
+    }
+
+    @Test
+    @SetEnvironmentVariable(key = "AIKIDO_TRUST_PROXY", value = "127.0.0.1/32")
+    void preservesTrustedProxyFlagOnWorker() throws Exception {
+        TrustProxy.clearCache();
+        try {
+            setUp(Pool.SINGLE);
+            requestWork = () -> {
+                assertTrue(Context.get().isBehindTrustedProxy());
+                return observe();
+            };
+            mvc.perform(get("/submit").param("marker", "proxy-marker").with(request -> {
+                        request.setRemoteAddr("127.0.0.1");
+                        return request;
+                    }))
+                    .andExpect(status().isOk());
+            assertWorkerMarker("proxy-marker");
+        } finally {
+            TrustProxy.clearCache();
+        }
     }
 
     @Test
