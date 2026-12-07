@@ -8,6 +8,7 @@ import dev.aikido.agent.wrappers.jdbc.*;
 import dev.aikido.agent.wrappers.spring.SpringBootForwardedHeadersWrapper;
 import dev.aikido.agent.wrappers.spring.SpringControllerWrapper;
 import dev.aikido.agent.wrappers.spring.SpringMVCAsyncWrapper;
+import dev.aikido.agent.wrappers.spring.SpringMVCExecutorWrapper;
 import dev.aikido.agent.wrappers.spring.SpringMVCJakartaWrapper;
 import dev.aikido.agent.wrappers.spring.SpringMVCJavaxWrapper;
 import dev.aikido.agent.wrappers.spring.SpringWebfluxWrapper;
@@ -23,6 +24,7 @@ public final class Wrappers {
             new SpringMVCJakartaWrapper(),
             new SpringMVCJavaxWrapper(),
             new SpringMVCAsyncWrapper(),
+            new SpringMVCExecutorWrapper(),
             new SpringWebfluxWrapper(),
             new SpringControllerWrapper(),
             new FileConstructorSingleArgumentWrapper(),
