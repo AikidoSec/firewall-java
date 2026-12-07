@@ -55,7 +55,10 @@ public final class SpringMVCForkJoinWrapper {
                 @Advice.Argument(value = 0, optional = true, typing = DYNAMIC) Object first,
                 @Advice.Argument(value = 1, optional = true, typing = DYNAMIC) Object second) {
             // Take the snapshot before the pool acquires an external submission queue's lock.
-            Object task = receiver instanceof ForkJoinTask<?> ? receiver : second != null ? second : first;
+            if (receiver instanceof ForkJoinTask<?> forkedTask) {
+                return ZenForkJoinContextBridge.capture(forkedTask);
+            }
+            Object task = second != null ? second : first;
             return task instanceof ForkJoinTask<?> forkJoinTask ? ZenForkJoinContextBridge.capture(forkJoinTask) : null;
         }
 
