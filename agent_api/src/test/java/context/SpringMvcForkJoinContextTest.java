@@ -18,6 +18,7 @@ import dev.aikido.agent_api.context.SpringMVCContextObject;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.routes.RoutesStore;
 import dev.aikido.agent_api.vulnerabilities.sql_injection.SQLInjectionException;
+import java.lang.reflect.InaccessibleObjectException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -54,6 +55,16 @@ class SpringMvcForkJoinContextTest {
         assertTrue(pool.awaitTermination(5, TimeUnit.SECONDS));
         RoutesStore.clear();
         ServiceConfigStore.updateFromAPIResponse(emptyAPIResponse);
+    }
+
+    @Test
+    void bridgeDoesNotOpenForkJoinInternalsToApplicationCode() throws Exception {
+        Class<?> bridge = Class.forName("java.util.concurrent.ZenForkJoinContextBridge", false, null);
+        Module javaBase = ForkJoinPool.class.getModule();
+        assertSame(javaBase, bridge.getModule());
+        assertFalse(javaBase.isOpen(ForkJoinPool.class.getPackageName(), getClass().getModule()));
+        var exec = ForkJoinTask.class.getDeclaredMethod("exec");
+        assertThrows(InaccessibleObjectException.class, () -> exec.setAccessible(true));
     }
 
     @Test
