@@ -175,9 +175,12 @@ public final class Sidequest {
         }
 
         Map<String, String> headers = parseHeaders(action.get("headers"));
+        if (headers == null) {
+            return null;
+        }
         JsonElement encoded = action.get("bodyBase64");
         String body = string(encoded);
-        if (headers == null || (encoded != null && !encoded.isJsonNull() && body == null)) {
+        if (encoded != null && !encoded.isJsonNull() && body == null) {
             return null;
         }
         byte[] bytes = body == null ? new byte[0] : Base64.getDecoder().decode(body);
