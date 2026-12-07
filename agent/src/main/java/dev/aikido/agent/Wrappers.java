@@ -28,9 +28,6 @@ public final class Wrappers {
             new SpringMVCAsyncWrapper(),
             new SpringMVCExecutorWrapper(),
             new SpringMVCScheduledExecutorWrapper(),
-            new SpringMVCForkJoinWrapper.PoolSubmission(),
-            new SpringMVCForkJoinWrapper.TaskExecution(),
-            new SpringMVCForkJoinWrapper.TaskDiscard(),
             new SpringWebfluxWrapper(),
             new SpringControllerWrapper(),
             new FileConstructorSingleArgumentWrapper(),
@@ -54,4 +51,9 @@ public final class Wrappers {
             new JavalinContextClearWrapper(),
             new SQLiteWrapper(),
             new HyperSQLWrapper());
+
+    static final List<Wrapper> FORK_JOIN_WRAPPERS = List.of(
+            new SpringMVCForkJoinWrapper.PoolSubmission(),
+            new SpringMVCForkJoinWrapper.TaskExecution(),
+            new SpringMVCForkJoinWrapper.TaskDiscard());
 }

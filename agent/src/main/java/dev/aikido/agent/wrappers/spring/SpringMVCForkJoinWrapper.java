@@ -7,6 +7,7 @@ import static net.bytebuddy.matcher.ElementMatchers.named;
 import static net.bytebuddy.matcher.ElementMatchers.namedOneOf;
 import static net.bytebuddy.matcher.ElementMatchers.takesArguments;
 
+import dev.aikido.agent.bootstrap.ForkJoinContextBridge;
 import dev.aikido.agent.wrappers.Wrapper;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.SpringMVCContextObject;
@@ -22,8 +23,6 @@ import net.bytebuddy.description.type.TypeDescription;
 import net.bytebuddy.matcher.ElementMatcher;
 
 public final class SpringMVCForkJoinWrapper {
-    private static final String BRIDGE = "dev.aikido.agent.wrappers.spring.SpringMVCForkJoinWrapper$TaskContexts";
-
     private SpringMVCForkJoinWrapper() {}
 
     public static class PoolSubmission implements Wrapper {
@@ -54,15 +53,10 @@ public final class SpringMVCForkJoinWrapper {
         public static Runnable enter(
                 @Advice.This Object receiver,
                 @Advice.Argument(value = 0, optional = true, typing = DYNAMIC) Object first,
-                @Advice.Argument(value = 1, optional = true, typing = DYNAMIC) Object second)
-                throws Exception {
+                @Advice.Argument(value = 1, optional = true, typing = DYNAMIC) Object second) {
             // Take the snapshot before the pool acquires an external submission queue's lock.
             Object task = receiver instanceof ForkJoinTask<?> ? receiver : second != null ? second : first;
-            if (!(task instanceof ForkJoinTask<?>)) {
-                return null;
-            }
-            Class<?> bridge = Class.forName(BRIDGE, false, ClassLoader.getSystemClassLoader());
-            return (Runnable) bridge.getMethod("capture", ForkJoinTask.class).invoke(null, task);
+            return task instanceof ForkJoinTask<?> forkJoinTask ? ForkJoinContextBridge.capture(forkJoinTask) : null;
         }
 
         @Advice.OnMethodExit(onThrowable = Throwable.class, suppress = Throwable.class)
@@ -93,9 +87,8 @@ public final class SpringMVCForkJoinWrapper {
 
     public static class ExecutionAdvice {
         @Advice.OnMethodEnter(suppress = Throwable.class)
-        public static Runnable enter(@Advice.This ForkJoinTask<?> task) throws Exception {
-            Class<?> bridge = Class.forName(BRIDGE, false, ClassLoader.getSystemClassLoader());
-            return (Runnable) bridge.getMethod("open", ForkJoinTask.class).invoke(null, task);
+        public static Runnable enter(@Advice.This ForkJoinTask<?> task) {
+            return ForkJoinContextBridge.open(task);
         }
 
         @Advice.OnMethodExit(onThrowable = Throwable.class, suppress = Throwable.class)
@@ -130,11 +123,9 @@ public final class SpringMVCForkJoinWrapper {
         public static void exit(
                 @Advice.This ForkJoinTask<?> task,
                 @Advice.Origin("#m") String method,
-                @Advice.Return(typing = DYNAMIC) Object result)
-                throws Exception {
+                @Advice.Return(typing = DYNAMIC) Object result) {
             if (method.equals("reinitialize") || Boolean.TRUE.equals(result)) {
-                Class<?> bridge = Class.forName(BRIDGE, false, ClassLoader.getSystemClassLoader());
-                bridge.getMethod("discard", ForkJoinTask.class).invoke(null, task);
+                ForkJoinContextBridge.discard(task);
             }
         }
     }
