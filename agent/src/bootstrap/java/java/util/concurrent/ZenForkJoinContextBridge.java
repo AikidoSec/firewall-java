@@ -1,18 +1,17 @@
-package dev.aikido.agent.bootstrap;
+package java.util.concurrent;
 
-import java.util.concurrent.ForkJoinTask;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-/** Loaded by the bootstrap loader. Callback types must be visible to that loader. */
-public final class ForkJoinContextBridge {
+/** Defined in java.base at agent startup. Callback types must be visible to the bootstrap loader. */
+public final class ZenForkJoinContextBridge {
     private static volatile Function<ForkJoinTask<?>, Runnable> capture;
     private static volatile Function<ForkJoinTask<?>, Runnable> open;
     private static volatile Consumer<ForkJoinTask<?>> discard;
 
-    private ForkJoinContextBridge() {}
+    private ZenForkJoinContextBridge() {}
 
-    public static void initialize(
+    static void initialize(
             Function<ForkJoinTask<?>, Runnable> captureTask,
             Function<ForkJoinTask<?>, Runnable> openTask,
             Consumer<ForkJoinTask<?>> discardTask) {

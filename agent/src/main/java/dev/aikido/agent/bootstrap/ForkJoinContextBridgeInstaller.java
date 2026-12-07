@@ -4,46 +4,43 @@ import dev.aikido.agent.wrappers.spring.SpringMVCForkJoinWrapper.TaskContexts;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import java.io.IOException;
 import java.lang.instrument.Instrumentation;
-import java.nio.file.Files;
+import java.lang.invoke.MethodHandles;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ForkJoinTask;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import java.util.jar.JarEntry;
-import java.util.jar.JarFile;
-import java.util.jar.JarOutputStream;
 
 public final class ForkJoinContextBridgeInstaller {
-    private static final String BRIDGE = "dev.aikido.agent.bootstrap.ForkJoinContextBridge";
+    private static final String BRIDGE_RESOURCE = "/bootstrap/java/util/concurrent/ZenForkJoinContextBridge.class";
 
     private ForkJoinContextBridgeInstaller() {}
 
     public static boolean install(Instrumentation instrumentation) {
-        try {
-            // Append only the bridge. The callbacks and all Zen context state stay in the agent loader.
-            var jar = Files.createTempFile("zen-forkjoin-bridge-", ".jar");
-            jar.toFile().deleteOnExit();
-            String entry = BRIDGE.replace('.', '/') + ".class";
-            try (var bytes = ForkJoinContextBridgeInstaller.class.getResourceAsStream("/" + entry);
-                    var output = new JarOutputStream(Files.newOutputStream(jar))) {
-                if (bytes == null) {
-                    throw new IOException("Missing bootstrap bridge class: " + entry);
-                }
-                output.putNextEntry(new JarEntry(entry));
-                bytes.transferTo(output);
+        try (var bytes = ForkJoinContextBridgeInstaller.class.getResourceAsStream(BRIDGE_RESOURCE)) {
+            if (bytes == null) {
+                throw new IOException("Missing bootstrap bridge class: " + BRIDGE_RESOURCE);
             }
-            // The VM needs to keep reading this JAR after installation.
-            instrumentation.appendToBootstrapClassLoaderSearch(new JarFile(jar.toFile()));
-            Class<?> bridge = Class.forName(BRIDGE, true, null);
+            // Define the bridge alongside ForkJoinTask without appending to the bootstrap search path,
+            // which limits class data sharing. Open the package only to the agent's module.
             instrumentation.redefineModule(
-                    Object.class.getModule(), Set.of(bridge.getModule()), Map.of(), Map.of(), Set.of(), Map.of());
+                    ForkJoinTask.class.getModule(),
+                    Set.of(),
+                    Map.of(),
+                    Map.of(
+                            ForkJoinTask.class.getPackageName(),
+                            Set.of(ForkJoinContextBridgeInstaller.class.getModule())),
+                    Set.of(),
+                    Map.of());
+            var lookup = MethodHandles.privateLookupIn(ForkJoinTask.class, MethodHandles.lookup());
+            Class<?> bridge = lookup.defineClass(bytes.readAllBytes());
 
             Function<ForkJoinTask<?>, Runnable> capture = TaskContexts::capture;
             Function<ForkJoinTask<?>, Runnable> open = TaskContexts::open;
             Consumer<ForkJoinTask<?>> discard = TaskContexts::discard;
-            bridge.getMethod("initialize", Function.class, Function.class, Consumer.class)
-                    .invoke(null, capture, open, discard);
+            var initialize = bridge.getDeclaredMethod("initialize", Function.class, Function.class, Consumer.class);
+            initialize.setAccessible(true);
+            initialize.invoke(null, capture, open, discard);
             return true;
         } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
             LogManager.getLogger(ForkJoinContextBridgeInstaller.class)

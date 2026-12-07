@@ -7,7 +7,6 @@ import static net.bytebuddy.matcher.ElementMatchers.named;
 import static net.bytebuddy.matcher.ElementMatchers.namedOneOf;
 import static net.bytebuddy.matcher.ElementMatchers.takesArguments;
 
-import dev.aikido.agent.bootstrap.ForkJoinContextBridge;
 import dev.aikido.agent.wrappers.Wrapper;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.SpringMVCContextObject;
@@ -17,6 +16,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
+import java.util.concurrent.ZenForkJoinContextBridge;
 import net.bytebuddy.asm.Advice;
 import net.bytebuddy.description.method.MethodDescription;
 import net.bytebuddy.description.type.TypeDescription;
@@ -56,7 +56,7 @@ public final class SpringMVCForkJoinWrapper {
                 @Advice.Argument(value = 1, optional = true, typing = DYNAMIC) Object second) {
             // Take the snapshot before the pool acquires an external submission queue's lock.
             Object task = receiver instanceof ForkJoinTask<?> ? receiver : second != null ? second : first;
-            return task instanceof ForkJoinTask<?> forkJoinTask ? ForkJoinContextBridge.capture(forkJoinTask) : null;
+            return task instanceof ForkJoinTask<?> forkJoinTask ? ZenForkJoinContextBridge.capture(forkJoinTask) : null;
         }
 
         @Advice.OnMethodExit(onThrowable = Throwable.class, suppress = Throwable.class)
@@ -88,7 +88,7 @@ public final class SpringMVCForkJoinWrapper {
     public static class ExecutionAdvice {
         @Advice.OnMethodEnter(suppress = Throwable.class)
         public static Runnable enter(@Advice.This ForkJoinTask<?> task) {
-            return ForkJoinContextBridge.open(task);
+            return ZenForkJoinContextBridge.open(task);
         }
 
         @Advice.OnMethodExit(onThrowable = Throwable.class, suppress = Throwable.class)
@@ -125,7 +125,7 @@ public final class SpringMVCForkJoinWrapper {
                 @Advice.Origin("#m") String method,
                 @Advice.Return(typing = DYNAMIC) Object result) {
             if (method.equals("reinitialize") || Boolean.TRUE.equals(result)) {
-                ForkJoinContextBridge.discard(task);
+                ZenForkJoinContextBridge.discard(task);
             }
         }
     }
