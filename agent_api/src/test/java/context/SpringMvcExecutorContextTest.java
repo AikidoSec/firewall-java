@@ -63,6 +63,8 @@ class SpringMvcExecutorContextTest {
     private Future<Observation> submitted;
     private Future<Future<Map<String, String>>> nested;
     private Runnable requestCommand;
+    private final CompletableFuture<String> stageSource = new CompletableFuture<>();
+    private CompletableFuture<Observation> dependentStage;
 
     enum Pool {
         FIXED,
@@ -160,6 +162,14 @@ class SpringMvcExecutorContextTest {
             releaseSubmit.countDown();
         }
         assertWorkerMarker("scheduled-submit-marker");
+    }
+
+    @Test
+    void scheduledDependentStageDoesNotInheritTheCompletingRequest() throws Exception {
+        setUp(new ScheduledThreadPoolExecutor(1));
+        performRequest("register-stage", "registering-request");
+        performRequest("complete-stage", "completing-request");
+        assertEquals(new Observation(worker, null, false), await(dependentStage));
     }
 
     @Test
@@ -374,6 +384,18 @@ class SpringMvcExecutorContextTest {
 
     @RestController
     class ContextController {
+        @GetMapping("/register-stage")
+        public void registerStage() {
+            synchronous = observe();
+            dependentStage = stageSource.thenApplyAsync(result -> observe(), executor);
+        }
+
+        @GetMapping("/complete-stage")
+        public void completeStage() {
+            synchronous = observe();
+            stageSource.complete("done");
+        }
+
         @GetMapping("/execute")
         public void execute() {
             synchronous = observe();

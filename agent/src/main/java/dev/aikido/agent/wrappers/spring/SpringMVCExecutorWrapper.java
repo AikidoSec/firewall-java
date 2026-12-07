@@ -57,7 +57,9 @@ public class SpringMVCExecutorWrapper implements Wrapper {
 
     public static class TaskContext {
         public static Object wrap(Object task, String descriptor) {
-            if (isCompletableFutureRoot(task)) {
+            // Root computations are wrapped at supplyAsync/runAsync. Dependent stages are out of scope:
+            // the thread that dispatches them may be completing a future for another request.
+            if (task instanceof CompletableFuture.AsynchronousCompletionTask) {
                 return task;
             }
             SpringMVCContextSnapshot snapshot = SpringMVCContextSnapshot.capture();
@@ -100,12 +102,5 @@ public class SpringMVCExecutorWrapper implements Wrapper {
                 }
             };
         }
-    }
-
-    static boolean isCompletableFutureRoot(Object task) {
-        // These carriers already scope their user computation at supplyAsync/runAsync.
-        String name = task.getClass().getName();
-        return name.equals("java.util.concurrent.CompletableFuture$AsyncSupply")
-                || name.equals("java.util.concurrent.CompletableFuture$AsyncRun");
     }
 }
