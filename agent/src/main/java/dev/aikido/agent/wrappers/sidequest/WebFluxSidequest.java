@@ -30,6 +30,7 @@ public final class WebFluxSidequest extends ServerHttpRequestDecorator {
         return Boolean.TRUE.equals(RESUMING.get());
     }
 
+    /** Returns a publisher that attempts to serve a decoy, or resumes the original WebFlux handler on fallthrough. */
     public static Mono<Void> handle(
             HttpWebHandlerAdapter adapter,
             ServerHttpRequest request,

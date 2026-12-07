@@ -125,7 +125,7 @@ public class ReportingApiHTTP extends ReportingApi {
     private static HttpResponse<String> awaitResponse(CompletableFuture<HttpResponse<String>> pending, long deadline)
             throws InterruptedException, ExecutionException, TimeoutException {
         try {
-            // Bound the wait for the complete response, including its body.
+            // The deadline also covers reading the response body after the headers arrive.
             return pending.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
         } catch (TimeoutException | InterruptedException e) {
             pending.cancel(true);
