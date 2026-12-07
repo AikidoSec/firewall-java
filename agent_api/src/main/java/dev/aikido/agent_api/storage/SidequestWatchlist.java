@@ -25,12 +25,16 @@ public final class SidequestWatchlist {
     }
 
     public boolean isSidequestIp(String ip) {
+        return settingsForIp(ip) != null;
+    }
+
+    public Settings settingsForIp(String ip) {
         Snapshot current = snapshot;
         if (!current.enabled() || current.ips().isEmpty()) {
-            return false;
+            return null;
         }
         String normalized = normalizeIp(ip);
-        return normalized != null && current.ips().contains(normalized);
+        return normalized != null && current.ips().contains(normalized) ? current.settings() : null;
     }
 
     public Settings getSettings() {

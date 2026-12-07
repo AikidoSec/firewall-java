@@ -1,0 +1,214 @@
+package dev.aikido.agent_api.sidequest;
+
+import static dev.aikido.agent_api.vulnerabilities.SkipVulnerabilityScanDecider.shouldSkipVulnerabilityScan;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import dev.aikido.agent_api.background.cloud.api.ReportingApiHTTP;
+import dev.aikido.agent_api.context.Context;
+import dev.aikido.agent_api.context.ContextObject;
+import dev.aikido.agent_api.storage.SidequestWatchlist;
+import java.io.IOException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
+
+public final class Sidequest {
+    private static final Pattern HEADER_NAME = Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]+");
+    private static final Set<String> RESERVED_HEADERS = Set.of(
+            "cache-control", "content-length", "transfer-encoding", "trailer", "connection", "upgrade", "keep-alive");
+    private static final AtomicInteger inflight = new AtomicInteger();
+    private static volatile ReportingApiHTTP api;
+
+    private Sidequest() {}
+
+    public record Decoy(int status, Map<String, String> headers, byte[] body) {}
+
+    private record Lookup(String ipAddress, String userId, String method, String path) {}
+
+    private record Submission(String ipAddress, String continuationId, Map<String, String> bodyFields) {}
+
+    @FunctionalInterface
+    public interface FormBody {
+        byte[] read(int limit, long deadline) throws IOException;
+    }
+
+    public static void useApi(ReportingApiHTTP client) {
+        api = client;
+    }
+
+    public static SidequestWatchlist.Settings settingsFor(ContextObject context, String path) {
+        if (api == null
+                || context == null
+                || Context.isBypassed()
+                || path == null
+                || !path.startsWith("/")
+                || context.getMethod() == null) {
+            return null;
+        }
+        var settings = SidequestWatchlist.getInstance().settingsForIp(context.getRemoteAddress());
+        return settings == null || shouldSkipVulnerabilityScan(context) ? null : settings;
+    }
+
+    public static Decoy tryRequest(
+            SidequestWatchlist.Settings settings, ContextObject context, String path, FormBody formBody) {
+        int current;
+        do {
+            current = inflight.get();
+            if (current >= settings.maxInflightRequests() || current == Integer.MAX_VALUE) {
+                return null;
+            }
+        } while (!inflight.compareAndSet(current, current + 1));
+
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(settings.responseTimeoutMs());
+        Runnable restore = Context.openAsyncScope(null, false);
+        try {
+            String method = context.getMethod();
+            String ip = context.getRemoteAddress();
+            var user = context.getUser();
+            var action =
+                    api.fetchSidequestResponse(new Lookup(ip, user == null ? null : user.id(), method, path), deadline);
+            if (action == null || expired(deadline)) {
+                return null;
+            }
+            if ("form".equals(string(action.get("kind"))) && formBody != null) {
+                String continuationId = string(action.get("continuationId"));
+                Set<String> allowedFields = parseFieldNames(action.get("bodyFields"));
+                if (continuationId == null || continuationId.isEmpty() || allowedFields == null) {
+                    return null;
+                }
+                byte[] body = formBody.read(settings.maxBodySizeBytes(), deadline);
+                if (body == null || body.length > settings.maxBodySizeBytes() || expired(deadline)) {
+                    return null;
+                }
+                Map<String, String> fields = extractFormFields(body, allowedFields);
+                if (fields == null || expired(deadline)) {
+                    return null;
+                }
+                action = api.submitSidequestForm(new Submission(ip, continuationId, fields), deadline);
+            }
+            Decoy decoy = parseDecoy(action, method);
+            return expired(deadline) ? null : decoy;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        } finally {
+            restore.run();
+            inflight.decrementAndGet();
+        }
+    }
+
+    public static boolean canReadForm(String contentType, String contentEncoding, long length, int limit) {
+        if (contentEncoding != null || contentType == null || length < 0 || length > limit) {
+            return false;
+        }
+        return "application/x-www-form-urlencoded".equalsIgnoreCase(contentType.split(";", 2)[0].trim());
+    }
+
+    private static boolean expired(long deadline) {
+        return deadline - System.nanoTime() <= 0;
+    }
+
+    private static Set<String> parseFieldNames(JsonElement names) {
+        if (names == null || !names.isJsonArray()) {
+            return null;
+        }
+        Set<String> fields = new HashSet<>();
+        for (JsonElement entry : names.getAsJsonArray()) {
+            String name = string(entry);
+            if (name == null) {
+                return null;
+            }
+            fields.add(name);
+        }
+        return fields;
+    }
+
+    private static Map<String, String> extractFormFields(byte[] bytes, Set<String> allowed) {
+        Map<String, String> fields = new HashMap<>();
+        Set<String> seen = new HashSet<>();
+        for (String pair : new String(bytes, StandardCharsets.UTF_8).split("&")) {
+            if (pair.isEmpty()) {
+                continue;
+            }
+            String[] parts = pair.split("=", 2);
+            String name = URLDecoder.decode(parts[0], StandardCharsets.UTF_8);
+            if (!seen.add(name)) {
+                return null;
+            }
+            if (allowed.contains(name)) {
+                fields.put(name, parts.length == 2 ? URLDecoder.decode(parts[1], StandardCharsets.UTF_8) : "");
+            }
+        }
+        return fields;
+    }
+
+    private static Decoy parseDecoy(JsonObject action, String method) {
+        if (action == null || !"decoy".equals(string(action.get("kind")))) {
+            return null;
+        }
+        JsonElement status = action.get("status");
+        if (status == null
+                || !status.isJsonPrimitive()
+                || !status.getAsJsonPrimitive().isNumber()) {
+            return null;
+        }
+        int code = status.getAsBigDecimal().intValueExact();
+        if (code < 200 || code > 599) {
+            return null;
+        }
+
+        Map<String, String> headers = parseHeaders(action.get("headers"));
+        JsonElement encoded = action.get("bodyBase64");
+        String body = string(encoded);
+        if (headers == null || (encoded != null && !encoded.isJsonNull() && body == null)) {
+            return null;
+        }
+        byte[] bytes = body == null ? new byte[0] : Base64.getDecoder().decode(body);
+        if (bytes.length > 0 && (code == 204 || code == 205 || code == 304)) {
+            return null;
+        }
+        return new Decoy(code, headers, "HEAD".equals(method) ? new byte[0] : bytes);
+    }
+
+    private static Map<String, String> parseHeaders(JsonElement element) {
+        Map<String, String> headers = new LinkedHashMap<>();
+        if (element != null && !element.isJsonNull()) {
+            if (!element.isJsonObject()) {
+                return null;
+            }
+            for (var entry : element.getAsJsonObject().entrySet()) {
+                String name = entry.getKey();
+                String value = string(entry.getValue());
+                if (!HEADER_NAME.matcher(name).matches() || value == null || !validHeaderValue(value)) {
+                    return null;
+                }
+                if (!RESERVED_HEADERS.contains(name.toLowerCase(Locale.ROOT))) {
+                    headers.put(name, value);
+                }
+            }
+        }
+        headers.put("Cache-Control", "no-store");
+        return headers;
+    }
+
+    private static boolean validHeaderValue(String value) {
+        return value.chars().allMatch(c -> c == '\t' || (c >= 32 && c <= 255 && c != 127));
+    }
+
+    private static String string(JsonElement element) {
+        return element != null
+                        && element.isJsonPrimitive()
+                        && element.getAsJsonPrimitive().isString()
+                ? element.getAsString()
+                : null;
+    }
+}

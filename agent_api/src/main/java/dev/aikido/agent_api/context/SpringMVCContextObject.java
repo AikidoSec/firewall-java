@@ -42,6 +42,10 @@ public class SpringMVCContextObject extends SpringContextObject {
         return new SpringMVCContextObject(this);
     }
 
+    public void setRequestParameters(Map<String, String[]> parameters) {
+        query = extractQueryParameters(parameters);
+    }
+
     private SpringMVCContextObject(SpringMVCContextObject request) {
         method = request.method;
         source = request.source;

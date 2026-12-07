@@ -18,6 +18,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.zip.GZIPInputStream;
@@ -67,31 +69,68 @@ public class ReportingApiHTTP extends ReportingApi {
             return Optional.empty();
         }
         try {
-            HttpRequest.Builder request = HttpRequest.newBuilder()
-                    .uri(URI.create(reportingUrl + "api/runtime/sidequest/config"))
-                    .header("Authorization", token.get());
-            AgentHeaders.get().forEach(request::header);
-            var pending = getHttpClient().sendAsync(request.build(), HttpResponse.BodyHandlers.ofString());
-            HttpResponse<String> response;
-            try {
-                // Bound the wait for the complete response, including its body.
-                response = pending.get(SIDEQUEST_CONFIG_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            } catch (TimeoutException | InterruptedException e) {
-                pending.cancel(true);
-                throw e;
-            }
-            if (response.statusCode() == HttpURLConnection.HTTP_OK) {
-                return Optional.ofNullable(gson.fromJson(response.body(), JsonObject.class));
-            }
-            if (response.statusCode() != HttpURLConnection.HTTP_NO_CONTENT) {
-                logger.debug("Sidequest config request returned status %s", response.statusCode());
-            }
+            return Optional.ofNullable(sendSidequestRequest(
+                    "config", null, System.nanoTime() + TimeUnit.SECONDS.toNanos(SIDEQUEST_CONFIG_TIMEOUT_SECONDS)));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
             logger.debug("Failed to fetch Sidequest config: %s", e.getMessage());
         }
         return Optional.empty();
+    }
+
+    public JsonObject fetchSidequestResponse(Object payload, long deadline) {
+        return fetchSidequestAction("response", payload, deadline);
+    }
+
+    public JsonObject submitSidequestForm(Object payload, long deadline) {
+        return fetchSidequestAction("submit", payload, deadline);
+    }
+
+    private JsonObject fetchSidequestAction(String path, Object payload, long deadline) {
+        try {
+            return sendSidequestRequest(path, payload, deadline);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            logger.debug("Sidequest %s request failed (%s)", path, e.getClass().getSimpleName());
+        }
+        return null;
+    }
+
+    private JsonObject sendSidequestRequest(String path, Object payload, long deadline) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder()
+                .uri(URI.create(reportingUrl + "api/runtime/sidequest/" + path))
+                .header("Authorization", token.get());
+        AgentHeaders.get().forEach(request::header);
+        if (payload != null) {
+            request.header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(gson.toJson(payload)));
+        }
+        HttpClient client = getHttpClient();
+        if (deadline - System.nanoTime() <= 0) {
+            return null;
+        }
+        var pending = client.sendAsync(request.build(), HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> response = awaitResponse(pending, deadline);
+        if (response.statusCode() == HttpURLConnection.HTTP_OK) {
+            return gson.fromJson(response.body(), JsonObject.class);
+        }
+        if (response.statusCode() != HttpURLConnection.HTTP_NO_CONTENT) {
+            logger.debug("Sidequest %s request returned status %s", path, response.statusCode());
+        }
+        return null;
+    }
+
+    private static HttpResponse<String> awaitResponse(CompletableFuture<HttpResponse<String>> pending, long deadline)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        try {
+            // Bound the wait for the complete response, including its body.
+            return pending.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+        } catch (TimeoutException | InterruptedException e) {
+            pending.cancel(true);
+            throw e;
+        }
     }
 
     @Override
