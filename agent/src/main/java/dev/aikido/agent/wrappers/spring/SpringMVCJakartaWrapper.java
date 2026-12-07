@@ -9,6 +9,7 @@ import dev.aikido.agent.wrappers.sidequest.JakartaSidequestRequest;
 import dev.aikido.agent.wrappers.sidequest.ServletForm;
 import dev.aikido.agent_api.collectors.WebRequestCollector;
 import dev.aikido.agent_api.collectors.WebResponseCollector;
+import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.SpringMVCContextObject;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
@@ -63,7 +64,7 @@ public class SpringMVCJakartaWrapper implements Wrapper {
     public static class SpringMVCAdvice {
         // Wrapper to skip if it's inside this wrapper (i.e. our own response : )
         public record SkipOnWrapper(HttpServletResponse response) {}
-        ;
+
         /**
          * @return the first value of Object is used as a boolean, if it's true code will
          * not execute (skip execution). The second value is the servlet request.
@@ -72,7 +73,8 @@ public class SpringMVCJakartaWrapper implements Wrapper {
         public static Object interceptOnEnter(
                 @Advice.Origin Executable method,
                 @Advice.Argument(value = 0, typing = DYNAMIC, readOnly = false) HttpServletRequest request,
-                @Advice.Argument(value = 1, typing = DYNAMIC, optional = true) HttpServletResponse response)
+                @Advice.Argument(value = 1, typing = DYNAMIC, optional = true) HttpServletResponse response,
+                @Advice.Local("restoreRequestScope") Runnable restoreRequestScope)
                 throws Throwable {
             if (request == null) {
                 return response;
@@ -113,7 +115,8 @@ public class SpringMVCJakartaWrapper implements Wrapper {
                     headersMap,
                     request.getQueryString());
 
-            // Write a new response:
+            // Keep the request state within this filter invocation.
+            restoreRequestScope = Context.openAsyncScope(null, false);
             WebRequestCollector.Res res = WebRequestCollector.report(contextObject);
             if (res != null) {
                 logger.trace("Writing a new response");
@@ -149,9 +152,16 @@ public class SpringMVCJakartaWrapper implements Wrapper {
         }
 
         @Advice.OnMethodExit(onThrowable = Throwable.class, suppress = Throwable.class)
-        public static void interceptOnExit(@Advice.Enter Object response) {
-            if (response != null && response instanceof HttpServletResponse httpServletResponse) {
-                WebResponseCollector.report(httpServletResponse.getStatus()); // Report status code.
+        public static void interceptOnExit(
+                @Advice.Enter Object response, @Advice.Local("restoreRequestScope") Runnable restoreRequestScope) {
+            try {
+                if (response instanceof HttpServletResponse httpServletResponse) {
+                    WebResponseCollector.report(httpServletResponse.getStatus());
+                }
+            } finally {
+                if (restoreRequestScope != null) {
+                    restoreRequestScope.run();
+                }
             }
         }
     }

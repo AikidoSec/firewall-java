@@ -52,6 +52,7 @@ public class SpringMVCContextObject extends SpringContextObject {
         url = request.url;
         route = request.route;
         remoteAddress = request.remoteAddress;
+        isBehindTrustedProxy = request.isBehindTrustedProxy;
         headers = copyValues(request.headers);
         query = copyValues(request.query);
         cookies = copyValues(request.cookies);
@@ -66,10 +67,18 @@ public class SpringMVCContextObject extends SpringContextObject {
             redirectStartNodes.add(start.copyChain());
         }
 
-        // The body can be an arbitrary application object. Keep the extracted strings and paths
-        // instead of sharing the original object with the servlet thread.
+        // Keep extracted strings and paths rather than sharing the request's body object.
         try {
-            cache.put("body", StringExtractor.extractStringsFromObject(request.getBody()));
+            Map<String, String> bodyStrings = request.cache.get("body");
+            if (bodyStrings != null) {
+                // An existing async snapshot may only have the extracted strings.
+                cache.put("body", new HashMap<>(bodyStrings));
+            } else if (request.body != null || !request.bodyMap.isEmpty()) {
+                cache.put("body", StringExtractor.extractStringsFromObject(request.getBody()));
+            } else {
+                // Cache the empty result so the scanner skips body extraction when it reads this snapshot.
+                cache.put("body", Map.of());
+            }
         } catch (Throwable e) {
             logger.debug(e);
         }

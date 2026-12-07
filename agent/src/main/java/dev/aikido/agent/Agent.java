@@ -2,9 +2,11 @@ package dev.aikido.agent;
 
 import static dev.aikido.agent.ByteBuddyInitializer.createAgentBuilder;
 import static dev.aikido.agent.DaemonStarter.startDaemon;
+import static dev.aikido.agent.Wrappers.FORK_JOIN_WRAPPERS;
 import static dev.aikido.agent.Wrappers.WRAPPERS;
 import static dev.aikido.agent_api.vulnerabilities.sql_injection.WasmSQLInterface.initialize;
 
+import dev.aikido.agent.bootstrap.ForkJoinContextBridgeInstaller;
 import dev.aikido.agent.wrappers.*;
 import dev.aikido.agent_api.Config;
 import dev.aikido.agent_api.helpers.env.BlockingEnv;
@@ -14,7 +16,9 @@ import dev.aikido.agent_api.helpers.logging.Logger;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import java.io.File;
 import java.lang.instrument.Instrumentation;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
 import net.bytebuddy.agent.builder.AgentBuilder;
 import net.bytebuddy.dynamic.ClassFileLocator;
 import net.bytebuddy.dynamic.loading.ClassInjector;
@@ -48,15 +52,19 @@ public class Agent {
         // Load the zen-internals WASM module.
         initialize();
 
+        List<Wrapper> wrappers = new ArrayList<>(WRAPPERS);
+        if (ForkJoinContextBridgeInstaller.install(inst)) {
+            wrappers.addAll(FORK_JOIN_WRAPPERS);
+        }
         ElementMatcher.Junction wrapperTypeDescriptors = ElementMatchers.none();
-        for (Wrapper wrapper : WRAPPERS) {
+        for (Wrapper wrapper : wrappers) {
             wrapperTypeDescriptors = wrapperTypeDescriptors.or(wrapper.getTypeMatcher());
         }
 
         // Bytecode instrumentation :
         createAgentBuilder()
                 .type(wrapperTypeDescriptors)
-                .transform(AikidoTransformer.get())
+                .transform(AikidoTransformer.get(wrappers))
                 .installOn(inst);
 
         logger.info("Instrumentation installed.");
@@ -68,12 +76,12 @@ public class Agent {
     }
 
     private static class AikidoTransformer {
-        public static AgentBuilder.Transformer get() {
+        public static AgentBuilder.Transformer get(List<Wrapper> wrappers) {
             var adviceAgentBuilder = new AgentBuilder.Transformer.ForAdvice().include(Agent.class.getClassLoader());
-            var auxiliaryWrappers = WRAPPERS.stream()
+            var auxiliaryWrappers = wrappers.stream()
                     .filter(wrapper -> !wrapper.getAuxiliaryTypes().isEmpty())
                     .toList();
-            for (Wrapper wrapper : WRAPPERS) {
+            for (Wrapper wrapper : wrappers) {
                 // Add wrapper as advice :
                 adviceAgentBuilder = adviceAgentBuilder.advice(wrapper.getMatcher(), wrapper.getName());
             }
