@@ -7,6 +7,8 @@ To setup with Spring Webflux you just have to follow the normal installation ins
 
 When an eligible request triggers a Sidequest lookup, the agent runs the blocking lookup on Reactor's `boundedElastic` scheduler. If no decoy is served, the agent resumes the WebFlux handler on that scheduler, so the handler can start on a worker thread instead of the server's event-loop thread.
 
+For resumed Sidequest requests, the agent carries the request context in the Reactor subscription and restores it around Reactor callbacks and scheduled work. Work started on application-managed threads outside Reactor still needs its own context propagation.
+
 ## Rate-limiting
 
 Adding rate-limiting and user blocking capabilities to your Spring app requires you to run `ShouldBlockRequest.shouldBlockRequest()`.

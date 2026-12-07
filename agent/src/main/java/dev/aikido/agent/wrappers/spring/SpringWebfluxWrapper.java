@@ -57,7 +57,9 @@ public class SpringWebfluxWrapper implements Wrapper {
 
     @Override
     public List<String> getAuxiliaryTypes() {
-        return List.of("dev.aikido.agent.wrappers.sidequest.WebFluxSidequest");
+        return List.of(
+                "dev.aikido.agent.wrappers.sidequest.WebFluxSidequest",
+                "dev.aikido.agent.wrappers.sidequest.WebFluxRequestContext");
     }
 
     public record SkipOnWrapper(Mono<Void> newReturnValue) {}

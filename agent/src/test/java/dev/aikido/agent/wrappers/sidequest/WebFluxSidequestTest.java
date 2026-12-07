@@ -13,19 +13,56 @@ import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.http.server.reactive.MockServerHttpResponse;
 import org.springframework.web.server.adapter.HttpWebHandlerAdapter;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 class WebFluxSidequestTest {
     @Test
-    void resumesWithTheOriginalFormAndRequestContextAfterAnUnsuccessfulSubmit() {
+    void emptyDecoyDropsStaleHeadersAndCookies() {
+        var request = MockServerHttpRequest.get("/decoy").build();
+        var response = new MockServerHttpResponse();
+        response.getHeaders().setContentLength(100);
+        response.getHeaders().set("Content-Encoding", "gzip");
+        response.getHeaders().set("X-Content-Type-Options", "nosniff");
+        response.addCookie(ResponseCookie.from("session", "upstream").build());
+        var context = new SpringWebfluxContextObject(
+                "GET", "/decoy", new InetSocketAddress("127.0.0.1", 1234), new HashMap<>(), Map.of(), Map.of());
+        var adapter = new HttpWebHandlerAdapter(exchange -> Mono.error(new AssertionError("App handler ran")));
+        Sidequest.useApi(new ReportingApiHTTP("", 1, null) {
+            @Override
+            public JsonObject fetchSidequestResponse(Object payload, long deadline) {
+                return JsonParser.parseString("""
+                        {"kind":"decoy","status":202}
+                        """).getAsJsonObject();
+            }
+        });
+        try {
+            WebFluxSidequest.handle(adapter, request, response, context, "/decoy", new Settings(1000, 32768, 1))
+                    .block(Duration.ofSeconds(5));
+            assertEquals(202, response.getRawStatusCode());
+            assertEquals("", response.getBodyAsString().block(Duration.ofSeconds(5)));
+            assertFalse(response.getHeaders().containsKey("Content-Length"));
+            assertFalse(response.getHeaders().containsKey("Content-Encoding"));
+            assertTrue(response.getCookies().isEmpty());
+            assertEquals("nosniff", response.getHeaders().getFirst("X-Content-Type-Options"));
+        } finally {
+            Sidequest.useApi(null);
+        }
+    }
+
+    @Test
+    void resumesWithTheOriginalFormAndRequestContextAfterAnUnsuccessfulSubmit() throws Exception {
         String body = "challenge=a%2Bb&extra=ignored";
         var request = MockServerHttpRequest.post("/form")
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
@@ -35,6 +72,9 @@ class WebFluxSidequestTest {
         var context = new SpringWebfluxContextObject(
                 "POST", "/form", new InetSocketAddress("127.0.0.1", 1234), new HashMap<>(), Map.of(), Map.of());
         var submitted = new AtomicInteger();
+        var worker = Schedulers.newSingle("sidequest-test");
+        var subscribed = new CompletableFuture<Void>();
+        var deferredValue = new CompletableFuture<String>();
         var adapter = new HttpWebHandlerAdapter(exchange -> Mono.empty()) {
             @Override
             public Mono<Void> handle(ServerHttpRequest req, ServerHttpResponse res) {
@@ -42,7 +82,19 @@ class WebFluxSidequestTest {
                 return Mono.defer(() -> {
                     assertSame(context, Context.get());
                     assertFalse(WebFluxSidequest.isResuming());
-                    return res.writeWith(req.getBody());
+                    return Mono.fromCallable(() -> {
+                                assertSame(context, Context.get());
+                                return true;
+                            })
+                            .subscribeOn(worker)
+                            .then(Mono.fromFuture(deferredValue)
+                                    .doOnSubscribe(subscription -> subscribed.complete(null))
+                                    .doOnNext(value -> assertSame(context, Context.get())))
+                            .then(Mono.defer(() -> res.writeWith(
+                                    req.getBody().publishOn(worker).map(buffer -> {
+                                        assertSame(context, Context.get());
+                                        return buffer;
+                                    }))));
                 });
             }
         };
@@ -61,11 +113,19 @@ class WebFluxSidequestTest {
             }
         });
         try {
-            WebFluxSidequest.handle(adapter, request, response, context, "/form", new Settings(1000, 32768, 1))
-                    .block(Duration.ofSeconds(5));
+            var result = WebFluxSidequest.handle(
+                            adapter, request, response, context, "/form", new Settings(1000, 32768, 1))
+                    .toFuture();
+            subscribed.get(5, TimeUnit.SECONDS);
+            worker.schedule(() -> deferredValue.complete("ready"));
+            result.get(5, TimeUnit.SECONDS);
             assertEquals(1, submitted.get());
             assertEquals(body, response.getBodyAsString().block(Duration.ofSeconds(5)));
+            assertTrue(Mono.fromCallable(() -> Context.get() == null && !Context.isBypassed())
+                    .subscribeOn(worker)
+                    .block(Duration.ofSeconds(5)));
         } finally {
+            worker.dispose();
             Sidequest.useApi(null);
         }
     }

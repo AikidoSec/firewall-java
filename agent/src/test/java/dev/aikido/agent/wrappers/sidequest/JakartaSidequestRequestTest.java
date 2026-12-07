@@ -43,6 +43,16 @@ class JakartaSidequestRequestTest {
         var lookupFinished = new CountDownLatch(1);
         Tomcat.addServlet(context, "form", new HttpServlet() {
             @Override
+            protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
+                response.setContentLength(100);
+                response.setHeader("Content-Encoding", "gzip");
+                response.setHeader("Set-Cookie", "session=upstream");
+                response.setHeader("X-Content-Type-Options", "nosniff");
+                response.getWriter().write("discarded");
+                JakartaSidequestRequest.writeDecoy(response, new Sidequest.Decoy(202, Map.of(), new byte[0]));
+            }
+
+            @Override
             protected void doPost(HttpServletRequest request, HttpServletResponse response) throws IOException {
                 boolean parsedEarlier = request.getRequestURI().equals("/parsed");
                 if (parsedEarlier) {
@@ -95,8 +105,22 @@ class JakartaSidequestRequestTest {
             int port = tomcat.getConnector().getLocalPort();
             String url = "http://127.0.0.1:" + port;
             HttpClient client = HttpClient.newHttpClient();
+            var emptyDecoy = client.send(
+                    HttpRequest.newBuilder(URI.create(url + "/decoy"))
+                            .timeout(Duration.ofSeconds(5))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(202, emptyDecoy.statusCode());
+            assertEquals("", emptyDecoy.body());
+            assertEquals(
+                    0, emptyDecoy.headers().firstValueAsLong("Content-Length").orElse(0));
+            assertTrue(emptyDecoy.headers().firstValue("Content-Encoding").isEmpty());
+            assertTrue(emptyDecoy.headers().firstValue("Set-Cookie").isEmpty());
+            assertEquals(
+                    "nosniff",
+                    emptyDecoy.headers().firstValue("X-Content-Type-Options").orElseThrow());
             String body = "challenge=a%2Bb+z&extra=ignored";
-            assertEquals("a+b z\ncaf\u00e9\n" + body + "\n", postForm(client, url + "/form", body));
+            assertTrue(postFormTogether(port, body).endsWith("\r\n\r\na+b z\ncaf\u00e9\n" + body + "\n"));
             assertEquals(1, submitted.get());
             assertEquals("a+b z\ncaf\u00e9\n", postForm(client, url + "/parsed", body));
             assertEquals(1, submitted.get());
@@ -106,6 +130,18 @@ class JakartaSidequestRequestTest {
             Sidequest.useApi(null);
             tomcat.stop();
             tomcat.destroy();
+        }
+    }
+
+    private static String postFormTogether(int port, String body) throws IOException {
+        try (var socket = new Socket("127.0.0.1", port)) {
+            socket.setSoTimeout(5000);
+            // The continuation only reads ready bytes. Send the headers and body together for this case.
+            String request = "POST /form?source=caf%E9 HTTP/1.0\r\n"
+                    + "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: " + body.length()
+                    + "\r\n\r\n" + body;
+            socket.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
+            return new String(socket.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1);
         }
     }
 

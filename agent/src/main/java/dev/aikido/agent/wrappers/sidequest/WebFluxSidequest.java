@@ -7,6 +7,7 @@ import dev.aikido.agent_api.sidequest.Sidequest;
 import dev.aikido.agent_api.storage.SidequestWatchlist;
 import java.io.ByteArrayOutputStream;
 import java.time.Duration;
+import java.util.List;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
@@ -48,21 +49,18 @@ public final class WebFluxSidequest extends ServerHttpRequestDecorator {
 
     private Mono<Void> resume(HttpWebHandlerAdapter adapter, ServerHttpResponse response, ContextObject context) {
         // Re-enter the adapter with the original request or its replayable body and skip the already-run advice.
-        return Mono.fromDirect(subscriber -> {
-            Runnable restore = Context.openAsyncScope(context, false);
-            try {
-                Mono<Void> result;
-                RESUMING.set(true);
-                try {
-                    result = adapter.handle(replay == null ? getDelegate() : this, response);
-                } finally {
-                    RESUMING.remove();
-                }
-                result.subscribe(subscriber);
-            } finally {
-                restore.run();
-            }
-        });
+        return WebFluxRequestContext.resume(
+                context,
+                Mono.fromDirect(subscriber -> WebFluxRequestContext.inScope(context, () -> {
+                    Mono<Void> result;
+                    RESUMING.set(true);
+                    try {
+                        result = adapter.handle(replay == null ? getDelegate() : this, response);
+                    } finally {
+                        RESUMING.remove();
+                    }
+                    result.subscribe(subscriber);
+                })));
     }
 
     private byte[] readForm(int limit, long deadline) {
@@ -102,6 +100,11 @@ public final class WebFluxSidequest extends ServerHttpRequestDecorator {
 
     private static Mono<Void> writeDecoy(ServerHttpResponse response, Sidequest.Decoy decoy, ContextObject context) {
         response.setRawStatusCode(decoy.status());
+        var headers = response.getHeaders();
+        List.copyOf(headers.keySet()).stream()
+                .filter(name -> !Sidequest.keepOriginalResponseHeader(name))
+                .forEach(headers::remove);
+        response.getCookies().clear();
         decoy.headers().forEach(response.getHeaders()::set);
         Runnable restore = Context.openAsyncScope(context, false);
         try {

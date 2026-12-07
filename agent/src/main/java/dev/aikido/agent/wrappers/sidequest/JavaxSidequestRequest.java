@@ -12,6 +12,8 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Enumeration;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import javax.servlet.ReadListener;
 import javax.servlet.ServletInputStream;
@@ -40,7 +42,15 @@ public final class JavaxSidequestRequest extends HttpServletRequestWrapper {
         if (response.isCommitted()) {
             return false;
         }
-        response.resetBuffer();
+        var originalHeaders = new LinkedHashMap<String, List<String>>();
+        for (String name : response.getHeaderNames()) {
+            if (Sidequest.keepOriginalResponseHeader(name)) {
+                originalHeaders.put(name, List.copyOf(response.getHeaders(name)));
+            }
+        }
+        // Servlet responses cannot reliably remove individual headers without resetting.
+        response.reset();
+        originalHeaders.forEach((name, values) -> values.forEach(value -> response.addHeader(name, value)));
         response.setStatus(decoy.status());
         decoy.headers().forEach(response::setHeader);
         if (decoy.body().length > 0) {

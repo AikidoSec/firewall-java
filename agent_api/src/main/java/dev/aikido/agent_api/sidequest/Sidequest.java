@@ -35,12 +35,33 @@ public final class Sidequest {
             "keep-alive",
             "set-cookie",
             "set-cookie2");
+    private static final Set<String> REPLACED_RESPONSE_HEADERS = Set.of(
+            "accept-ranges",
+            "content-disposition",
+            "content-encoding",
+            "content-language",
+            "content-length",
+            "content-location",
+            "content-range",
+            "content-type",
+            "digest",
+            "etag",
+            "last-modified",
+            "location",
+            "set-cookie",
+            "set-cookie2",
+            "trailer",
+            "transfer-encoding");
     private static final AtomicInteger inflight = new AtomicInteger();
     private static volatile ReportingApiHTTP api;
 
     private Sidequest() {}
 
     public record Decoy(int status, Map<String, String> headers, byte[] body) {}
+
+    public static boolean keepOriginalResponseHeader(String name) {
+        return !REPLACED_RESPONSE_HEADERS.contains(name.toLowerCase(Locale.ROOT));
+    }
 
     private record Lookup(String ipAddress, String userId, String method, String path) {}
 
