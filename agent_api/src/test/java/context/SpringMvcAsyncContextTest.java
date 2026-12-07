@@ -17,6 +17,7 @@ import static utils.EmptyAPIResponses.emptyAPIResponse;
 import dev.aikido.agent_api.background.cloud.api.APIResponse;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
+import dev.aikido.agent_api.helpers.net.TrustProxy;
 import dev.aikido.agent_api.storage.PendingHostnamesStore;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.routes.RoutesStore;
@@ -31,6 +32,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junitpioneer.jupiter.SetEnvironmentVariable;
 import org.springframework.core.task.support.TaskExecutorAdapter;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -52,6 +54,7 @@ class SpringMvcAsyncContextTest {
 
     @BeforeEach
     void setUp() throws Exception {
+        TrustProxy.clearCache();
         ServiceConfigStore.updateFromAPIResponse(emptyAPIResponse);
         // Start the worker before the request, as with a reused pool thread.
         worker = executor.submit(Thread::currentThread).get(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
@@ -67,6 +70,7 @@ class SpringMvcAsyncContextTest {
 
     @AfterEach
     void tearDown() {
+        TrustProxy.clearCache();
         executor.shutdownNow();
         Context.reset();
         RoutesStore.clear();
@@ -83,9 +87,11 @@ class SpringMvcAsyncContextTest {
     }
 
     @Test
+    @SetEnvironmentVariable(key = "AIKIDO_TRUST_PROXY", value = "127.0.0.1/32")
     void propagatesRequestContextToCallableOnReusedWorker() throws Exception {
         Thread servletThread = Thread.currentThread();
-        var result = mvc.perform(get("/async-context").param("marker", "async-request"))
+        var result = mvc.perform(
+                        get("/async-context").param("marker", "async-request").header("X-Forwarded-For", "8.8.8.8"))
                 .andExpect(request().asyncStarted())
                 .andReturn();
 
@@ -94,6 +100,8 @@ class SpringMvcAsyncContextTest {
         assertSame(worker, observation.thread());
         assertEquals(
                 "async-request", observation.marker(), "The Callable should see the current request's query parameter");
+        assertEquals("8.8.8.8", observation.remoteAddress());
+        assertTrue(observation.behindTrustedProxy());
         assertNull(
                 executor.submit(Context::get).get(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS),
                 "Request context should not leak into unrelated work on the same worker");
@@ -163,7 +171,8 @@ class SpringMvcAsyncContextTest {
         assertFalse(executor.submit(Context::isBypassed).get(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS));
     }
 
-    private record ContextObservation(Thread thread, String marker, boolean bypassed) {}
+    private record ContextObservation(
+            Thread thread, String marker, boolean bypassed, String remoteAddress, boolean behindTrustedProxy) {}
 
     private record Body(String marker) {}
 
@@ -182,7 +191,15 @@ class SpringMvcAsyncContextTest {
 
         @GetMapping("/async-context")
         public Callable<ContextObservation> asyncMarker() {
-            return () -> new ContextObservation(Thread.currentThread(), marker(), Context.isBypassed());
+            return () -> {
+                ContextObject context = Context.get();
+                return new ContextObservation(
+                        Thread.currentThread(),
+                        marker(),
+                        Context.isBypassed(),
+                        context == null ? null : context.getRemoteAddress(),
+                        context != null && context.isBehindTrustedProxy());
+            };
         }
 
         @PostMapping("/async-task/{routeMarker}")
