@@ -40,7 +40,7 @@ public final class WebFluxSidequest extends ServerHttpRequestDecorator {
         WebFluxSidequest decorated = new WebFluxSidequest(request);
         return Mono.fromCallable(() -> Sidequest.tryRequest(settings, context, path, decorated::readForm))
                 .subscribeOn(Schedulers.boundedElastic())
-                .flatMap(decoy -> writeDecoy(response, decoy).thenReturn(true))
+                .flatMap(decoy -> writeDecoy(response, decoy, context).thenReturn(true))
                 .switchIfEmpty(decorated.resume(adapter, response, context).thenReturn(false))
                 .then();
     }
@@ -99,10 +99,15 @@ public final class WebFluxSidequest extends ServerHttpRequestDecorator {
         }
     }
 
-    private static Mono<Void> writeDecoy(ServerHttpResponse response, Sidequest.Decoy decoy) {
+    private static Mono<Void> writeDecoy(ServerHttpResponse response, Sidequest.Decoy decoy, ContextObject context) {
         response.setRawStatusCode(decoy.status());
         decoy.headers().forEach(response.getHeaders()::set);
-        WebResponseCollector.report(decoy.status());
+        Runnable restore = Context.openAsyncScope(context, false);
+        try {
+            WebResponseCollector.report(decoy.status());
+        } finally {
+            restore.run();
+        }
         if (decoy.body().length == 0) {
             return response.setComplete();
         }

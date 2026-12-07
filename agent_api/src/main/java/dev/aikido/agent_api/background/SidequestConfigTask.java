@@ -11,12 +11,14 @@ import java.util.concurrent.TimeUnit;
 final class SidequestConfigTask implements Runnable {
     private static final Logger logger = LogManager.getLogger(SidequestConfigTask.class);
     private static final long POLL_INTERVAL_SECONDS = 60;
+    private static final long UNAVAILABLE_POLL_INTERVAL_NANOS = TimeUnit.MINUTES.toNanos(10);
     private static final long EVENT_REFRESH_THROTTLE_NANOS = TimeUnit.SECONDS.toNanos(9);
 
     private final ReportingApiHTTP api;
     private final ScheduledExecutorService scheduler;
     private final SidequestWatchlist watchlist;
     private long lastEventRefreshAt;
+    private long nextPollAt;
 
     SidequestConfigTask(ReportingApiHTTP api, ScheduledExecutorService scheduler, SidequestWatchlist watchlist) {
         this.api = api;
@@ -26,24 +28,31 @@ final class SidequestConfigTask implements Runnable {
 
     void start() {
         lastEventRefreshAt = System.nanoTime();
-        run();
+        refresh();
         scheduler.scheduleWithFixedDelay(this, POLL_INTERVAL_SECONDS, POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
     }
 
     @Override
-    public void run() {
+    public synchronized void run() {
+        if (watchlist.isEnabled() || System.nanoTime() - nextPollAt >= 0) {
+            refresh();
+        }
+    }
+
+    private synchronized void refresh() {
         api.fetchSidequestConfig().ifPresent(config -> {
             if (watchlist.applyConfig(config)) {
                 logger.debug("Sidequest config updated");
             }
         });
+        nextPollAt = System.nanoTime() + UNAVAILABLE_POLL_INTERVAL_NANOS;
     }
 
     synchronized void onConfigUpdated() {
         long now = System.nanoTime();
         if (now - lastEventRefreshAt >= EVENT_REFRESH_THROTTLE_NANOS) {
             lastEventRefreshAt = now;
-            scheduler.execute(this);
+            scheduler.execute(this::refresh);
         }
     }
 

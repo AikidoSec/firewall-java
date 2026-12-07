@@ -3,7 +3,6 @@ package dev.aikido.agent.wrappers.sidequest;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.ByteArrayInputStream;
-import java.io.SequenceInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -25,6 +24,7 @@ class ServletFormTest {
         assertTrue(form.started());
         assertFalse(form.complete());
         assertEquals(8, form.bufferedLength());
-        assertArrayEquals(bytes, new SequenceInputStream(form.bufferedBody(), source).readAllBytes());
+        assertArrayEquals(bytes, form.readRemaining(source));
+        assertArrayEquals(bytes, form.bufferedBody().readAllBytes());
     }
 }

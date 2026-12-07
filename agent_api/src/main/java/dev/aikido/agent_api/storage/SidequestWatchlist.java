@@ -28,6 +28,10 @@ public final class SidequestWatchlist {
         return settingsForIp(ip) != null;
     }
 
+    public boolean isEnabled() {
+        return snapshot.enabled();
+    }
+
     public Settings settingsForIp(String ip) {
         Snapshot current = snapshot;
         if (!current.enabled() || current.ips().isEmpty()) {

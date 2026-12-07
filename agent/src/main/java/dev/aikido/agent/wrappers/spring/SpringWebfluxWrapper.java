@@ -3,6 +3,7 @@ package dev.aikido.agent.wrappers.spring;
 import static net.bytebuddy.implementation.bytecode.assign.Assigner.Typing.DYNAMIC;
 import static net.bytebuddy.matcher.ElementMatchers.*;
 
+import dev.aikido.agent.Agent;
 import dev.aikido.agent.wrappers.Wrapper;
 import dev.aikido.agent.wrappers.sidequest.WebFluxSidequest;
 import dev.aikido.agent_api.collectors.WebRequestCollector;
@@ -12,7 +13,6 @@ import dev.aikido.agent_api.context.SpringWebfluxContextObject;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
 import dev.aikido.agent_api.sidequest.Sidequest;
-import java.lang.reflect.Executable;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -65,7 +65,7 @@ public class SpringWebfluxWrapper implements Wrapper {
     public static class SpringWebfluxAdvice {
         @Advice.OnMethodEnter(skipOn = SkipOnWrapper.class, suppress = Throwable.class)
         public static Object onEnter(
-                @Advice.Origin Executable method,
+                @Advice.Origin Class<?> instrumentedType,
                 @Advice.This HttpWebHandlerAdapter adapter,
                 @Advice.Argument(value = 0, typing = DYNAMIC, optional = true) ServerHttpRequest req,
                 @Advice.Argument(value = 1, typing = DYNAMIC, optional = true) ServerHttpResponse res) {
@@ -73,7 +73,7 @@ public class SpringWebfluxWrapper implements Wrapper {
                 return null;
             }
             try {
-                if (WebFluxSidequest.isResuming()) {
+                if (Agent.canLoadRequestAdapters(instrumentedType) && WebFluxSidequest.isResuming()) {
                     return res;
                 }
             } catch (LinkageError ignored) {
@@ -112,7 +112,9 @@ public class SpringWebfluxWrapper implements Wrapper {
             }
 
             String path = req.getURI().getRawPath();
-            var settings = res != null && !res.isCommitted() ? Sidequest.settingsFor(context, path) : null;
+            var settings = res != null && !res.isCommitted() && Agent.canLoadRequestAdapters(instrumentedType)
+                    ? Sidequest.settingsFor(context, path)
+                    : null;
             if (settings != null) {
                 return new SkipOnWrapper(WebFluxSidequest.handle(adapter, req, res, context, path, settings));
             }

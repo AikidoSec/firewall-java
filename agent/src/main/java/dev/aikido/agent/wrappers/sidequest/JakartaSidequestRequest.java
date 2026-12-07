@@ -60,7 +60,7 @@ public final class JakartaSidequestRequest extends HttpServletRequestWrapper {
     }
 
     public boolean started() {
-        return form != null && form.started();
+        return form != null && form.started() && (form.bufferedLength() > 0 || !original.isFinished());
     }
 
     @Override
@@ -107,7 +107,7 @@ public final class JakartaSidequestRequest extends HttpServletRequestWrapper {
 
     private byte[] readParameterBody() {
         try {
-            return (form.complete() ? form.bufferedBody() : stream()).readAllBytes();
+            return form.readRemaining(original);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

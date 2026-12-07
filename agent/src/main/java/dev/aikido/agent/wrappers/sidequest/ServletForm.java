@@ -60,10 +60,13 @@ public final class ServletForm {
         return parameterMap(fields);
     }
 
-    public static Map<String, String[]> queryParameters(String query) {
-        Map<String, List<String>> fields = new LinkedHashMap<>();
-        addParameters(fields, query, StandardCharsets.UTF_8);
-        return parameterMap(fields);
+    public byte[] readRemaining(InputStream stream) throws IOException {
+        if (!complete) {
+            stream.transferTo(prefix);
+            fullBody = prefix.toByteArray();
+            complete = true;
+        }
+        return fullBody;
     }
 
     private static Map<String, String[]> parameterMap(Map<String, List<String>> fields) {

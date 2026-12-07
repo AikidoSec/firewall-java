@@ -4,9 +4,9 @@ import static net.bytebuddy.implementation.bytecode.assign.Assigner.Typing.DYNAM
 import static net.bytebuddy.matcher.ElementMatchers.nameContains;
 import static net.bytebuddy.matcher.ElementMatchers.takesArgument;
 
+import dev.aikido.agent.Agent;
 import dev.aikido.agent.wrappers.Wrapper;
 import dev.aikido.agent.wrappers.sidequest.JavaxSidequestRequest;
-import dev.aikido.agent.wrappers.sidequest.ServletForm;
 import dev.aikido.agent_api.collectors.WebRequestCollector;
 import dev.aikido.agent_api.collectors.WebResponseCollector;
 import dev.aikido.agent_api.context.Context;
@@ -14,7 +14,6 @@ import dev.aikido.agent_api.context.SpringMVCContextObject;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
 import dev.aikido.agent_api.sidequest.Sidequest;
-import java.lang.reflect.Executable;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.HashMap;
@@ -71,7 +70,7 @@ public class SpringMVCJavaxWrapper implements Wrapper {
          */
         @Advice.OnMethodEnter(skipOn = SkipOnWrapper.class, suppress = Throwable.class)
         public static Object interceptOnEnter(
-                @Advice.Origin Executable method,
+                @Advice.Origin Class<?> instrumentedType,
                 @Advice.Argument(value = 0, typing = DYNAMIC, readOnly = false) HttpServletRequest request,
                 @Advice.Argument(value = 1, typing = DYNAMIC, optional = true) HttpServletResponse response,
                 @Advice.Local("restoreRequestScope") Runnable restoreRequestScope)
@@ -127,10 +126,12 @@ public class SpringMVCJavaxWrapper implements Wrapper {
                 return new SkipOnWrapper(response);
             }
             String path = request.getRequestURI();
-            var settings =
-                    response != null && !response.isCommitted() && request.getDispatcherType() == DispatcherType.REQUEST
-                            ? Sidequest.settingsFor(contextObject, path)
-                            : null;
+            var settings = response != null
+                            && !response.isCommitted()
+                            && request.getDispatcherType() == DispatcherType.REQUEST
+                            && Agent.canLoadRequestAdapters(instrumentedType)
+                    ? Sidequest.settingsFor(contextObject, path)
+                    : null;
             if (settings != null) {
                 var replay = new JavaxSidequestRequest(request);
                 var decoy = replay.tryDecoy(settings, contextObject, path);
@@ -143,11 +144,7 @@ public class SpringMVCJavaxWrapper implements Wrapper {
                 }
             }
             if (form) {
-                if (settings == null) {
-                    contextObject.setRequestParameters(request.getParameterMap());
-                } else {
-                    contextObject.setRequestParameters(ServletForm.queryParameters(request.getQueryString()));
-                }
+                contextObject.setRequestParameters(request.getParameterMap());
             }
             return response;
         }

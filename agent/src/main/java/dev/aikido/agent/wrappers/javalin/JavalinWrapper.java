@@ -4,6 +4,7 @@ import static dev.aikido.agent_api.helpers.net.ProxyForwardedParser.getIpHeaderN
 import static net.bytebuddy.implementation.bytecode.assign.Assigner.Typing.DYNAMIC;
 import static net.bytebuddy.matcher.ElementMatchers.*;
 
+import dev.aikido.agent.Agent;
 import dev.aikido.agent.wrappers.Wrapper;
 import dev.aikido.agent.wrappers.sidequest.JakartaSidequestRequest;
 import dev.aikido.agent_api.collectors.WebRequestCollector;
@@ -45,6 +46,7 @@ public class JavalinWrapper implements Wrapper {
     public class JavalinAdvice {
         @Advice.OnMethodEnter(skipOn = Advice.OnNonDefaultValue.class, suppress = Throwable.class)
         public static boolean before(
+                @Advice.Origin Class<?> instrumentedType,
                 @Advice.Argument(value = 0, typing = DYNAMIC, optional = true) JavalinServletContext ctx)
                 throws java.io.IOException {
             if (Context.get() != null) {
@@ -89,7 +91,9 @@ public class JavalinWrapper implements Wrapper {
                 return false;
             }
             String path = ctx.req().getRequestURI();
-            var settings = ctx.res().isCommitted() ? null : Sidequest.settingsFor(context, path);
+            var settings = ctx.res().isCommitted() || !Agent.canLoadRequestAdapters(instrumentedType)
+                    ? null
+                    : Sidequest.settingsFor(context, path);
             if (settings == null) {
                 return false;
             }
