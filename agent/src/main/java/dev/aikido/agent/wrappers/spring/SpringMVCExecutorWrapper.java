@@ -2,16 +2,11 @@ package dev.aikido.agent.wrappers.spring;
 
 import static net.bytebuddy.implementation.bytecode.assign.Assigner.Typing.DYNAMIC;
 import static net.bytebuddy.matcher.ElementMatchers.is;
-import static net.bytebuddy.matcher.ElementMatchers.isConstructor;
 import static net.bytebuddy.matcher.ElementMatchers.isDeclaredBy;
 import static net.bytebuddy.matcher.ElementMatchers.named;
 import static net.bytebuddy.matcher.ElementMatchers.namedOneOf;
-import static net.bytebuddy.matcher.ElementMatchers.takesArgument;
-import static net.bytebuddy.matcher.ElementMatchers.takesArguments;
 
 import dev.aikido.agent.wrappers.Wrapper;
-import dev.aikido.agent_api.context.Context;
-import dev.aikido.agent_api.context.SpringMVCContextObject;
 import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
@@ -23,7 +18,7 @@ import net.bytebuddy.description.type.TypeDescription;
 import net.bytebuddy.matcher.ElementMatcher;
 
 public class SpringMVCExecutorWrapper implements Wrapper {
-    private static final String SCHEDULED_TASK = "java.util.concurrent.ScheduledThreadPoolExecutor$ScheduledFutureTask";
+    static final String TASK_CONTEXT_BRIDGE = "dev.aikido.agent.wrappers.spring.SpringMVCExecutorWrapper$TaskContext";
 
     @Override
     public String getName() {
@@ -43,48 +38,6 @@ public class SpringMVCExecutorWrapper implements Wrapper {
         return is(AbstractExecutorService.class).or(is(CompletableFuture.class));
     }
 
-    public static class ScheduledTaskAdvice {
-        @Advice.OnMethodEnter(suppress = Throwable.class)
-        public static void before(
-                @Advice.Origin("#d") String descriptor,
-                @Advice.Argument(value = 1, readOnly = false, typing = DYNAMIC) Object task)
-                throws Exception {
-            // The synthetic enclosing-instance argument precedes the computation. Leave decorateTask's
-            // argument and the JDK's queued RunnableScheduledFuture alone.
-            if (task == null) {
-                return;
-            }
-            Class<?> bridge = Class.forName(
-                    "dev.aikido.agent.wrappers.spring.SpringMVCExecutorWrapper$TaskContext",
-                    false,
-                    ClassLoader.getSystemClassLoader());
-            task = bridge.getMethod("wrap", Object.class, String.class)
-                    .invoke(null, task, "(" + descriptor.substring(descriptor.indexOf(';') + 1));
-        }
-    }
-
-    public static class ScheduledTasks implements Wrapper {
-        @Override
-        public String getName() {
-            return ScheduledTaskAdvice.class.getName();
-        }
-
-        @Override
-        public ElementMatcher<? super MethodDescription> getMatcher() {
-            // One-shot tasks only: periodic work must not retain a request across runs.
-            return isDeclaredBy(named(SCHEDULED_TASK))
-                    .and(isConstructor())
-                    .and(takesArguments(5)
-                            .and(takesArgument(1, Runnable.class))
-                            .or(takesArguments(4).and(takesArgument(1, Callable.class))));
-        }
-
-        @Override
-        public ElementMatcher<? super TypeDescription> getTypeMatcher() {
-            return named(SCHEDULED_TASK);
-        }
-    }
-
     public static class SubmissionAdvice {
         @Advice.OnMethodEnter(suppress = Throwable.class)
         public static void before(
@@ -97,10 +50,7 @@ public class SpringMVCExecutorWrapper implements Wrapper {
             }
 
             // Inlined advice runs in java.base; use the premain loader to share the application's Zen state.
-            Class<?> bridge = Class.forName(
-                    "dev.aikido.agent.wrappers.spring.SpringMVCExecutorWrapper$TaskContext",
-                    false,
-                    ClassLoader.getSystemClassLoader());
+            Class<?> bridge = Class.forName(TASK_CONTEXT_BRIDGE, false, ClassLoader.getSystemClassLoader());
             task = bridge.getMethod("wrap", Object.class, String.class).invoke(null, task, descriptor);
         }
     }
@@ -110,7 +60,7 @@ public class SpringMVCExecutorWrapper implements Wrapper {
             if (isCompletableFutureRoot(task)) {
                 return task;
             }
-            ContextSnapshot snapshot = ContextSnapshot.capture();
+            SpringMVCContextSnapshot snapshot = SpringMVCContextSnapshot.capture();
             if (snapshot == null) {
                 return task;
             }
@@ -157,20 +107,5 @@ public class SpringMVCExecutorWrapper implements Wrapper {
         String name = task.getClass().getName();
         return name.equals("java.util.concurrent.CompletableFuture$AsyncSupply")
                 || name.equals("java.util.concurrent.CompletableFuture$AsyncRun");
-    }
-
-    record ContextSnapshot(SpringMVCContextObject context, boolean bypassed) {
-        static ContextSnapshot capture() {
-            if (Context.isBypassed()) {
-                return new ContextSnapshot(null, true);
-            }
-            return Context.get() instanceof SpringMVCContextObject context
-                    ? new ContextSnapshot(context.copyForAsyncTask(), false)
-                    : null;
-        }
-
-        Runnable open() {
-            return Context.openAsyncScope(context, bypassed);
-        }
     }
 }

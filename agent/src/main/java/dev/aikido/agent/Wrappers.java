@@ -12,6 +12,7 @@ import dev.aikido.agent.wrappers.spring.SpringMVCExecutorWrapper;
 import dev.aikido.agent.wrappers.spring.SpringMVCForkJoinWrapper;
 import dev.aikido.agent.wrappers.spring.SpringMVCJakartaWrapper;
 import dev.aikido.agent.wrappers.spring.SpringMVCJavaxWrapper;
+import dev.aikido.agent.wrappers.spring.SpringMVCScheduledExecutorWrapper;
 import dev.aikido.agent.wrappers.spring.SpringWebfluxWrapper;
 import java.util.Arrays;
 import java.util.List;
@@ -26,7 +27,7 @@ public final class Wrappers {
             new SpringMVCJavaxWrapper(),
             new SpringMVCAsyncWrapper(),
             new SpringMVCExecutorWrapper(),
-            new SpringMVCExecutorWrapper.ScheduledTasks(),
+            new SpringMVCScheduledExecutorWrapper(),
             new SpringMVCForkJoinWrapper.PoolSubmission(),
             new SpringMVCForkJoinWrapper.TaskExecution(),
             new SpringMVCForkJoinWrapper.TaskDiscard(),
