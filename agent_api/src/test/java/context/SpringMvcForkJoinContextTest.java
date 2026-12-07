@@ -62,7 +62,8 @@ class SpringMvcForkJoinContextTest {
         Class<?> bridge = Class.forName("java.util.concurrent.ZenForkJoinContextBridge", false, null);
         Module javaBase = ForkJoinPool.class.getModule();
         assertSame(javaBase, bridge.getModule());
-        assertFalse(javaBase.isOpen(ForkJoinPool.class.getPackageName(), getClass().getModule()));
+        assertFalse(
+                javaBase.isOpen(ForkJoinPool.class.getPackageName(), getClass().getModule()));
         var exec = ForkJoinTask.class.getDeclaredMethod("exec");
         assertThrows(InaccessibleObjectException.class, () -> exec.setAccessible(true));
     }
