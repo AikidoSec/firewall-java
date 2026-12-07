@@ -18,6 +18,29 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.9.2'
 }
 
+def bridgeSources = layout.projectDirectory.dir('src/bootstrap/java')
+def bridgeClasses = layout.buildDirectory.dir('classes/forkJoinBridge')
+def compileForkJoinBridge = tasks.register('compileForkJoinBridge', JavaCompile) {
+    source = fileTree(bridgeSources) { include '**/*.java' }
+    classpath = files()
+    destinationDirectory = bridgeClasses
+    options.release = 16
+    options.compilerArgs += ['--patch-module', "java.base=${bridgeSources.asFile}"]
+}
+
+tasks.named('compileJava', JavaCompile) {
+    dependsOn compileForkJoinBridge
+    inputs.dir(bridgeClasses).withPathSensitivity(PathSensitivity.RELATIVE)
+    // Only javac needs the patch; at runtime the installer defines the packaged class bytes.
+    options.compilerArgs += ['--patch-module', "java.base=${bridgeClasses.get().asFile}"]
+}
+
+tasks.named('processResources') {
+    from(compileForkJoinBridge) {
+        into 'bootstrap'
+    }
+}
+
 test {
     useJUnitPlatform()
 }

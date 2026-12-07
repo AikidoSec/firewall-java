@@ -33,6 +33,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.RunnableScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -43,6 +45,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junitpioneer.jupiter.SetEnvironmentVariable;
 import org.springframework.http.MediaType;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -59,6 +62,9 @@ class SpringMvcExecutorContextTest {
     private Observation synchronous;
     private Future<Observation> submitted;
     private Future<Future<Map<String, String>>> nested;
+    private Runnable requestCommand;
+    private final CompletableFuture<String> stageSource = new CompletableFuture<>();
+    private CompletableFuture<Observation> dependentStage;
 
     enum Pool {
         FIXED,
@@ -103,6 +109,67 @@ class SpringMvcExecutorContextTest {
         setUp(pool);
         performRequest("supply", "supplied-marker");
         assertWorkerMarker("supplied-marker");
+    }
+
+    @Test
+    void propagatesSubmitThroughSpringDecoratedExecutorSubclass() throws Exception {
+        var springExecutor = new ThreadPoolTaskExecutor();
+        springExecutor.setCorePoolSize(1);
+        var decoratedRuns = new AtomicInteger();
+        springExecutor.setTaskDecorator(task -> () -> {
+            decoratedRuns.incrementAndGet();
+            task.run();
+        });
+        springExecutor.initialize();
+        try {
+            setUp(springExecutor.getThreadPoolExecutor());
+            performRequest("submit", "decorated-marker");
+            assertWorkerMarker("decorated-marker");
+            assertEquals(3, decoratedRuns.get());
+        } finally {
+            springExecutor.shutdown();
+        }
+    }
+
+    @Test
+    void propagatesScheduledSubmitAndExecuteWithoutChangingDecoratorArgumentOrQueueIdentity() throws Exception {
+        var original = new CompletableFuture<Observation>();
+        Runnable command = () -> original.complete(observe());
+        requestCommand = command;
+        var pool = new ScheduledThreadPoolExecutor(1) {
+            @Override
+            protected <V> RunnableScheduledFuture<V> decorateTask(Runnable task, RunnableScheduledFuture<V> future) {
+                assertSame(command, task);
+                return future;
+            }
+        };
+        setUp(pool);
+        var release = new CountDownLatch(1);
+        try {
+            blockWorker(release);
+            performRequest("execute", "scheduled-marker");
+        } finally {
+            release.countDown();
+        }
+        assertEquals(new Observation(worker, "scheduled-marker", false), await(original));
+
+        var releaseSubmit = new CountDownLatch(1);
+        try {
+            blockWorker(releaseSubmit);
+            performRequest("submit", "scheduled-submit-marker");
+            assertSame(submitted, pool.getQueue().peek());
+        } finally {
+            releaseSubmit.countDown();
+        }
+        assertWorkerMarker("scheduled-submit-marker");
+    }
+
+    @Test
+    void scheduledDependentStageDoesNotInheritTheCompletingRequest() throws Exception {
+        setUp(new ScheduledThreadPoolExecutor(1));
+        performRequest("register-stage", "registering-request");
+        performRequest("complete-stage", "completing-request");
+        assertEquals(new Observation(worker, null, false), await(dependentStage));
     }
 
     @Test
@@ -317,6 +384,24 @@ class SpringMvcExecutorContextTest {
 
     @RestController
     class ContextController {
+        @GetMapping("/register-stage")
+        public void registerStage() {
+            synchronous = observe();
+            dependentStage = stageSource.thenApplyAsync(result -> observe(), executor);
+        }
+
+        @GetMapping("/complete-stage")
+        public void completeStage() {
+            synchronous = observe();
+            stageSource.complete("done");
+        }
+
+        @GetMapping("/execute")
+        public void execute() {
+            synchronous = observe();
+            executor.execute(requestCommand);
+        }
+
         @GetMapping("/submit")
         public void submit() {
             synchronous = observe();

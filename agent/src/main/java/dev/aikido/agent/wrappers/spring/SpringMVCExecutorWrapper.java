@@ -4,15 +4,12 @@ import static net.bytebuddy.implementation.bytecode.assign.Assigner.Typing.DYNAM
 import static net.bytebuddy.matcher.ElementMatchers.is;
 import static net.bytebuddy.matcher.ElementMatchers.isDeclaredBy;
 import static net.bytebuddy.matcher.ElementMatchers.named;
-import static net.bytebuddy.matcher.ElementMatchers.takesArguments;
+import static net.bytebuddy.matcher.ElementMatchers.namedOneOf;
 
 import dev.aikido.agent.wrappers.Wrapper;
-import dev.aikido.agent_api.context.Context;
-import dev.aikido.agent_api.context.SpringMVCContextObject;
 import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executor;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.function.Supplier;
 import net.bytebuddy.asm.Advice;
@@ -21,6 +18,8 @@ import net.bytebuddy.description.type.TypeDescription;
 import net.bytebuddy.matcher.ElementMatcher;
 
 public class SpringMVCExecutorWrapper implements Wrapper {
+    static final String TASK_CONTEXT_BRIDGE = "dev.aikido.agent.wrappers.spring.SpringMVCExecutorWrapper$TaskContext";
+
     @Override
     public String getName() {
         return SubmissionAdvice.class.getName();
@@ -29,10 +28,8 @@ public class SpringMVCExecutorWrapper implements Wrapper {
     @Override
     public ElementMatcher<? super MethodDescription> getMatcher() {
         return isDeclaredBy(AbstractExecutorService.class)
-                .and(named("submit"))
-                .or(isDeclaredBy(CompletableFuture.class)
-                        .and(named("supplyAsync"))
-                        .and(takesArguments(Supplier.class, Executor.class)));
+                .and(named("newTaskFor"))
+                .or(isDeclaredBy(CompletableFuture.class).and(namedOneOf("supplyAsync", "runAsync")));
     }
 
     @Override
@@ -46,40 +43,27 @@ public class SpringMVCExecutorWrapper implements Wrapper {
         public static void before(
                 @Advice.This(optional = true) Object receiver,
                 @Advice.Origin("#d") String descriptor,
-                @Advice.Argument(value = 0, readOnly = false, typing = DYNAMIC) Object task,
-                @Advice.Argument(value = 1, optional = true) Object secondArgument)
+                @Advice.Argument(value = 0, readOnly = false, typing = DYNAMIC) Object task)
                 throws Exception {
-            Object executor = receiver != null ? receiver : secondArgument;
-            if (task == null || executor == null) {
-                return;
-            }
-            Class<?> executorType = executor.getClass();
-            String executorName = executorType.getName();
-            // submit reaches the underlying pool directly. supplyAsync can see the single-thread facade.
-            if (executorType != ThreadPoolExecutor.class
-                    && !executorName.equals("java.util.concurrent.Executors$FinalizableDelegatedExecutorService")
-                    && !executorName.equals("java.util.concurrent.Executors$AutoShutdownDelegatedExecutorService")) {
+            if (task == null || (receiver != null && !(receiver instanceof ThreadPoolExecutor))) {
                 return;
             }
 
             // Inlined advice runs in java.base; use the premain loader to share the application's Zen state.
-            Class<?> bridge = Class.forName(
-                    "dev.aikido.agent.wrappers.spring.SpringMVCExecutorWrapper$TaskContext",
-                    false,
-                    ClassLoader.getSystemClassLoader());
+            Class<?> bridge = Class.forName(TASK_CONTEXT_BRIDGE, false, ClassLoader.getSystemClassLoader());
             task = bridge.getMethod("wrap", Object.class, String.class).invoke(null, task, descriptor);
         }
     }
 
     public static class TaskContext {
         public static Object wrap(Object task, String descriptor) {
-            boolean bypassed = Context.isBypassed();
-            ContextSnapshot snapshot;
-            if (bypassed) {
-                snapshot = new ContextSnapshot(null, true);
-            } else if (Context.get() instanceof SpringMVCContextObject context) {
-                snapshot = new ContextSnapshot(context.copyForAsyncTask(), false);
-            } else {
+            // Root computations are wrapped at supplyAsync/runAsync. Dependent stages are out of scope:
+            // the thread that dispatches them may be completing a future for another request.
+            if (task instanceof CompletableFuture.AsynchronousCompletionTask) {
+                return task;
+            }
+            SpringMVCContextSnapshot snapshot = SpringMVCContextSnapshot.capture();
+            if (snapshot == null) {
                 return task;
             }
 
@@ -117,12 +101,6 @@ public class SpringMVCExecutorWrapper implements Wrapper {
                     restore.run();
                 }
             };
-        }
-
-        private record ContextSnapshot(SpringMVCContextObject context, boolean bypassed) {
-            Runnable open() {
-                return Context.openAsyncScope(context, bypassed);
-            }
         }
     }
 }
