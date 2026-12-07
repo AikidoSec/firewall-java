@@ -19,6 +19,7 @@ import java.util.Collections;
 import java.util.Enumeration;
 import java.util.Map;
 
+// Keep replay and parameter handling in sync with JavaxSidequestRequest.
 public final class JakartaSidequestRequest extends HttpServletRequestWrapper {
     private ServletInputStream original;
     private ServletForm form;
@@ -51,7 +52,9 @@ public final class JakartaSidequestRequest extends HttpServletRequestWrapper {
     }
 
     public byte[] readForm(int limit, long deadline) throws IOException {
-        if (!Sidequest.canReadForm(getContentType(), getHeader("Content-Encoding"), getContentLengthLong(), limit)) {
+        if (!"POST".equals(getMethod())
+                || !Sidequest.canReadForm(
+                        getContentType(), getHeader("Content-Encoding"), getContentLengthLong(), limit)) {
             return null;
         }
         form = new ServletForm();
@@ -97,7 +100,7 @@ public final class JakartaSidequestRequest extends HttpServletRequestWrapper {
     public Map<String, String[]> getParameterMap() {
         if (parameters == null) {
             parameters = form.parameters(
-                    getQueryString(),
+                    super::getParameterMap,
                     getCharacterEncoding(),
                     !bodyAccessed && "POST".equals(getMethod()),
                     this::readParameterBody);

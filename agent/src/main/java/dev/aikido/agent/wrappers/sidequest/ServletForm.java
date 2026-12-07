@@ -50,13 +50,20 @@ public final class ServletForm {
         return complete;
     }
 
-    public Map<String, String[]> parameters(String query, String encoding, boolean parseBody, Supplier<byte[]> body) {
-        Map<String, List<String>> fields = new LinkedHashMap<>();
-        addParameters(fields, query, StandardCharsets.UTF_8);
-        if (parseBody) {
-            Charset charset = encoding == null ? StandardCharsets.ISO_8859_1 : Charset.forName(encoding);
-            addParameters(fields, new String(body.get(), charset), charset);
+    public Map<String, String[]> parameters(
+            Supplier<Map<String, String[]>> containerParameters,
+            String encoding,
+            boolean parseBody,
+            Supplier<byte[]> body) {
+        if (!parseBody) {
+            return containerParameters.get();
         }
+        byte[] formBody = body.get();
+        Map<String, List<String>> fields = new LinkedHashMap<>();
+        // Keep the container's query decoding. The original stream has already been read, so add the replayed form.
+        containerParameters.get().forEach((name, values) -> fields.put(name, new ArrayList<>(List.of(values))));
+        Charset charset = encoding == null ? StandardCharsets.ISO_8859_1 : Charset.forName(encoding);
+        addParameters(fields, new String(formBody, charset), charset);
         return parameterMap(fields);
     }
 

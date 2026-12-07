@@ -25,7 +25,16 @@ import java.util.regex.Pattern;
 public final class Sidequest {
     private static final Pattern HEADER_NAME = Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]+");
     private static final Set<String> RESERVED_HEADERS = Set.of(
-            "cache-control", "content-length", "transfer-encoding", "trailer", "connection", "upgrade", "keep-alive");
+            "cache-control",
+            "content-length",
+            "content-encoding",
+            "transfer-encoding",
+            "trailer",
+            "connection",
+            "upgrade",
+            "keep-alive",
+            "set-cookie",
+            "set-cookie2");
     private static final AtomicInteger inflight = new AtomicInteger();
     private static volatile ReportingApiHTTP api;
 
@@ -134,17 +143,16 @@ public final class Sidequest {
 
     private static Map<String, String> extractFormFields(byte[] bytes, Set<String> allowed) {
         Map<String, String> fields = new HashMap<>();
-        Set<String> seen = new HashSet<>();
         for (String pair : new String(bytes, StandardCharsets.UTF_8).split("&")) {
             if (pair.isEmpty()) {
                 continue;
             }
             String[] parts = pair.split("=", 2);
             String name = URLDecoder.decode(parts[0], StandardCharsets.UTF_8);
-            if (!seen.add(name)) {
-                return null;
-            }
             if (allowed.contains(name)) {
+                if (fields.containsKey(name)) {
+                    return null;
+                }
                 fields.put(name, parts.length == 2 ? URLDecoder.decode(parts[1], StandardCharsets.UTF_8) : "");
             }
         }

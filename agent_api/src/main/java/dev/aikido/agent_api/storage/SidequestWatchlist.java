@@ -20,6 +20,8 @@ public final class SidequestWatchlist {
 
     private volatile Snapshot snapshot = new Snapshot(0, true, false, Set.of(), new Settings(0, 0, 0));
 
+    SidequestWatchlist() {}
+
     public static SidequestWatchlist getInstance() {
         return INSTANCE;
     }

@@ -7,6 +7,7 @@ import dev.aikido.agent_api.helpers.logging.Logger;
 import dev.aikido.agent_api.storage.SidequestWatchlist;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 final class SidequestConfigTask implements Runnable {
     private static final Logger logger = LogManager.getLogger(SidequestConfigTask.class);
@@ -17,8 +18,8 @@ final class SidequestConfigTask implements Runnable {
     private final ReportingApiHTTP api;
     private final ScheduledExecutorService scheduler;
     private final SidequestWatchlist watchlist;
-    private long lastEventRefreshAt;
-    private long nextPollAt;
+    private final AtomicLong lastEventRefreshAt = new AtomicLong();
+    private volatile long nextPollAt;
 
     SidequestConfigTask(ReportingApiHTTP api, ScheduledExecutorService scheduler, SidequestWatchlist watchlist) {
         this.api = api;
@@ -27,19 +28,20 @@ final class SidequestConfigTask implements Runnable {
     }
 
     void start() {
-        lastEventRefreshAt = System.nanoTime();
+        lastEventRefreshAt.set(System.nanoTime());
         refresh();
         scheduler.scheduleWithFixedDelay(this, POLL_INTERVAL_SECONDS, POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
     }
 
     @Override
-    public synchronized void run() {
+    public void run() {
         if (watchlist.isEnabled() || System.nanoTime() - nextPollAt >= 0) {
             refresh();
         }
     }
 
     private synchronized void refresh() {
+        // Serialize poll and SSE-triggered fetches. The SSE receiver only updates its atomic throttle.
         api.fetchSidequestConfig().ifPresent(config -> {
             if (watchlist.applyConfig(config)) {
                 logger.debug("Sidequest config updated");
@@ -48,10 +50,10 @@ final class SidequestConfigTask implements Runnable {
         nextPollAt = System.nanoTime() + UNAVAILABLE_POLL_INTERVAL_NANOS;
     }
 
-    synchronized void onConfigUpdated() {
+    void onConfigUpdated() {
         long now = System.nanoTime();
-        if (now - lastEventRefreshAt >= EVENT_REFRESH_THROTTLE_NANOS) {
-            lastEventRefreshAt = now;
+        long lastRefresh = lastEventRefreshAt.get();
+        if (now - lastRefresh >= EVENT_REFRESH_THROTTLE_NANOS && lastEventRefreshAt.compareAndSet(lastRefresh, now)) {
             scheduler.execute(this::refresh);
         }
     }

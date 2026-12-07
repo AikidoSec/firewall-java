@@ -52,7 +52,8 @@ class SidequestTest {
     void filtersReservedHeadersAndDropsHeadBody() {
         respond("""
                 {"kind":"decoy","status":200,"bodyBase64":"YQ==",
-                 "headers":{"content-length":"100","Transfer-Encoding":"chunked","X-Test":"decoy"}}
+                 "headers":{"content-length":"100","Transfer-Encoding":"chunked","X-Test":"decoy",
+                            "Set-Cookie":"session=decoy","CONTENT-ENCODING":"gzip"}}
                 """);
         when(context.getMethod()).thenReturn("HEAD");
         var decoy = Sidequest.tryRequest(settings, context, "/", (limit, deadline) -> fail("Unexpected form read"));
@@ -72,7 +73,7 @@ class SidequestTest {
         var decoy = Sidequest.tryRequest(settings, context, "/", (limit, deadline) -> {
             verify(api).fetchSidequestResponse(any(), eq(deadline));
             assertEquals(settings.maxBodySizeBytes(), limit);
-            return "challenge=a%2Bb&other=ignored".getBytes(StandardCharsets.UTF_8);
+            return "challenge=a%2Bb&other=ignored&other=alsoIgnored".getBytes(StandardCharsets.UTF_8);
         });
 
         assertEquals(204, decoy.status());
@@ -83,6 +84,19 @@ class SidequestTest {
         assertEquals(json("""
                 {"ipAddress":"127.0.0.1","continuationId":"test-id","bodyFields":{"challenge":"a+b"}}
                 """), new com.google.gson.Gson().toJsonTree(payload.getValue()));
+    }
+
+    @Test
+    void rejectsAmbiguousValuesForARequestedField() {
+        respond("""
+                {"kind":"form","continuationId":"test-id","bodyFields":["challenge"]}
+                """);
+        assertNull(Sidequest.tryRequest(
+                settings,
+                context,
+                "/",
+                (limit, deadline) -> "challenge=first&challenge=second".getBytes(StandardCharsets.UTF_8)));
+        verify(api, never()).submitSidequestForm(any(), anyLong());
     }
 
     private void respond(String action) {

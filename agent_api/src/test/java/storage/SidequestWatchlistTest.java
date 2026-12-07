@@ -1,10 +1,9 @@
-package storage;
+package dev.aikido.agent_api.storage;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import dev.aikido.agent_api.storage.SidequestWatchlist;
 import org.junit.jupiter.api.Test;
 
 class SidequestWatchlistTest {
