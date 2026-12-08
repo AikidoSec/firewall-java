@@ -122,6 +122,46 @@ class SpringMVCJavaxSidequestTest extends SidequestFormTestSupport {
     }
 
     @Test
+    void leavesChunkedPostFormParametersToTheContainerAfterLookup() throws Exception {
+        var lookups = new AtomicInteger();
+        Sidequest.useApi(new ReportingApiHTTP("", 1, null) {
+            @Override
+            public JsonObject fetchSidequestResponse(Object payload, long deadline) {
+                lookups.incrementAndGet();
+                return JsonParser.parseString("""
+                        {"kind":"form","continuationId":"test","bodyFields":["challenge"]}
+                        """).getAsJsonObject();
+            }
+
+            @Override
+            public JsonObject submitSidequestForm(Object payload, long deadline) {
+                return fail("Chunked POST form reached /submit");
+            }
+        });
+        var streamOpens = new AtomicInteger();
+        var request = new MockHttpServletRequest("POST", "/form") {
+            @Override
+            public ServletInputStream getInputStream() {
+                streamOpens.incrementAndGet();
+                return super.getInputStream();
+            }
+        };
+        request.setRemoteAddr("127.0.0.1");
+        request.setContentType(CONTENT_TYPE);
+        request.addHeader("Transfer-Encoding", "chunked");
+        request.addParameter("challenge", "container value");
+        assertEquals(-1, request.getContentLengthLong());
+
+        instrumentedFilter().doFilter(request, new MockHttpServletResponse(), (req, res) -> {
+            assertSame(request, req);
+            assertEquals("container value", req.getParameter("challenge"));
+            assertEquals(List.of("container value"), Context.get().getQuery().get("challenge"));
+        });
+        assertEquals(1, lookups.get());
+        assertEquals(0, streamOpens.get());
+    }
+
+    @Test
     void submitsNonPostContinuationsAndReplaysTheOriginalBodyOnAMiss() throws Exception {
         var filter = instrumentedFilter();
         var request = new MockHttpServletRequest("PATCH", "/form");
