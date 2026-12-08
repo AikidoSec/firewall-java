@@ -250,9 +250,10 @@ public final class WebFluxSidequest extends ServerHttpRequestDecorator {
 
         private synchronized Flux<byte[]> forApplication() {
             if (completeBody != null) {
-                return completeBody.length == 0
-                        ? Flux.empty()
-                        : Mono.fromSupplier(completeBody::clone).flux();
+                if (completeBody.length == 0) {
+                    return Flux.empty();
+                }
+                return Mono.fromSupplier(completeBody::clone).flux();
             }
             handedOff = true;
             byte[] buffered = prefix.toByteArray();
