@@ -68,7 +68,7 @@ final class SidequestConfigTask implements Runnable {
         }
     }
 
-    void onConfigUpdated() {
+    void scheduleEventRefresh() {
         synchronized (eventRefreshLock) {
             if (eventRefreshPending) {
                 return;
@@ -90,12 +90,17 @@ final class SidequestConfigTask implements Runnable {
     }
 
     void onIpsChanged(String data) {
+        SidequestWatchlist.IpChangeResult result;
         try {
-            if (watchlist.applyIpChanges(JsonParser.parseString(data).getAsJsonObject())) {
-                logger.debug("Sidequest watchlist updated via SSE");
-            }
+            result = watchlist.applyIpChanges(JsonParser.parseString(data).getAsJsonObject());
         } catch (RuntimeException e) {
             logger.debug("Ignoring malformed Sidequest SSE event");
+            return;
+        }
+        if (result == SidequestWatchlist.IpChangeResult.APPLIED) {
+            logger.debug("Sidequest watchlist updated via SSE");
+        } else if (result == SidequestWatchlist.IpChangeResult.MISSING_BASELINE) {
+            scheduleEventRefresh();
         }
     }
 }

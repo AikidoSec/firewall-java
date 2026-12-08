@@ -7,6 +7,7 @@ import com.google.gson.JsonParser;
 import dev.aikido.agent_api.background.cloud.SSEParser;
 import dev.aikido.agent_api.background.cloud.api.ReportingApiHTTP;
 import dev.aikido.agent_api.storage.SidequestWatchlist;
+import dev.aikido.agent_api.storage.SidequestWatchlist.IpChangeResult;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -17,6 +18,9 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 class SidequestConfigTaskTest {
+    private static final String IP_DELTA = """
+            {"updatedAt":2,"added":["192.0.2.2"],"removed":["192.0.2.1"]}
+            """;
     private final ReportingApiHTTP api = mock(ReportingApiHTTP.class);
     private final SidequestWatchlist watchlist = mock(SidequestWatchlist.class);
     private final ScheduledExecutorService scheduler = mock(ScheduledExecutorService.class);
@@ -26,14 +30,50 @@ class SidequestConfigTaskTest {
     @Test
     void appliesIpChangesFromTheSseHandler() {
         var sse = new RealtimeSSETask(null, api, task);
+        var delta = JsonParser.parseString(IP_DELTA).getAsJsonObject();
+        when(watchlist.applyIpChanges(delta)).thenReturn(IpChangeResult.APPLIED);
 
-        sse.onEvent(new SSEParser.Event("sidequest-ips-changed", """
-                {"updatedAt":2,"added":["192.0.2.2"],"removed":["192.0.2.1"]}
-                """));
+        sse.onEvent(new SSEParser.Event("sidequest-ips-changed", IP_DELTA));
 
-        verify(watchlist).applyIpChanges(JsonParser.parseString("""
-                {"updatedAt":2,"added":["192.0.2.2"],"removed":["192.0.2.1"]}
-                """).getAsJsonObject());
+        verify(watchlist).applyIpChanges(delta);
+        verifyNoInteractions(scheduler);
+    }
+
+    @Test
+    void ipDeltaWithoutBaselineQueuesAFullRefreshAfterStartupFailure() {
+        var delta = JsonParser.parseString(IP_DELTA).getAsJsonObject();
+        var config =
+                JsonParser.parseString("{\"enabled\":true,\"updatedAt\":2}").getAsJsonObject();
+        when(watchlist.applyIpChanges(delta)).thenReturn(IpChangeResult.MISSING_BASELINE);
+        when(api.fetchSidequestConfig()).thenReturn(Optional.empty()).thenReturn(Optional.of(config));
+        task.start();
+        var sse = new RealtimeSSETask(null, api, task);
+        var event = new SSEParser.Event("sidequest-ips-changed", IP_DELTA);
+
+        nanoTime.set(TimeUnit.SECONDS.toNanos(5));
+        sse.onEvent(event);
+        sse.onEvent(event);
+
+        var refresh = ArgumentCaptor.forClass(Runnable.class);
+        verify(scheduler).scheduleWithFixedDelay(task, 60L, 60L, TimeUnit.SECONDS);
+        verify(scheduler).schedule(refresh.capture(), eq(TimeUnit.SECONDS.toNanos(4)), eq(TimeUnit.NANOSECONDS));
+        verifyNoMoreInteractions(scheduler);
+        verify(api).fetchSidequestConfig();
+
+        nanoTime.set(TimeUnit.SECONDS.toNanos(9));
+        refresh.getValue().run();
+        verify(watchlist).applyConfig(config);
+    }
+
+    @Test
+    void ignoredOrMalformedIpDeltasDoNotQueueARefresh() {
+        when(watchlist.applyIpChanges(JsonParser.parseString(IP_DELTA).getAsJsonObject()))
+                .thenReturn(IpChangeResult.IGNORED);
+
+        task.onIpsChanged(IP_DELTA);
+        task.onIpsChanged("{");
+
+        verifyNoInteractions(scheduler);
     }
 
     @Test
@@ -48,9 +88,9 @@ class SidequestConfigTaskTest {
     void coalescesThrottledEventsWithoutExtendingTheWindow() {
         task.start();
         nanoTime.set(TimeUnit.SECONDS.toNanos(5));
-        task.onConfigUpdated();
+        task.scheduleEventRefresh();
         nanoTime.set(TimeUnit.SECONDS.toNanos(8));
-        task.onConfigUpdated();
+        task.scheduleEventRefresh();
 
         var refresh = ArgumentCaptor.forClass(Runnable.class);
         verify(scheduler).scheduleWithFixedDelay(task, 60L, 60L, TimeUnit.SECONDS);
@@ -61,7 +101,7 @@ class SidequestConfigTaskTest {
         nanoTime.set(TimeUnit.SECONDS.toNanos(9));
         refresh.getValue().run();
         verify(api, times(2)).fetchSidequestConfig();
-        task.onConfigUpdated();
+        task.scheduleEventRefresh();
         verify(scheduler).schedule(any(Runnable.class), eq(TimeUnit.SECONDS.toNanos(9)), eq(TimeUnit.NANOSECONDS));
     }
 
@@ -120,7 +160,7 @@ class SidequestConfigTaskTest {
             var fetch = threads.submit(runningTask::start);
             assertTrue(fetchStarted.await(5, TimeUnit.SECONDS));
             nanoTime.set(TimeUnit.SECONDS.toNanos(9));
-            threads.submit(runningTask::onConfigUpdated).get(2, TimeUnit.SECONDS);
+            threads.submit(runningTask::scheduleEventRefresh).get(2, TimeUnit.SECONDS);
             finishFetch.countDown();
             fetch.get(5, TimeUnit.SECONDS);
             assertTrue(eventFetchStarted.await(5, TimeUnit.SECONDS));

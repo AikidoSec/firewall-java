@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.aikido.agent_api.storage.SidequestWatchlist.IpChangeResult;
 import org.junit.jupiter.api.Test;
 
 class SidequestWatchlistTest {
@@ -15,7 +16,7 @@ class SidequestWatchlistTest {
         assertTrue(watchlist.isSidequestIp("::ffff:192.0.2.1"));
         assertTrue(watchlist.isSidequestIp("2001:db8::1"));
 
-        assertTrue(watchlist.applyIpChanges(json("""
+        assertEquals(IpChangeResult.APPLIED, watchlist.applyIpChanges(json("""
                 {"updatedAt": 12, "added": ["192.0.2.2"], "removed": ["2001:db8::1", "192.0.2.1"]}
                 """)));
         assertFalse(watchlist.applyConfig(config(11, true)));
@@ -38,15 +39,31 @@ class SidequestWatchlistTest {
         assertTrue(watchlist.applyConfig(valid));
         assertFalse(watchlist.applyConfig(invalid));
 
-        assertFalse(watchlist.applyIpChanges(json("""
+        assertEquals(IpChangeResult.IGNORED, watchlist.applyIpChanges(json("""
                 {"updatedAt": 11, "added": ["::ffff:192.0.2.1"], "removed": ["192.0.2.1"]}
                 """)));
-        assertFalse(watchlist.applyIpChanges(json("""
+        assertEquals(IpChangeResult.IGNORED, watchlist.applyIpChanges(json("""
                 {"updatedAt": 11, "added": ["192.0.2.2", "192.0.2.0/24"], "removed": ["192.0.2.1"]}
                 """)));
         assertTrue(watchlist.isSidequestIp("192.0.2.1"));
         assertFalse(watchlist.isSidequestIp("192.0.2.2"));
         assertTrue(watchlist.applyConfig(config(11, false)));
+    }
+
+    @Test
+    void onlyValidDeltasReportAMissingBaseline() {
+        assertEquals(IpChangeResult.IGNORED, watchlist.applyIpChanges(json("""
+                {"updatedAt": 2, "added": ["192.0.2.2"]}
+                """)));
+        JsonObject delta = json("""
+                {"updatedAt": 2, "added": ["192.0.2.2"], "removed": []}
+                """);
+        assertEquals(IpChangeResult.MISSING_BASELINE, watchlist.applyIpChanges(delta));
+        assertFalse(watchlist.isEnabled());
+
+        assertTrue(watchlist.applyConfig(config(2, true)));
+        assertEquals(IpChangeResult.IGNORED, watchlist.applyIpChanges(delta));
+        assertFalse(watchlist.isSidequestIp("192.0.2.2"));
     }
 
     private static JsonObject config(long version, boolean enabled) {

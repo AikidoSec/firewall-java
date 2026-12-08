@@ -16,6 +16,12 @@ public final class SidequestWatchlist {
 
     public record Settings(int responseTimeoutMs, int maxBodySizeBytes, long maxInflightRequests) {}
 
+    public enum IpChangeResult {
+        APPLIED,
+        IGNORED,
+        MISSING_BASELINE
+    }
+
     private record Snapshot(long updatedAt, boolean fullConfig, boolean enabled, Set<String> ips, Settings settings) {}
 
     private volatile Snapshot snapshot = new Snapshot(0, true, false, Set.of(), new Settings(0, 0, 0));
@@ -77,24 +83,27 @@ public final class SidequestWatchlist {
         return true;
     }
 
-    public synchronized boolean applyIpChanges(JsonObject event) {
+    public synchronized IpChangeResult applyIpChanges(JsonObject event) {
         Snapshot current = snapshot;
         long updatedAt = positiveInteger(event.get("updatedAt"));
-        if (current.updatedAt() == 0 || updatedAt <= current.updatedAt()) {
-            return false;
+        if (updatedAt <= current.updatedAt()) {
+            return IpChangeResult.IGNORED;
         }
 
         Set<String> added = parseIps(event.get("added"));
         Set<String> removed = parseIps(event.get("removed"));
         if (added == null || removed == null || !Collections.disjoint(added, removed)) {
-            return false;
+            return IpChangeResult.IGNORED;
+        }
+        if (current.updatedAt() == 0) {
+            return IpChangeResult.MISSING_BASELINE;
         }
 
         Set<String> ips = new HashSet<>(current.ips());
         ips.removeAll(removed);
         ips.addAll(added);
         snapshot = new Snapshot(updatedAt, false, current.enabled(), Set.copyOf(ips), current.settings());
-        return true;
+        return IpChangeResult.APPLIED;
     }
 
     private static long positiveInteger(JsonElement value) {
