@@ -13,6 +13,7 @@ import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.JavalinContextObject;
 import dev.aikido.agent_api.sidequest.Sidequest;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
+import dev.aikido.agent_api.storage.statistics.StatisticsStore;
 import io.javalin.Javalin;
 import io.javalin.http.servlet.JavalinServlet;
 import jakarta.servlet.DispatcherType;
@@ -28,8 +29,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import net.bytebuddy.ByteBuddy;
@@ -93,31 +92,71 @@ class JavalinSidequestTest extends SidequestFormTestSupport {
     }
 
     @Test
-    void submitsAndCollectsFormParametersUsingJavalinsEncoding() throws Exception {
+    void submitsFormParametersUsingJavalinsEncodingWithoutReportingDecoys() throws Exception {
         useDecoy(true);
-        var collectedBody = new AtomicReference<>();
-        var reported = new CountDownLatch(1);
+        var reported = new AtomicInteger();
         createApp(
                         (req, res, chain) ->
                                 chain.doFilter(req, new HttpServletResponseWrapper((HttpServletResponse) res) {
                                     @Override
                                     public int getStatus() {
-                                        collectedBody.set(Context.get().getBody());
-                                        reported.countDown();
+                                        if (Context.get() != null) {
+                                            reported.incrementAndGet();
+                                        }
                                         return super.getStatus();
                                     }
                                 }),
                         true)
                 .post("/form", ctx -> fail("Application ran after decoy takeover"));
 
+        long hitsBefore = StatisticsStore.getStatsRecord().requests().total();
         assertStatus(202, request("POST", "/form", CONTENT_TYPE, "challenge=%C3%A9&extra=ignored"));
-        assertTrue(reported.await(5, TimeUnit.SECONDS));
         assertEquals("é", submittedChallenge.get());
-        assertEquals(Map.of("challenge", List.of("é"), "extra", List.of("ignored")), collectedBody.get());
 
         submittedChallenge.set(null);
         assertStatus(202, request("POST", "/form", CONTENT_TYPE + "; charset=ISO-8859-1", "challenge=%E9"));
         assertEquals("é", submittedChallenge.get());
+        assertEquals(0, reported.get());
+        assertEquals(hitsBefore, StatisticsStore.getStatsRecord().requests().total());
+    }
+
+    @Test
+    void submitsJsonUsingTheIncomingMethodAndReplaysTheBodyOnAMiss() throws Exception {
+        var lookupMethod = new AtomicReference<String>();
+        var submitted = new AtomicReference<JsonObject>();
+        Sidequest.useApi(new ReportingApiHTTP("", 1, null) {
+            @Override
+            public JsonObject fetchSidequestResponse(Object payload, long deadline) {
+                lookupMethod.set(new Gson()
+                        .toJsonTree(payload)
+                        .getAsJsonObject()
+                        .get("method")
+                        .getAsString());
+                return JsonParser.parseString("""
+                        {"kind":"form","continuationId":"test","bodyFields":["challenge","confirmed"]}
+                        """).getAsJsonObject();
+            }
+
+            @Override
+            public JsonObject submitSidequestForm(Object payload, long deadline) {
+                submitted.set(new Gson().toJsonTree(payload).getAsJsonObject().getAsJsonObject("bodyFields"));
+                return null;
+            }
+        });
+        createApp(null, true).post("/form", ctx -> ctx.result(ctx.body()));
+
+        String json = """
+                {"challenge":1.25,"confirmed":true,"private":"ignored"}
+                """;
+        long hitsBefore = StatisticsStore.getStatsRecord().requests().total();
+        String response = request("PATCH", "/form", "application/json", json, "X-HTTP-Method-Override: POST\r\n");
+        assertStatus(200, response);
+        assertEquals(json, body(response));
+        assertEquals("PATCH", lookupMethod.get());
+        assertEquals(JsonParser.parseString("""
+                {"challenge":1.25,"confirmed":true}
+                """), submitted.get());
+        assertEquals(hitsBefore + 1, StatisticsStore.getStatsRecord().requests().total());
     }
 
     @Test
@@ -262,6 +301,11 @@ class JavalinSidequestTest extends SidequestFormTestSupport {
     }
 
     private String request(String method, String path, String contentType, String body) throws IOException {
+        return request(method, path, contentType, body, "");
+    }
+
+    private String request(String method, String path, String contentType, String body, String headers)
+            throws IOException {
         if (port == 0) {
             app.start("127.0.0.1", 0);
             port = app.port();
@@ -269,7 +313,7 @@ class JavalinSidequestTest extends SidequestFormTestSupport {
         try (var socket = new Socket("127.0.0.1", port)) {
             socket.setSoTimeout(5000);
             // Send the headers and form together so the bounded read can see the complete body.
-            String request = method + " " + path + " HTTP/1.0\r\nUser-Agent: test-bot\r\n"
+            String request = method + " " + path + " HTTP/1.0\r\nUser-Agent: test-bot\r\n" + headers
                     + (contentType == null ? "" : "Content-Type: " + contentType + "\r\n")
                     + "Content-Length: " + body.length() + "\r\n\r\n" + body;
             socket.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));

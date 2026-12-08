@@ -112,6 +112,17 @@ public final class Sidequest {
             String contentType,
             FormBody formBody,
             Supplier<Charset> formCharset) {
+        return tryRequest(settings, context, path, context.getMethod(), contentType, formBody, formCharset);
+    }
+
+    public static Decoy tryRequest(
+            SidequestWatchlist.Settings settings,
+            ContextObject context,
+            String path,
+            String method,
+            String contentType,
+            FormBody formBody,
+            Supplier<Charset> formCharset) {
         int current;
         do {
             current = inflight.get();
@@ -123,7 +134,6 @@ public final class Sidequest {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(settings.responseTimeoutMs());
         Runnable restore = Context.openAsyncScope(null, false);
         try {
-            String method = context.getMethod();
             String ip = context.getRemoteAddress();
             var user = context.getUser();
             var action =

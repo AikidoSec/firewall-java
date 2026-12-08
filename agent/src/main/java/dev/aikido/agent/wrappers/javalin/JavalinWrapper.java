@@ -25,6 +25,8 @@ import net.bytebuddy.matcher.ElementMatcher;
 
 /** Intercepts Javalin's HTTP task loop before it runs handlers or the unmatched-route fallback. */
 public class JavalinWrapper implements Wrapper {
+    public static final String DECOY_RESPONSE_ATTRIBUTE = "dev.aikido.agent.javalin.decoyResponse";
+
     public String getName() {
         return JavalinAdvice.class.getName();
     }
@@ -90,10 +92,11 @@ public class JavalinWrapper implements Wrapper {
             // Create a context object for Javalin
             JavalinContextObject context = new JavalinContextObject(
                     ctx.method().name(), ctx.fullUrl(), ctx.ip(), ctx.queryParamMap(), cookies, headers);
-            WebRequestCollector.Res response = WebRequestCollector.report(context);
+            WebRequestCollector.Res response = WebRequestCollector.reportWithoutCounting(context);
 
             // Write a response if necessary :
             if (response != null) {
+                WebRequestCollector.countRequest(context);
                 ctx.result(response.msg());
                 ctx.status(response.status());
                 ctx.skipRemainingHandlers();
@@ -104,6 +107,7 @@ public class JavalinWrapper implements Wrapper {
                     ? null
                     : Sidequest.settingsFor(context, path);
             if (settings == null) {
+                WebRequestCollector.countRequest(context);
                 return;
             }
             var replay = new JakartaSidequestRequest(ctx.req());
@@ -112,12 +116,12 @@ public class JavalinWrapper implements Wrapper {
                 ctx.changeBaseRequest(replay);
             }
             if (decoy != null && JakartaSidequestRequest.writeDecoy(ctx.res(), decoy) != DecoyWriteResult.NOT_STARTED) {
+                ctx.req().setAttribute(DECOY_RESPONSE_ATTRIBUTE, Boolean.TRUE);
                 ctx.getResponseWritten().set(true);
                 ctx.skipRemainingHandlers();
-                if (replay.hasCompleteForm() && context.getBody() == null) {
-                    context.setBody(ctx.formParamMap());
-                }
+                return;
             }
+            WebRequestCollector.countRequest(context);
         }
     }
 }
