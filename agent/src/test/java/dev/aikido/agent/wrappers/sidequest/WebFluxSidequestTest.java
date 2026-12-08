@@ -17,6 +17,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.reactivestreams.Subscription;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.server.reactive.ServerHttpRequest;
@@ -24,10 +25,53 @@ import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.http.server.reactive.MockServerHttpResponse;
 import org.springframework.web.server.adapter.HttpWebHandlerAdapter;
+import reactor.core.publisher.BaseSubscriber;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
 class WebFluxSidequestTest {
+    @Test
+    void scopesDemandAndCancellationAfterSubscription() throws Exception {
+        var address = new InetSocketAddress("127.0.0.1", 1234);
+        var resumedContext =
+                new SpringWebfluxContextObject("GET", "/resumed", address, new HashMap<>(), Map.of(), Map.of());
+        var workerContext =
+                new SpringWebfluxContextObject("GET", "/other", address, new HashMap<>(), Map.of(), Map.of());
+        var demandContext = new CompletableFuture<SpringWebfluxContextObject>();
+        var cancellationContext = new CompletableFuture<SpringWebfluxContextObject>();
+        var handler = Mono.defer(() -> Mono.<Void>never()
+                .doOnRequest(count -> demandContext.complete((SpringWebfluxContextObject) Context.get()))
+                .doOnCancel(() -> cancellationContext.complete((SpringWebfluxContextObject) Context.get())));
+        var subscriber = new BaseSubscriber<Void>() {
+            @Override
+            protected void hookOnSubscribe(Subscription subscription) {
+                // Request later, after the initial subscription scope has closed.
+            }
+        };
+        var worker = Schedulers.newSingle("sidequest-demand-test");
+        try {
+            WebFluxRequestContext.resume(resumedContext, handler).subscribe(subscriber);
+            Mono.fromRunnable(() -> {
+                        Runnable restore = Context.openAsyncScope(workerContext, false);
+                        try {
+                            subscriber.request(1);
+                            assertSame(workerContext, Context.get());
+                            subscriber.cancel();
+                            assertSame(workerContext, Context.get());
+                        } finally {
+                            restore.run();
+                        }
+                    })
+                    .subscribeOn(worker)
+                    .block(Duration.ofSeconds(5));
+            assertSame(resumedContext, demandContext.get(5, TimeUnit.SECONDS));
+            assertSame(resumedContext, cancellationContext.get(5, TimeUnit.SECONDS));
+        } finally {
+            subscriber.cancel();
+            worker.dispose();
+        }
+    }
+
     @Test
     void emptyDecoyDropsStaleHeadersAndCookies() {
         var request = MockServerHttpRequest.get("/decoy").build();

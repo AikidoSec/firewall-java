@@ -4,12 +4,14 @@ import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
 import org.reactivestreams.Subscription;
 import reactor.core.CoreSubscriber;
+import reactor.core.Fuseable;
+import reactor.core.Fuseable.QueueSubscription;
 import reactor.core.publisher.Hooks;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Operators;
 import reactor.core.scheduler.Schedulers;
 
-final class WebFluxRequestContext<T> implements CoreSubscriber<T> {
+final class WebFluxRequestContext<T> implements CoreSubscriber<T>, QueueSubscription<T> {
     private static final String KEY = WebFluxRequestContext.class.getName();
     private static final ThreadLocal<ContextObject> active = new ThreadLocal<>();
 
@@ -34,6 +36,7 @@ final class WebFluxRequestContext<T> implements CoreSubscriber<T> {
 
     private final CoreSubscriber<? super T> downstream;
     private final ContextObject context;
+    private Subscription upstream;
 
     private WebFluxRequestContext(CoreSubscriber<? super T> downstream, ContextObject context) {
         this.downstream = downstream;
@@ -47,7 +50,55 @@ final class WebFluxRequestContext<T> implements CoreSubscriber<T> {
 
     @Override
     public void onSubscribe(Subscription subscription) {
-        inScope(context, () -> downstream.onSubscribe(subscription));
+        if (Operators.validate(upstream, subscription)) {
+            upstream = subscription;
+            inScope(context, () -> downstream.onSubscribe(this));
+        }
+    }
+
+    @Override
+    public void request(long count) {
+        inScope(context, () -> upstream.request(count));
+    }
+
+    @Override
+    public void cancel() {
+        inScope(context, upstream::cancel);
+    }
+
+    @Override
+    public int requestFusion(int mode) {
+        // Reactor operators may rely on their upstream exposing its queue for fusion.
+        return upstream instanceof QueueSubscription<?> queue ? queue.requestFusion(mode) : Fuseable.NONE;
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public T poll() {
+        if (active.get() == context && Context.get() == context && !Context.isBypassed()) {
+            return (T) ((QueueSubscription<?>) upstream).poll();
+        }
+        Runnable restore = Context.openAsyncScope(context, false);
+        try {
+            return (T) ((QueueSubscription<?>) upstream).poll();
+        } finally {
+            restore.run();
+        }
+    }
+
+    @Override
+    public boolean isEmpty() {
+        return ((QueueSubscription<?>) upstream).isEmpty();
+    }
+
+    @Override
+    public int size() {
+        return ((QueueSubscription<?>) upstream).size();
+    }
+
+    @Override
+    public void clear() {
+        inScope(context, ((QueueSubscription<?>) upstream)::clear);
     }
 
     @Override
