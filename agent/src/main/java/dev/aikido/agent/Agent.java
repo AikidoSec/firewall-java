@@ -17,13 +17,25 @@ import dev.aikido.agent_api.storage.ServiceConfigStore;
 import java.io.File;
 import java.lang.instrument.Instrumentation;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.WeakHashMap;
 import net.bytebuddy.agent.builder.AgentBuilder;
+import net.bytebuddy.dynamic.ClassFileLocator;
+import net.bytebuddy.dynamic.loading.ClassInjector;
 import net.bytebuddy.matcher.ElementMatcher;
 import net.bytebuddy.matcher.ElementMatchers;
 
 public class Agent {
     private static final Logger logger = LogManager.getLogger(Agent.class);
+    private static final Set<ClassLoader> failedAdapterLoaders =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
+
+    public static boolean canLoadRequestAdapters(Class<?> instrumentedType) {
+        return !failedAdapterLoaders.contains(instrumentedType.getClassLoader());
+    }
 
     public static void premain(String agentArgs, Instrumentation inst) {
         // Check for 'AIKIDO_DISABLE' :
@@ -75,11 +87,43 @@ public class Agent {
     private static class AikidoTransformer {
         public static AgentBuilder.Transformer get(List<Wrapper> wrappers) {
             var adviceAgentBuilder = new AgentBuilder.Transformer.ForAdvice().include(Agent.class.getClassLoader());
+            var auxiliaryWrappers = wrappers.stream()
+                    .filter(wrapper -> !wrapper.getAuxiliaryTypes().isEmpty())
+                    .toList();
             for (Wrapper wrapper : wrappers) {
                 // Add wrapper as advice :
                 adviceAgentBuilder = adviceAgentBuilder.advice(wrapper.getMatcher(), wrapper.getName());
             }
-            return adviceAgentBuilder;
+            var advice = adviceAgentBuilder;
+            return (builder, type, loader, module, domain) -> {
+                var auxiliaryTypes = new LinkedHashSet<String>();
+                for (Wrapper wrapper : auxiliaryWrappers) {
+                    if (wrapper.getTypeMatcher().matches(type)
+                            && !type.getDeclaredMethods()
+                                    .filter(wrapper.getMatcher())
+                                    .isEmpty()) {
+                        auxiliaryTypes.addAll(wrapper.getAuxiliaryTypes());
+                    }
+                }
+                if (!auxiliaryTypes.isEmpty()
+                        && loader != null
+                        && loader != Agent.class.getClassLoader()
+                        && !failedAdapterLoaders.contains(loader)) {
+                    // Framework-specific adapters must link against the application's servlet or reactive API.
+                    try {
+                        new ClassInjector.UsingReflection(loader, domain)
+                                .injectRaw(
+                                        auxiliaryTypes,
+                                        ClassFileLocator.ForClassLoader.of(Agent.class.getClassLoader()));
+                    } catch (RuntimeException | LinkageError e) {
+                        if (failedAdapterLoaders.add(loader)) {
+                            logger.warn(
+                                    "Sidequest disabled for the classloader of %s: %s", type.getName(), e.toString());
+                        }
+                    }
+                }
+                return advice.transform(builder, type, loader, module, domain);
+            };
         }
     }
 

@@ -4,22 +4,26 @@ import static net.bytebuddy.implementation.bytecode.assign.Assigner.Typing.DYNAM
 import static net.bytebuddy.matcher.ElementMatchers.nameContains;
 import static net.bytebuddy.matcher.ElementMatchers.takesArgument;
 
+import dev.aikido.agent.Agent;
 import dev.aikido.agent.wrappers.Wrapper;
+import dev.aikido.agent.wrappers.sidequest.DecoyWriteResult;
+import dev.aikido.agent.wrappers.sidequest.JakartaSidequestRequest;
 import dev.aikido.agent_api.collectors.WebRequestCollector;
 import dev.aikido.agent_api.collectors.WebResponseCollector;
 import dev.aikido.agent_api.context.Context;
-import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.context.SpringMVCContextObject;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
+import dev.aikido.agent_api.sidequest.Sidequest;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import java.lang.reflect.Executable;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import net.bytebuddy.asm.Advice;
 import net.bytebuddy.description.method.MethodDescription;
 import net.bytebuddy.description.type.TypeDescription;
@@ -51,6 +55,12 @@ public class SpringMVCJakartaWrapper implements Wrapper {
         return nameContains("org.springframework.web.filter.RequestContextFilter");
     }
 
+    @Override
+    public List<String> getAuxiliaryTypes() {
+        String adapter = "dev.aikido.agent.wrappers.sidequest.JakartaSidequestRequest";
+        return List.of(adapter, adapter + "$ReplayStream", adapter + "$ReplayReadListener");
+    }
+
     public static class SpringMVCAdvice {
         // Wrapper to skip if it's inside this wrapper (i.e. our own response : )
         public record SkipOnWrapper(HttpServletResponse response) {}
@@ -61,8 +71,8 @@ public class SpringMVCJakartaWrapper implements Wrapper {
          */
         @Advice.OnMethodEnter(skipOn = SkipOnWrapper.class, suppress = Throwable.class)
         public static Object interceptOnEnter(
-                @Advice.Origin Executable method,
-                @Advice.Argument(value = 0, typing = DYNAMIC, optional = true) HttpServletRequest request,
+                @Advice.Origin Class<?> instrumentedType,
+                @Advice.Argument(value = 0, typing = DYNAMIC, readOnly = false) HttpServletRequest request,
                 @Advice.Argument(value = 1, typing = DYNAMIC, optional = true) HttpServletResponse response,
                 @Advice.Local("restoreRequestScope") Runnable restoreRequestScope)
                 throws Throwable {
@@ -90,11 +100,14 @@ public class SpringMVCJakartaWrapper implements Wrapper {
                 }
             }
 
-            ContextObject contextObject = new SpringMVCContextObject(
+            // Reading servlet parameters for a POST form can consume the stream before Sidequest sees it.
+            boolean deferParameters =
+                    "POST".equals(request.getMethod()) && Sidequest.isUrlEncodedForm(request.getContentType());
+            SpringMVCContextObject contextObject = new SpringMVCContextObject(
                     request.getMethod(),
                     request.getRequestURL(),
                     request.getRemoteAddr(),
-                    request.getParameterMap(),
+                    deferParameters ? Map.of() : request.getParameterMap(),
                     cookiesMap,
                     headersMap,
                     request.getQueryString());
@@ -107,7 +120,30 @@ public class SpringMVCJakartaWrapper implements Wrapper {
                 response.setStatus(res.status());
                 response.setContentType("text/plain");
                 response.getWriter().write(res.msg());
-                return new SkipOnWrapper(response);
+                return new SkipOnWrapper(null);
+            }
+            String path = request.getRequestURI();
+            var settings = response != null
+                            && !response.isCommitted()
+                            && request.getDispatcherType() == DispatcherType.REQUEST
+                            && Agent.canLoadRequestAdapters(instrumentedType)
+                    ? Sidequest.settingsFor(contextObject, path)
+                    : null;
+            if (settings != null) {
+                var replay = new JakartaSidequestRequest(request);
+                var decoy = replay.tryDecoy(settings, contextObject, path);
+                if (replay.started()) {
+                    request = replay;
+                }
+                if (decoy != null) {
+                    var result = JakartaSidequestRequest.writeDecoy(response, decoy);
+                    if (result != DecoyWriteResult.NOT_STARTED) {
+                        return new SkipOnWrapper(result == DecoyWriteResult.WRITTEN ? response : null);
+                    }
+                }
+            }
+            if (deferParameters) {
+                contextObject.setRequestParameters(request.getParameterMap());
             }
             return response;
         }
@@ -118,6 +154,8 @@ public class SpringMVCJakartaWrapper implements Wrapper {
             try {
                 if (response instanceof HttpServletResponse httpServletResponse) {
                     WebResponseCollector.report(httpServletResponse.getStatus());
+                } else if (response instanceof SkipOnWrapper skipped && skipped.response() != null) {
+                    WebResponseCollector.report(skipped.response().getStatus());
                 }
             } finally {
                 if (restoreRequestScope != null) {

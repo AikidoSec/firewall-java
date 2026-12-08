@@ -12,6 +12,7 @@ import dev.aikido.agent_api.helpers.env.FeatureFlags;
 import dev.aikido.agent_api.helpers.env.Token;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
+import dev.aikido.agent_api.sidequest.Sidequest;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.SidequestWatchlist;
 import java.util.Optional;
@@ -63,6 +64,7 @@ public class BackgroundProcess extends Thread {
                 createHeartbeatTask(api, scheduler, true), FIRST_HEARTBEAT_INTERVAL_SECONDS, TimeUnit.SECONDS);
 
         if (token != null) {
+            Sidequest.useApi(api);
             SidequestConfigTask sidequest = new SidequestConfigTask(api, scheduler, SidequestWatchlist.getInstance());
             sidequest.start();
             if (FeatureFlags.AIKIDO_FEATURE_SSE.isEnabled() || ServiceConfigStore.isRealtimeUpdatesEnabled()) {
