@@ -43,10 +43,12 @@ public final class JakartaSidequestRequest extends HttpServletRequestWrapper {
 
     public Sidequest.Decoy tryDecoy(
             SidequestWatchlist.Settings settings, ContextObject context, String path, Supplier<String> formEncoding) {
-        return Sidequest.tryRequest(settings, context, path, getMethod(), getContentType(), this::readForm, () -> {
+        Supplier<Charset> formCharset = () -> {
             String encoding = formEncoding.get();
             return encoding == null ? StandardCharsets.UTF_8 : Charset.forName(encoding);
-        });
+        };
+        return Sidequest.tryRequest(
+                settings, context, path, getMethod(), getContentType(), this::readForm, formCharset);
     }
 
     public static DecoyWriteResult writeDecoy(HttpServletResponse response, Sidequest.Decoy decoy) {
