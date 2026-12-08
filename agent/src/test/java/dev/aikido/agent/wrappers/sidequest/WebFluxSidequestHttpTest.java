@@ -29,9 +29,11 @@ import net.bytebuddy.dynamic.loading.ClassReloadingStrategy;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.http.server.reactive.ReactorHttpHandlerAdapter;
 import org.springframework.web.server.WebHandler;
 import org.springframework.web.server.adapter.HttpWebHandlerAdapter;
+import reactor.core.publisher.Flux;
 import reactor.netty.DisposableServer;
 import reactor.netty.http.server.HttpServer;
 
@@ -145,6 +147,31 @@ class WebFluxSidequestHttpTest extends SidequestFormTestSupport {
         assertEquals(3, lookups.get());
         assertEquals(3, submissions.get());
         assertEquals(hitsBefore + 3, StatisticsStore.getStatsRecord().requests().total());
+    }
+
+    @Test
+    void replaysTheCompleteFormAcrossApplicationSubscriptions() throws Exception {
+        startServer(exchange -> {
+            var request = exchange.getRequest();
+            var body = request.getBody();
+            return DataBufferUtils.join(body)
+                    .doOnNext(buffer -> {
+                        try {
+                            assertEquals(FORM, buffer.toString(StandardCharsets.UTF_8));
+                            buffer.asByteBuffer().put(0, (byte) '!');
+                        } finally {
+                            DataBufferUtils.release(buffer);
+                        }
+                    })
+                    .thenMany(body)
+                    .concatWith(Flux.defer(request::getBody))
+                    .as(exchange.getResponse()::writeWith);
+        });
+
+        var response = request("/form", "POST", HttpRequest.BodyPublishers.ofString(FORM));
+        assertEquals(200, response.statusCode());
+        assertEquals(FORM + FORM, response.body());
+        assertEquals(1, submissionCount());
     }
 
     @Test

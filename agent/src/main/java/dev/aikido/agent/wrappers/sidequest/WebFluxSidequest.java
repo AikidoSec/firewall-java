@@ -204,6 +204,7 @@ public final class WebFluxSidequest extends ServerHttpRequestDecorator {
         private final Sinks.Many<byte[]> tail = Sinks.many().unicast().onBackpressureBuffer();
         private final ByteArrayOutputStream prefix = new ByteArrayOutputStream();
         private final int limit;
+        private byte[] completeBody;
         private boolean handedOff;
 
         public BodyReplay(int limit) {
@@ -224,6 +225,7 @@ public final class WebFluxSidequest extends ServerHttpRequestDecorator {
                     request(1);
                     return;
                 }
+                handedOff = true;
                 tail.tryEmitNext(bytes);
                 inspected.tryEmitEmpty();
             }
@@ -231,7 +233,12 @@ public final class WebFluxSidequest extends ServerHttpRequestDecorator {
 
         @Override
         protected synchronized void hookOnComplete() {
-            inspected.tryEmitValue(prefix.toByteArray());
+            if (handedOff) {
+                inspected.tryEmitEmpty();
+            } else {
+                completeBody = prefix.toByteArray();
+                inspected.tryEmitValue(completeBody);
+            }
             tail.tryEmitComplete();
         }
 
@@ -242,6 +249,11 @@ public final class WebFluxSidequest extends ServerHttpRequestDecorator {
         }
 
         private synchronized Flux<byte[]> forApplication() {
+            if (completeBody != null) {
+                return completeBody.length == 0
+                        ? Flux.empty()
+                        : Mono.fromSupplier(completeBody::clone).flux();
+            }
             handedOff = true;
             byte[] buffered = prefix.toByteArray();
             return Flux.concat(
