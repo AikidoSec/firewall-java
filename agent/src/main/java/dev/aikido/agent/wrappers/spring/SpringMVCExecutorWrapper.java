@@ -107,7 +107,7 @@ public class SpringMVCExecutorWrapper implements Wrapper {
                     : new ScopedRunnable(task, original, snapshot);
         }
 
-        static boolean removeWrappedCommand(ThreadPoolExecutor pool, Runnable task) {
+        public static boolean removeWrappedCommand(ThreadPoolExecutor pool, Runnable task) {
             if (task == null || task instanceof ScopedTask) {
                 return false;
             }

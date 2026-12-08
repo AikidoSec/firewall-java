@@ -43,7 +43,7 @@ public final class ForkJoinContextBridgeInstaller {
             Class<?> definer = openPackageToDefiner(instrumentation);
             BiFunction<Object, String, Object> wrap = TaskContext::wrap;
             BiFunction<ThreadPoolExecutor, Runnable, Runnable> command = Decorators::poolCommand;
-            BiFunction<ThreadPoolExecutor, Runnable, Boolean> remove = Decorators::remove;
+            BiFunction<ThreadPoolExecutor, Runnable, Boolean> remove = TaskContext::removeWrappedCommand;
             definer.getMethod(
                             "defineExecutorBridge", byte[].class, BiFunction.class, BiFunction.class, BiFunction.class)
                     .invoke(null, bridge, wrap, command, remove);

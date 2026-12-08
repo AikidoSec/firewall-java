@@ -174,14 +174,16 @@ dependencies {
 }
 
 def spring5TestClasses = tasks.register('compileSpring5ContextTest', JavaCompile) {
-    source = sourceSets.test.java.matching { include 'context/SpringMvc*.java' }
-    classpath = sourceSets.test.output + sourceSets.main.output + configurations.spring5TestClasspath
+    source = sourceSets.test.java.matching {
+        include 'context/SpringMvc*.java', 'utils/EmptyAPIResponses.java'
+    }
+    classpath = sourceSets.main.output + configurations.spring5TestClasspath
     destinationDirectory = layout.buildDirectory.dir('classes/spring5ContextTest')
 }
 
 tasks.register('spring5ContextTest', Test) {
     testClassesDirs = files(spring5TestClasses)
-    classpath = testClassesDirs + sourceSets.test.output + sourceSets.main.output + configurations.spring5TestClasspath
+    classpath = testClassesDirs + sourceSets.main.output + configurations.spring5TestClasspath
     useJUnitPlatform()
     filter { includeTestsMatching 'context.SpringMvc*' }
     jacoco.enabled = false
@@ -192,9 +194,7 @@ tasks.register('spring5ContextTest', Test) {
     jvmArgs '--add-opens', 'java.base/java.lang=ALL-UNNAMED', '--add-opens', 'java.base/java.util=ALL-UNNAMED'
 }
 
-tasks.named('test') {
-    finalizedBy tasks.named('spring5ContextTest')
-}
+tasks.named('check') { dependsOn tasks.named('spring5ContextTest') }
 
 jacocoTestReport {
     classDirectories.setFrom(jacocoClassDirectories)

@@ -47,10 +47,10 @@ mock_stop:
 	docker kill mock_core && docker rm mock_core
 
 test:
-	AIKIDO_LOG_LEVEL="error" AIKIDO_TOKEN="token" ./gradlew test :agent:webFluxTomcatTest
+	AIKIDO_LOG_LEVEL="error" AIKIDO_TOKEN="token" ./gradlew test :agent:webFluxTomcatTest :agent_api:spring5ContextTest
 
 cov:
-	AIKIDO_LOG_LEVEL="error" AIKIDO_TOKEN="token" ./gradlew test --rerun-tasks -PcoverageRun jacocoTestReport jacocoTestCoverageVerification
+	AIKIDO_LOG_LEVEL="error" AIKIDO_TOKEN="token" ./gradlew test :agent_api:spring5ContextTest --rerun-tasks -PcoverageRun jacocoTestReport jacocoTestCoverageVerification
 
 
 # Automatic versioning for releases :

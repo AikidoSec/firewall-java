@@ -14,9 +14,6 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
-import java.util.Collections;
-import java.util.Map;
-import java.util.WeakHashMap;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -290,9 +287,6 @@ public final class SpringMVCSpringTaskExecutorWrapper {
         private static final String TASK_DECORATOR = "org.springframework.core.task.TaskDecorator";
         // Only direct ThreadPoolTaskExecutor.execute needs the hand-off. submit uses the JDK's newTaskFor.
         private static final ThreadLocal<Submission> poolSubmission = new ThreadLocal<>();
-        // Only undecorated pools that have queued a wrapper need the remove-on-miss fallback.
-        private static final Map<ThreadPoolExecutor, Boolean> springPools =
-                Collections.synchronizedMap(new WeakHashMap<>());
 
         public static Runnable poolCommand(ThreadPoolExecutor pool, Runnable task) {
             Submission submission = poolSubmission.get();
@@ -303,16 +297,11 @@ public final class SpringMVCSpringTaskExecutorWrapper {
                 return task;
             }
             // No decorator changed the command. Spring 5 can keep its plain ThreadPoolExecutor.
-            springPools.put(pool, Boolean.TRUE);
             return TaskContext.scope(task, task, submission.snapshot());
         }
 
-        public static boolean remove(ThreadPoolExecutor pool, Runnable task) {
-            return (pool.getClass().getName().startsWith(POOL + "$") || springPools.containsKey(pool))
-                    && TaskContext.removeWrappedCommand(pool, task);
-        }
-
         public static boolean capturesOnSubmit(Class<?> type) {
+            // Only skip the @Async snapshot for known implementations. Subclasses may override dispatch.
             String name = type.getName();
             return name.equals(SIMPLE)
                     || name.equals(ADAPTER)
