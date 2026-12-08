@@ -129,6 +129,53 @@ class SidequestTest {
         verify(api, never()).submitSidequestForm(any(), anyLong());
     }
 
+    @Test
+    void submitsOnlySupportedJsonValuesWithoutCoercion() {
+        when(context.getMethod()).thenReturn("PATCH");
+        respond("""
+                {"kind":"form","continuationId":"test-id","bodyFields":["a.b","flag","number","max","min",
+                "unsafe","negativeUnsafe","overflow","nil","obj","arr","missing"]}
+                """);
+        Sidequest.tryRequest(
+                settings,
+                context,
+                "/",
+                "application/json; charset=UTF-8",
+                (limit, deadline) -> """
+                {"a.b":"first","a.b":"last","flag":false,"number":1.25,"max":9007199254740991,
+                 "min":-9007199254740991,"unsafe":9007199254740992,"negativeUnsafe":-9007199254740992,
+                 "overflow":1e400,"nil":null,"obj":{},"arr":[],"private":"ignored"}
+                """.getBytes(StandardCharsets.UTF_8),
+                () -> fail("JSON used the form charset"));
+
+        var payload = ArgumentCaptor.forClass(Object.class);
+        verify(api).submitSidequestForm(payload.capture(), anyLong());
+        var fields = new com.google.gson.Gson()
+                .toJsonTree(payload.getValue())
+                .getAsJsonObject()
+                .get("bodyFields");
+        assertEquals(json("""
+                {"a.b":"last","flag":false,"number":1.25,"max":9007199254740991,"min":-9007199254740991}
+                """), fields);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {"", "[]", "null", "{challenge:true}", "{\"challenge\":true} trailing", "{\"challenge\":true,}"})
+    void doesNotSubmitMalformedJsonOrNonObjects(String body) {
+        respond("""
+                {"kind":"form","continuationId":"test-id","bodyFields":["challenge"]}
+                """);
+        assertNull(Sidequest.tryRequest(
+                settings,
+                context,
+                "/",
+                "application/json",
+                (limit, deadline) -> body.getBytes(StandardCharsets.UTF_8),
+                () -> StandardCharsets.UTF_8));
+        verify(api, never()).submitSidequestForm(any(), anyLong());
+    }
+
     private void respond(String action) {
         when(api.fetchSidequestResponse(any(), anyLong())).thenReturn(json(action));
     }

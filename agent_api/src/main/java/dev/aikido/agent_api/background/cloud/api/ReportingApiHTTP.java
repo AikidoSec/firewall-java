@@ -73,6 +73,10 @@ public class ReportingApiHTTP extends ReportingApi {
                     "config", null, System.nanoTime() + TimeUnit.SECONDS.toNanos(SIDEQUEST_CONFIG_TIMEOUT_SECONDS)));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+        } catch (ExecutionException e) {
+            logger.debug("Failed to fetch Sidequest config: %s", e.getCause());
+        } catch (TimeoutException e) {
+            logger.debug("Sidequest config request timed out");
         } catch (Exception e) {
             logger.debug("Failed to fetch Sidequest config: %s", e.getMessage());
         }
