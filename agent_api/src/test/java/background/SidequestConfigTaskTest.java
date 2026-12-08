@@ -12,18 +12,19 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 class SidequestConfigTaskTest {
     private final ReportingApiHTTP api = mock(ReportingApiHTTP.class);
     private final SidequestWatchlist watchlist = mock(SidequestWatchlist.class);
-    private final SidequestConfigTask task =
-            new SidequestConfigTask(api, mock(ScheduledExecutorService.class), watchlist);
+    private final ScheduledExecutorService scheduler = mock(ScheduledExecutorService.class);
+    private final AtomicLong nanoTime = new AtomicLong();
+    private final SidequestConfigTask task = new SidequestConfigTask(api, scheduler, watchlist, nanoTime::get);
 
     @Test
     void appliesIpChangesFromTheSseHandler() {
-        when(watchlist.isEnabled()).thenReturn(true);
-        task.start();
         var sse = new RealtimeSSETask(null, api, task);
 
         sse.onEvent(new SSEParser.Event("sidequest-ips-changed", """
@@ -33,8 +34,60 @@ class SidequestConfigTaskTest {
         verify(watchlist).applyIpChanges(JsonParser.parseString("""
                 {"updatedAt":2,"added":["192.0.2.2"],"removed":["192.0.2.1"]}
                 """).getAsJsonObject());
+    }
+
+    @Test
+    void pollsWhenEnabledWithoutWaitingForBackoff() {
+        when(watchlist.isEnabled()).thenReturn(true);
+        task.start();
         task.run();
         verify(api, times(2)).fetchSidequestConfig();
+    }
+
+    @Test
+    void coalescesThrottledEventsWithoutExtendingTheWindow() {
+        task.start();
+        nanoTime.set(TimeUnit.SECONDS.toNanos(5));
+        task.onConfigUpdated();
+        nanoTime.set(TimeUnit.SECONDS.toNanos(8));
+        task.onConfigUpdated();
+
+        var refresh = ArgumentCaptor.forClass(Runnable.class);
+        verify(scheduler).scheduleWithFixedDelay(task, 60L, 60L, TimeUnit.SECONDS);
+        verify(scheduler).schedule(refresh.capture(), eq(TimeUnit.SECONDS.toNanos(4)), eq(TimeUnit.NANOSECONDS));
+        verifyNoMoreInteractions(scheduler);
+        verify(api).fetchSidequestConfig();
+
+        nanoTime.set(TimeUnit.SECONDS.toNanos(9));
+        refresh.getValue().run();
+        verify(api, times(2)).fetchSidequestConfig();
+        task.onConfigUpdated();
+        verify(scheduler).schedule(any(Runnable.class), eq(TimeUnit.SECONDS.toNanos(9)), eq(TimeUnit.NANOSECONDS));
+    }
+
+    @Test
+    void pollingSurvivesAConfigApplicationFailure() {
+        var config = JsonParser.parseString("{\"enabled\":true}").getAsJsonObject();
+        when(api.fetchSidequestConfig()).thenReturn(Optional.empty()).thenReturn(Optional.of(config));
+        when(watchlist.applyConfig(config))
+                .thenThrow(new IllegalStateException("test failure"))
+                .thenReturn(true);
+        task.start();
+        nanoTime.set(TimeUnit.MINUTES.toNanos(10));
+
+        var poll = ArgumentCaptor.forClass(Runnable.class);
+        verify(scheduler).scheduleWithFixedDelay(poll.capture(), eq(60L), eq(60L), eq(TimeUnit.SECONDS));
+        poll.getValue().run();
+        poll.getValue().run();
+
+        verify(watchlist, times(2)).applyConfig(config);
+    }
+
+    @Test
+    void schedulesPollingAfterAStartupRefreshFailure() {
+        when(api.fetchSidequestConfig()).thenThrow(new IllegalStateException("test failure"));
+        task.start();
+        verify(scheduler).scheduleWithFixedDelay(task, 60L, 60L, TimeUnit.SECONDS);
     }
 
     @Test
@@ -49,21 +102,32 @@ class SidequestConfigTaskTest {
     void configEventsDoNotWaitForAnInProgressFetch() throws Exception {
         var fetchStarted = new CountDownLatch(1);
         var finishFetch = new CountDownLatch(1);
-        when(api.fetchSidequestConfig()).thenAnswer(invocation -> {
-            fetchStarted.countDown();
-            assertTrue(finishFetch.await(5, TimeUnit.SECONDS));
-            return Optional.empty();
-        });
+        var eventFetchStarted = new CountDownLatch(1);
+        when(api.fetchSidequestConfig())
+                .thenAnswer(invocation -> {
+                    fetchStarted.countDown();
+                    assertTrue(finishFetch.await(5, TimeUnit.SECONDS));
+                    return Optional.empty();
+                })
+                .thenAnswer(invocation -> {
+                    eventFetchStarted.countDown();
+                    return Optional.empty();
+                });
         var threads = Executors.newFixedThreadPool(2);
+        var eventScheduler = Executors.newSingleThreadScheduledExecutor();
+        var runningTask = new SidequestConfigTask(api, eventScheduler, watchlist, nanoTime::get);
         try {
-            var fetch = threads.submit(task::start);
+            var fetch = threads.submit(runningTask::start);
             assertTrue(fetchStarted.await(5, TimeUnit.SECONDS));
-            threads.submit(task::onConfigUpdated).get(2, TimeUnit.SECONDS);
+            nanoTime.set(TimeUnit.SECONDS.toNanos(9));
+            threads.submit(runningTask::onConfigUpdated).get(2, TimeUnit.SECONDS);
             finishFetch.countDown();
             fetch.get(5, TimeUnit.SECONDS);
+            assertTrue(eventFetchStarted.await(5, TimeUnit.SECONDS));
         } finally {
             finishFetch.countDown();
             threads.shutdownNow();
+            eventScheduler.shutdownNow();
         }
     }
 }
