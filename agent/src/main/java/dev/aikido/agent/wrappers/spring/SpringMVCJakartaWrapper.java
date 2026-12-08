@@ -8,6 +8,7 @@ import dev.aikido.agent.Agent;
 import dev.aikido.agent.wrappers.Wrapper;
 import dev.aikido.agent.wrappers.sidequest.DecoyWriteResult;
 import dev.aikido.agent.wrappers.sidequest.JakartaSidequestRequest;
+import dev.aikido.agent.wrappers.sidequest.ServletForm;
 import dev.aikido.agent_api.collectors.WebRequestCollector;
 import dev.aikido.agent_api.collectors.WebResponseCollector;
 import dev.aikido.agent_api.context.Context;
@@ -62,12 +63,11 @@ public class SpringMVCJakartaWrapper implements Wrapper {
     }
 
     public static class SpringMVCAdvice {
-        // Wrapper to skip if it's inside this wrapper (i.e. our own response : )
-        public record SkipOnWrapper(HttpServletResponse response) {}
+        // Avoid linking this agent-loaded marker against the application's servlet API.
+        public record SkipOnWrapper(Object response) {}
 
         /**
-         * @return the first value of Object is used as a boolean, if it's true code will
-         * not execute (skip execution). The second value is the servlet request.
+         * @return a skip marker for an agent response, or the response to report on exit
          */
         @Advice.OnMethodEnter(skipOn = SkipOnWrapper.class, suppress = Throwable.class)
         public static Object interceptOnEnter(
@@ -103,6 +103,7 @@ public class SpringMVCJakartaWrapper implements Wrapper {
             // Reading servlet parameters for a POST form can consume the stream before Sidequest sees it.
             boolean deferParameters =
                     "POST".equals(request.getMethod()) && Sidequest.isUrlEncodedForm(request.getContentType());
+            String queryString = request.getQueryString();
             SpringMVCContextObject contextObject = new SpringMVCContextObject(
                     request.getMethod(),
                     request.getRequestURL(),
@@ -110,10 +111,11 @@ public class SpringMVCJakartaWrapper implements Wrapper {
                     deferParameters ? Map.of() : request.getParameterMap(),
                     cookiesMap,
                     headersMap,
-                    request.getQueryString());
+                    queryString);
 
             // Keep the request state within this filter invocation.
             restoreRequestScope = Context.openAsyncScope(null, false);
+            // The collector's entry checks use metadata; form parameters are filled in after the lookup.
             WebRequestCollector.Res res = WebRequestCollector.report(contextObject);
             if (res != null) {
                 logger.trace("Writing a new response");
@@ -132,18 +134,24 @@ public class SpringMVCJakartaWrapper implements Wrapper {
             if (settings != null) {
                 var replay = new JakartaSidequestRequest(request);
                 var decoy = replay.tryDecoy(settings, contextObject, path);
-                if (replay.started()) {
+                if (replay.acquiredInputStream()) {
                     request = replay;
                 }
                 if (decoy != null) {
                     var result = JakartaSidequestRequest.writeDecoy(response, decoy);
                     if (result != DecoyWriteResult.NOT_STARTED) {
-                        return new SkipOnWrapper(result == DecoyWriteResult.WRITTEN ? response : null);
+                        if (deferParameters) {
+                            ServletForm.collectParameters(
+                                    contextObject,
+                                    queryString,
+                                    replay.hasCompleteForm() ? request::getParameterMap : null);
+                        }
+                        return new SkipOnWrapper(response);
                     }
                 }
             }
             if (deferParameters) {
-                contextObject.setRequestParameters(request.getParameterMap());
+                ServletForm.collectParameters(contextObject, queryString, request::getParameterMap);
             }
             return response;
         }
@@ -152,10 +160,9 @@ public class SpringMVCJakartaWrapper implements Wrapper {
         public static void interceptOnExit(
                 @Advice.Enter Object response, @Advice.Local("restoreRequestScope") Runnable restoreRequestScope) {
             try {
-                if (response instanceof HttpServletResponse httpServletResponse) {
+                Object reportedResponse = response instanceof SkipOnWrapper skipped ? skipped.response() : response;
+                if (reportedResponse instanceof HttpServletResponse httpServletResponse) {
                     WebResponseCollector.report(httpServletResponse.getStatus());
-                } else if (response instanceof SkipOnWrapper skipped && skipped.response() != null) {
-                    WebResponseCollector.report(skipped.response().getStatus());
                 }
             } finally {
                 if (restoreRequestScope != null) {

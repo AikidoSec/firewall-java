@@ -14,8 +14,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
+import java.io.UnsupportedEncodingException;
 import java.nio.charset.Charset;
-import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.LinkedHashMap;
@@ -36,7 +36,7 @@ public final class JakartaSidequestRequest extends HttpServletRequestWrapper {
     }
 
     public Sidequest.Decoy tryDecoy(SidequestWatchlist.Settings settings, ContextObject context, String path) {
-        return Sidequest.tryRequest(settings, context, path, this::readForm);
+        return Sidequest.tryRequest(settings, context, path, this::readForm, this::formCharset);
     }
 
     public static DecoyWriteResult writeDecoy(HttpServletResponse response, Sidequest.Decoy decoy) {
@@ -90,8 +90,16 @@ public final class JakartaSidequestRequest extends HttpServletRequestWrapper {
         return form.read(original, (int) getContentLengthLong(), deadline);
     }
 
-    public boolean started() {
-        return form != null && form.started() && (form.bufferedLength() > 0 || !original.isFinished());
+    public boolean acquiredInputStream() {
+        return original != null;
+    }
+
+    public boolean hasCompleteForm() {
+        return form != null && form.complete();
+    }
+
+    private Charset formCharset() {
+        return ServletForm.charset(getCharacterEncoding());
     }
 
     @Override
@@ -104,13 +112,17 @@ public final class JakartaSidequestRequest extends HttpServletRequestWrapper {
     }
 
     @Override
-    public BufferedReader getReader() {
+    public BufferedReader getReader() throws IOException {
         if (reader == null) {
             if (bodyAccessed) {
                 throw new IllegalStateException("getInputStream() has already been called");
             }
-            String encoding = getCharacterEncoding();
-            Charset charset = encoding == null ? StandardCharsets.ISO_8859_1 : Charset.forName(encoding);
+            Charset charset;
+            try {
+                charset = formCharset();
+            } catch (IllegalArgumentException e) {
+                throw new UnsupportedEncodingException(e.getMessage());
+            }
             reader = new BufferedReader(new InputStreamReader(stream(), charset));
             bodyAccessed = true;
         }
@@ -219,6 +231,7 @@ public final class JakartaSidequestRequest extends HttpServletRequestWrapper {
     public static final class ReplayReadListener implements ReadListener {
         private final ReplayStream stream;
         private final ReadListener listener;
+        private boolean completionReported;
 
         public ReplayReadListener(ReplayStream stream, ReadListener listener) {
             this.stream = stream;
@@ -233,9 +246,14 @@ public final class JakartaSidequestRequest extends HttpServletRequestWrapper {
         @Override
         public void onAllDataRead() throws IOException {
             if (!stream.isFinished()) {
+                // A compliant listener drains the prefix while the replay stream is ready. If it returns early,
+                // withhold completion rather than report a truncated body; the request may reach its async timeout.
                 listener.onDataAvailable();
             }
-            listener.onAllDataRead();
+            if (stream.isFinished() && !completionReported) {
+                completionReported = true;
+                listener.onAllDataRead();
+            }
         }
 
         @Override
