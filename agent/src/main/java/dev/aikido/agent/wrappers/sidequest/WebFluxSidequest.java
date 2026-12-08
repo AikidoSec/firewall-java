@@ -49,18 +49,21 @@ public final class WebFluxSidequest extends ServerHttpRequestDecorator {
 
     private Mono<Void> resume(HttpWebHandlerAdapter adapter, ServerHttpResponse response, ContextObject context) {
         // Re-enter the adapter with the original request or its replayable body and skip the already-run advice.
-        return WebFluxRequestContext.resume(
-                context,
-                Mono.fromDirect(subscriber -> WebFluxRequestContext.inScope(context, () -> {
-                    Mono<Void> result;
-                    RESUMING.set(true);
-                    try {
-                        result = adapter.handle(replay == null ? getDelegate() : this, response);
-                    } finally {
-                        RESUMING.remove();
-                    }
-                    result.subscribe(subscriber);
-                })));
+        return Mono.fromDirect(subscriber -> {
+            Runnable restore = Context.openAsyncScope(context, false);
+            try {
+                Mono<Void> result;
+                RESUMING.set(true);
+                try {
+                    result = adapter.handle(replay == null ? getDelegate() : this, response);
+                } finally {
+                    RESUMING.remove();
+                }
+                result.subscribe(subscriber);
+            } finally {
+                restore.run();
+            }
+        });
     }
 
     private byte[] readForm(int limit, long deadline) {

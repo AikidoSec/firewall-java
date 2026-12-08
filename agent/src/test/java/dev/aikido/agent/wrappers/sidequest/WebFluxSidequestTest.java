@@ -17,7 +17,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
-import org.reactivestreams.Subscription;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.server.reactive.ServerHttpRequest;
@@ -25,50 +24,59 @@ import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.http.server.reactive.MockServerHttpResponse;
 import org.springframework.web.server.adapter.HttpWebHandlerAdapter;
-import reactor.core.publisher.BaseSubscriber;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
 import reactor.core.scheduler.Schedulers;
 
 class WebFluxSidequestTest {
     @Test
-    void scopesDemandAndCancellationAfterSubscription() throws Exception {
+    void sharedPublisherDoesNotInstallTheResumedRequestContextForOtherSubscribers() throws Exception {
         var address = new InetSocketAddress("127.0.0.1", 1234);
         var resumedContext =
                 new SpringWebfluxContextObject("GET", "/resumed", address, new HashMap<>(), Map.of(), Map.of());
-        var workerContext =
-                new SpringWebfluxContextObject("GET", "/other", address, new HashMap<>(), Map.of(), Map.of());
-        var demandContext = new CompletableFuture<SpringWebfluxContextObject>();
-        var cancellationContext = new CompletableFuture<SpringWebfluxContextObject>();
-        var handler = Mono.defer(() -> Mono.<Void>never()
-                .doOnRequest(count -> demandContext.complete((SpringWebfluxContextObject) Context.get()))
-                .doOnCancel(() -> cancellationContext.complete((SpringWebfluxContextObject) Context.get())));
-        var subscriber = new BaseSubscriber<Void>() {
+        var request = MockServerHttpRequest.get("/resumed").build();
+        var sink = Sinks.many().multicast().<String>directBestEffort();
+        var firstSubscribed = new CompletableFuture<Flux<String>>();
+        var otherSubscriberSawContext = new CompletableFuture<Boolean>();
+        var handler = new HttpWebHandlerAdapter(exchange -> Mono.empty()) {
             @Override
-            protected void hookOnSubscribe(Subscription subscription) {
-                // Request later, after the initial subscription scope has closed.
+            public Mono<Void> handle(ServerHttpRequest req, ServerHttpResponse res) {
+                var shared = sink.asFlux().map(value -> value).share();
+                return Mono.fromDirect(subscriber -> {
+                    shared.take(1).then().subscribe(subscriber);
+                    firstSubscribed.complete(shared);
+                });
             }
         };
-        var worker = Schedulers.newSingle("sidequest-demand-test");
+        Sidequest.useApi(new ReportingApiHTTP("", 1, null) {
+            @Override
+            public JsonObject fetchSidequestResponse(Object payload, long deadline) {
+                return null;
+            }
+        });
         try {
-            WebFluxRequestContext.resume(resumedContext, handler).subscribe(subscriber);
-            Mono.fromRunnable(() -> {
-                        Runnable restore = Context.openAsyncScope(workerContext, false);
-                        try {
-                            subscriber.request(1);
-                            assertSame(workerContext, Context.get());
-                            subscriber.cancel();
-                            assertSame(workerContext, Context.get());
-                        } finally {
-                            restore.run();
-                        }
-                    })
-                    .subscribeOn(worker)
-                    .block(Duration.ofSeconds(5));
-            assertSame(resumedContext, demandContext.get(5, TimeUnit.SECONDS));
-            assertSame(resumedContext, cancellationContext.get(5, TimeUnit.SECONDS));
+            var result = WebFluxSidequest.handle(
+                            handler,
+                            request,
+                            new MockServerHttpResponse(),
+                            resumedContext,
+                            "/resumed",
+                            new Settings(1000, 32768, 1))
+                    .toFuture();
+            var shared = firstSubscribed.get(5, TimeUnit.SECONDS);
+            Runnable restore = Context.openAsyncScope(null, false);
+            try {
+                shared.take(1).subscribe(value -> otherSubscriberSawContext.complete(Context.get() != null));
+                sink.emitNext("shared value", Sinks.EmitFailureHandler.FAIL_FAST);
+                assertFalse(otherSubscriberSawContext.get(5, TimeUnit.SECONDS));
+                result.get(5, TimeUnit.SECONDS);
+            } finally {
+                restore.run();
+                result.cancel(true);
+            }
         } finally {
-            subscriber.cancel();
-            worker.dispose();
+            Sidequest.useApi(null);
         }
     }
 
@@ -106,7 +114,7 @@ class WebFluxSidequestTest {
     }
 
     @Test
-    void resumesWithTheOriginalFormAndRequestContextAfterAnUnsuccessfulSubmit() throws Exception {
+    void resumesWithTheOriginalFormAndInitialRequestContextAfterAnUnsuccessfulSubmit() {
         String body = "challenge=a%2Bb&extra=ignored";
         var request = MockServerHttpRequest.post("/form")
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
@@ -117,8 +125,6 @@ class WebFluxSidequestTest {
                 "POST", "/form", new InetSocketAddress("127.0.0.1", 1234), new HashMap<>(), Map.of(), Map.of());
         var submitted = new AtomicInteger();
         var worker = Schedulers.newSingle("sidequest-test");
-        var subscribed = new CompletableFuture<Void>();
-        var deferredValue = new CompletableFuture<String>();
         var adapter = new HttpWebHandlerAdapter(exchange -> Mono.empty()) {
             @Override
             public Mono<Void> handle(ServerHttpRequest req, ServerHttpResponse res) {
@@ -126,19 +132,7 @@ class WebFluxSidequestTest {
                 return Mono.defer(() -> {
                     assertSame(context, Context.get());
                     assertFalse(WebFluxSidequest.isResuming());
-                    return Mono.fromCallable(() -> {
-                                assertSame(context, Context.get());
-                                return true;
-                            })
-                            .subscribeOn(worker)
-                            .then(Mono.fromFuture(deferredValue)
-                                    .doOnSubscribe(subscription -> subscribed.complete(null))
-                                    .doOnNext(value -> assertSame(context, Context.get())))
-                            .then(Mono.defer(() -> res.writeWith(
-                                    req.getBody().publishOn(worker).map(buffer -> {
-                                        assertSame(context, Context.get());
-                                        return buffer;
-                                    }))));
+                    return res.writeWith(req.getBody().publishOn(worker));
                 });
             }
         };
@@ -157,12 +151,8 @@ class WebFluxSidequestTest {
             }
         });
         try {
-            var result = WebFluxSidequest.handle(
-                            adapter, request, response, context, "/form", new Settings(1000, 32768, 1))
-                    .toFuture();
-            subscribed.get(5, TimeUnit.SECONDS);
-            worker.schedule(() -> deferredValue.complete("ready"));
-            result.get(5, TimeUnit.SECONDS);
+            WebFluxSidequest.handle(adapter, request, response, context, "/form", new Settings(1000, 32768, 1))
+                    .block(Duration.ofSeconds(5));
             assertEquals(1, submitted.get());
             assertEquals(body, response.getBodyAsString().block(Duration.ofSeconds(5)));
             assertTrue(Mono.fromCallable(() -> Context.get() == null && !Context.isBypassed())
