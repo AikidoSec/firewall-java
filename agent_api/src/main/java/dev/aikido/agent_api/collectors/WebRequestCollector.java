@@ -1,28 +1,24 @@
 package dev.aikido.agent_api.collectors;
 
+import static dev.aikido.agent_api.helpers.IPAccessController.ipAllowedToAccessRoute;
+import static dev.aikido.agent_api.helpers.patterns.MatchEndpoints.matchEndpoints;
+import static dev.aikido.agent_api.storage.ServiceConfigStore.getConfig;
+
 import dev.aikido.agent_api.background.Endpoint;
-import dev.aikido.agent_api.background.cloud.api.events.DetectedAttackWave;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.context.RouteMetadata;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
-import dev.aikido.agent_api.storage.AttackQueue;
 import dev.aikido.agent_api.storage.PendingHostnamesStore;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.ServiceConfiguration;
-import dev.aikido.agent_api.storage.attack_wave_detector.AttackWaveDetectorStore;
 import dev.aikido.agent_api.storage.statistics.StatisticsStore;
-
 import java.util.List;
 
-import static dev.aikido.agent_api.helpers.IPAccessController.ipAllowedToAccessRoute;
-import static dev.aikido.agent_api.helpers.patterns.MatchEndpoints.matchEndpoints;
-import static dev.aikido.agent_api.storage.ServiceConfigStore.getConfig;
-
 public final class WebRequestCollector {
-    private WebRequestCollector() {
-    }
+    private WebRequestCollector() {}
+
     private static final Logger logger = LogManager.getLogger(WebRequestCollector.class);
 
     /**
@@ -36,6 +32,21 @@ public final class WebRequestCollector {
      *                   4) UA Blocking: e.g. bot blocking, AI scraper blocking, ...
      */
     public static Res report(ContextObject newContext) {
+        return report(newContext, true);
+    }
+
+    /** Run entry checks before deciding whether this request will be counted as app traffic. */
+    public static Res checkRequest(ContextObject newContext) {
+        return report(newContext, false);
+    }
+
+    public static void countRequest(ContextObject context) {
+        if (!Context.isBypassed() && !ServiceConfigStore.isExcludedFromRequestCount(context.getRoute())) {
+            StatisticsStore.incrementHits();
+        }
+    }
+
+    private static Res report(ContextObject newContext, boolean countImmediately) {
         ServiceConfiguration config = getConfig();
 
         // clear context
@@ -54,26 +65,25 @@ public final class WebRequestCollector {
 
         logger.debug("New context: %s", newContext);
 
-        if (!ServiceConfigStore.isExcludedFromRequestCount(newContext.getRoute())) {
-            StatisticsStore.incrementHits();
+        if (countImmediately) {
+            countRequest(newContext);
         }
 
-        Res endpointAllowlistRes = checkEndpointAllowlist(newContext.getRouteMetadata(), newContext.getRemoteAddress(), config);
-        if (endpointAllowlistRes != null)
-            return endpointAllowlistRes;
+        Res endpointAllowlistRes =
+                checkEndpointAllowlist(newContext.getRouteMetadata(), newContext.getRemoteAddress(), config);
+        if (endpointAllowlistRes != null) return endpointAllowlistRes;
 
         Res blockedIpsRes = checkBlockedIps(newContext.getRemoteAddress());
-        if (blockedIpsRes != null)
-            return blockedIpsRes;
+        if (blockedIpsRes != null) return blockedIpsRes;
 
         Res blockedUARes = checkBlockedUserAgents(newContext.getHeader("user-agent"));
-        if (blockedUARes != null)
-            return blockedUARes;
+        if (blockedUARes != null) return blockedUARes;
 
         return null;
     }
 
-    private static Res checkEndpointAllowlist(RouteMetadata routeMetadata, String remoteAddress, ServiceConfiguration config) {
+    private static Res checkEndpointAllowlist(
+            RouteMetadata routeMetadata, String remoteAddress, ServiceConfiguration config) {
         List<Endpoint> matchedEndpoints = matchEndpoints(routeMetadata, config.getEndpoints());
         if (!ipAllowedToAccessRoute(remoteAddress, matchedEndpoints)) {
             String msg = "Your IP address is not allowed to access this resource.";
@@ -104,6 +114,5 @@ public final class WebRequestCollector {
         return null; // not blocked
     }
 
-    public record Res(String msg, Integer status) {
-    }
+    public record Res(String msg, Integer status) {}
 }

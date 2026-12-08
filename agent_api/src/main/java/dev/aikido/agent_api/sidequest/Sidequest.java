@@ -2,8 +2,11 @@ package dev.aikido.agent_api.sidequest;
 
 import static dev.aikido.agent_api.vulnerabilities.SkipVulnerabilityScanDecider.shouldSkipVulnerabilityScan;
 
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.Strictness;
 import dev.aikido.agent_api.background.cloud.api.ReportingApiHTTP;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
@@ -12,6 +15,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URLDecoder;
+import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
@@ -27,6 +31,9 @@ import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 public final class Sidequest {
+    private static final Gson STRICT_JSON =
+            new GsonBuilder().setStrictness(Strictness.STRICT).create();
+    private static final double MAX_SAFE_INTEGER = 9_007_199_254_740_991d;
     private static final Pattern HEADER_NAME = Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]+");
     private static final Set<String> RESERVED_HEADERS = Set.of(
             "cache-control",
@@ -68,7 +75,7 @@ public final class Sidequest {
 
     private record Lookup(String ipAddress, String userId, String method, String path) {}
 
-    private record Submission(String ipAddress, String continuationId, Map<String, String> bodyFields) {}
+    private record Submission(String ipAddress, String continuationId, Map<String, Object> bodyFields) {}
 
     @FunctionalInterface
     public interface FormBody {
@@ -94,13 +101,15 @@ public final class Sidequest {
 
     public static Decoy tryRequest(
             SidequestWatchlist.Settings settings, ContextObject context, String path, FormBody formBody) {
-        return tryRequest(settings, context, path, formBody, () -> StandardCharsets.UTF_8);
+        return tryRequest(
+                settings, context, path, "application/x-www-form-urlencoded", formBody, () -> StandardCharsets.UTF_8);
     }
 
     public static Decoy tryRequest(
             SidequestWatchlist.Settings settings,
             ContextObject context,
             String path,
+            String contentType,
             FormBody formBody,
             Supplier<Charset> formCharset) {
         int current;
@@ -123,17 +132,22 @@ public final class Sidequest {
                 return null;
             }
             if ("form".equals(string(action.get("kind"))) && formBody != null) {
+                boolean json = isJsonForm(contentType);
+                if (!json && !isUrlEncodedForm(contentType)) {
+                    return null;
+                }
                 String continuationId = string(action.get("continuationId"));
                 Set<String> allowedFields = parseFieldNames(action.get("bodyFields"));
                 if (continuationId == null || continuationId.isEmpty() || allowedFields == null) {
                     return null;
                 }
-                Charset charset = formCharset.get();
                 byte[] body = formBody.read(settings.maxBodySizeBytes(), deadline);
                 if (body == null || body.length > settings.maxBodySizeBytes() || expired(deadline)) {
                     return null;
                 }
-                Map<String, String> fields = extractFormFields(body, allowedFields, charset);
+                Map<String, Object> fields = json
+                        ? extractJsonFields(body, allowedFields)
+                        : extractFormFields(body, allowedFields, formCharset.get());
                 if (fields == null || expired(deadline)) {
                     return null;
                 }
@@ -150,12 +164,19 @@ public final class Sidequest {
     }
 
     public static boolean canReadForm(String contentType, String contentEncoding, long length, int limit) {
-        return contentEncoding == null && length >= 0 && length <= limit && isUrlEncodedForm(contentType);
+        return contentEncoding == null && length <= limit && (isUrlEncodedForm(contentType) || isJsonForm(contentType));
     }
 
     public static boolean isUrlEncodedForm(String contentType) {
-        return contentType != null
-                && "application/x-www-form-urlencoded".equalsIgnoreCase(contentType.split(";", 2)[0].trim());
+        return "application/x-www-form-urlencoded".equalsIgnoreCase(mediaType(contentType));
+    }
+
+    private static boolean isJsonForm(String contentType) {
+        return "application/json".equalsIgnoreCase(mediaType(contentType));
+    }
+
+    private static String mediaType(String contentType) {
+        return contentType == null ? null : contentType.split(";", 2)[0].trim();
     }
 
     private static boolean expired(long deadline) {
@@ -177,19 +198,48 @@ public final class Sidequest {
         return fields;
     }
 
-    private static Map<String, String> extractFormFields(byte[] bytes, Set<String> allowed, Charset charset) {
-        Map<String, String> fields = new HashMap<>();
+    private static Map<String, Object> extractJsonFields(byte[] bytes, Set<String> allowed) throws IOException {
+        String text = StandardCharsets.UTF_8
+                .newDecoder()
+                .decode(ByteBuffer.wrap(bytes))
+                .toString();
+        JsonObject body = STRICT_JSON.fromJson(text, JsonObject.class);
+        if (body == null) {
+            return null;
+        }
+        Map<String, Object> fields = new HashMap<>();
+        for (String name : allowed) {
+            JsonElement value = body.get(name);
+            if (value == null || !value.isJsonPrimitive()) {
+                continue;
+            }
+            var primitive = value.getAsJsonPrimitive();
+            if (primitive.isNumber()) {
+                double number = primitive.getAsDouble();
+                if (Double.isFinite(number) && (number != Math.rint(number) || Math.abs(number) <= MAX_SAFE_INTEGER)) {
+                    fields.put(name, number);
+                }
+            } else {
+                fields.put(name, primitive.isBoolean() ? primitive.getAsBoolean() : primitive.getAsString());
+            }
+        }
+        return fields;
+    }
+
+    private static Map<String, Object> extractFormFields(byte[] bytes, Set<String> allowed, Charset charset) {
+        Map<String, Object> fields = new HashMap<>();
         for (String pair : new String(bytes, charset).split("&")) {
             if (pair.isEmpty()) {
                 continue;
             }
             String[] parts = pair.split("=", 2);
             String name = URLDecoder.decode(parts[0], charset);
+            String value = parts.length == 2 ? URLDecoder.decode(parts[1], charset) : "";
             if (allowed.contains(name)) {
                 if (fields.containsKey(name)) {
                     return null;
                 }
-                fields.put(name, parts.length == 2 ? URLDecoder.decode(parts[1], charset) : "");
+                fields.put(name, value);
             }
         }
         return fields;

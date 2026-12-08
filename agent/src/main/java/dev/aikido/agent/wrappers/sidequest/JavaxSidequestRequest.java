@@ -36,7 +36,7 @@ public final class JavaxSidequestRequest extends HttpServletRequestWrapper {
     }
 
     public Sidequest.Decoy tryDecoy(SidequestWatchlist.Settings settings, ContextObject context, String path) {
-        return Sidequest.tryRequest(settings, context, path, this::readForm, this::formCharset);
+        return Sidequest.tryRequest(settings, context, path, getContentType(), this::readForm, this::formCharset);
     }
 
     public static DecoyWriteResult writeDecoy(HttpServletResponse response, Sidequest.Decoy decoy) {
@@ -80,14 +80,13 @@ public final class JavaxSidequestRequest extends HttpServletRequestWrapper {
     }
 
     public byte[] readForm(int limit, long deadline) throws IOException {
-        if (!"POST".equals(getMethod())
-                || !Sidequest.canReadForm(
-                        getContentType(), getHeader("Content-Encoding"), getContentLengthLong(), limit)) {
+        long length = getContentLengthLong();
+        if (!Sidequest.canReadForm(getContentType(), getHeader("Content-Encoding"), length, limit)) {
             return null;
         }
         form = new ServletForm();
         original = super.getInputStream();
-        return form.read(original, (int) getContentLengthLong(), deadline);
+        return form.read(original, length, limit, deadline, original::isFinished);
     }
 
     public boolean acquiredInputStream() {
@@ -142,7 +141,7 @@ public final class JavaxSidequestRequest extends HttpServletRequestWrapper {
             parameters = form.parameters(
                     super::getParameterMap,
                     getCharacterEncoding(),
-                    !bodyAccessed && "POST".equals(getMethod()),
+                    !bodyAccessed && "POST".equals(getMethod()) && Sidequest.isUrlEncodedForm(getContentType()),
                     this::readParameterBody);
         }
         return parameters;

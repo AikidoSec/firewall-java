@@ -30,7 +30,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -46,7 +45,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 class JakartaSidequestRequestTest extends SidequestFormTestSupport {
     @Test
-    void reportsFailedDecoyTakeoverWithQueryParametersWithoutReadingTheBody(@TempDir Path directory) throws Exception {
+    void failedDecoyTakeoverSkipsAppAndResponseReportingWithoutReadingTheBody(@TempDir Path directory)
+            throws Exception {
         Sidequest.useApi(new ReportingApiHTTP("", 1, null) {
             @Override
             public JsonObject fetchSidequestResponse(Object payload, long deadline) {
@@ -58,8 +58,7 @@ class JakartaSidequestRequestTest extends SidequestFormTestSupport {
         var filter = instrumentedFilter();
         var writes = new AtomicInteger();
         var applicationCalls = new AtomicInteger();
-        var reportedStatus = new AtomicInteger();
-        var reportedQuery = new AtomicReference<List<String>>();
+        var reportedStatuses = new AtomicInteger();
         Tomcat tomcat = localTomcat(directory);
         var context = tomcat.addContext("", directory.toString());
         Tomcat.addServlet(context, "decoy", new HttpServlet() {
@@ -86,10 +85,10 @@ class JakartaSidequestRequestTest extends SidequestFormTestSupport {
 
                     @Override
                     public int getStatus() {
-                        int status = super.getStatus();
-                        reportedStatus.set(status);
-                        reportedQuery.set(Context.get().getQuery().get("source"));
-                        return status;
+                        if (Context.get() != null) {
+                            reportedStatuses.incrementAndGet();
+                        }
+                        return super.getStatus();
                     }
                 };
                 filter.doFilterInternal(unreadForm, failingResponse, (req, res) -> applicationCalls.incrementAndGet());
@@ -110,8 +109,7 @@ class JakartaSidequestRequestTest extends SidequestFormTestSupport {
             assertEquals("", response.body());
             assertEquals(1, writes.get());
             assertEquals(0, applicationCalls.get());
-            assertEquals(500, reportedStatus.get());
-            assertEquals(List.of("café", "home"), reportedQuery.get());
+            assertEquals(0, reportedStatuses.get());
         } finally {
             tomcat.stop();
             tomcat.destroy();
@@ -129,6 +127,17 @@ class JakartaSidequestRequestTest extends SidequestFormTestSupport {
         var lookupFinished = new CountDownLatch(1);
         var filter = instrumentedFilter();
         Tomcat.addServlet(context, "form", new HttpServlet() {
+            @Override
+            protected void doPut(HttpServletRequest request, HttpServletResponse response)
+                    throws IOException, ServletException {
+                filter.doFilterInternal(request, response, (req, res) -> {
+                    assertInstanceOf(JakartaSidequestRequest.class, req);
+                    byte[] body = req.getInputStream().readAllBytes();
+                    res.setContentLength(body.length);
+                    res.getOutputStream().write(body);
+                });
+            }
+
             @Override
             protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
                 response.setContentLength(100);
@@ -232,6 +241,9 @@ class JakartaSidequestRequestTest extends SidequestFormTestSupport {
             assertEquals(2, submitted.get());
             assertEquals("empty", postForm(client, url + "/empty", ""));
             assertEquals(3, submitted.get());
+            assertEquals("{\"challenge\":42}", putChunkedJson(port));
+            assertEquals("42.0", submittedChallenge.get());
+            assertEquals(4, submitted.get());
         } finally {
             Sidequest.useApi(null);
             tomcat.stop();
@@ -276,6 +288,20 @@ class JakartaSidequestRequestTest extends SidequestFormTestSupport {
                     + "\r\n\r\n" + body;
             socket.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
             return new String(socket.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1);
+        }
+    }
+
+    private static String putChunkedJson(int port) throws IOException {
+        String body = "{\"challenge\":42}";
+        try (var socket = new Socket("127.0.0.1", port)) {
+            socket.setSoTimeout(5000);
+            String request = "PUT /form HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n"
+                    + "Content-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n"
+                    + Integer.toHexString(body.length()) + "\r\n" + body + "\r\n0\r\n\r\n";
+            socket.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
+            String response = new String(socket.getInputStream().readAllBytes(), StandardCharsets.US_ASCII);
+            assertTrue(response.startsWith("HTTP/1.1 200"), response);
+            return response.substring(response.indexOf("\r\n\r\n") + 4);
         }
     }
 
