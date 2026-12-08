@@ -16,6 +16,7 @@ dependencies {
     testImplementation 'org.junit.jupiter:junit-jupiter:5.9.2'
     testImplementation 'org.apache.tomcat.embed:tomcat-embed-core:10.1.43'
     testImplementation 'javax.servlet:javax.servlet-api:4.0.1'
+    testImplementation 'io.javalin:javalin:6.4.0'
     testImplementation 'org.springframework:spring-test:5.3.20'
     testImplementation 'org.springframework:spring-web:5.3.20'
     testImplementation 'org.springframework:spring-context:5.3.20'
