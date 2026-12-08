@@ -92,6 +92,7 @@ dependencies {
 
     // For middleware :
     compileOnly 'io.javalin:javalin:6.3.0'
+    compileOnly platform('org.jetbrains.kotlin:kotlin-bom:2.1.0') // Javalin
 
     testImplementation 'org.junit.jupiter:junit-jupiter-api:5.9.2'
     testImplementation 'org.junit.jupiter:junit-jupiter:5.9.2'
@@ -99,19 +100,29 @@ dependencies {
     testImplementation 'org.mockito:mockito-junit-jupiter:5.0.0'
     testImplementation 'org.junit-pioneer:junit-pioneer:2.2.0'
     // Sink tests :
-    testImplementation 'org.postgresql:postgresql:42.2.23'
-    testImplementation 'mysql:mysql-connector-java:8.0.33'
-    testImplementation 'org.mariadb.jdbc:mariadb-java-client:3.0.5'
-    testImplementation 'com.microsoft.sqlserver:mssql-jdbc:10.2.0.jre8'
-    testImplementation 'com.squareup.okhttp3:okhttp:4.10.0'
+    testImplementation 'org.postgresql:postgresql:42.7.15'
+    testImplementation 'com.mysql:mysql-connector-j:8.4.0'
+    testImplementation 'org.mariadb.jdbc:mariadb-java-client:3.3.7'
+    testImplementation 'com.microsoft.sqlserver:mssql-jdbc:10.2.4.jre11'
+    testImplementation 'com.squareup.okhttp3:okhttp:4.12.0'
     testImplementation 'org.apache.httpcomponents:httpclient:4.5.13'
 
-    testImplementation 'org.springframework:spring-web:5.3.20'
-    testImplementation 'org.springframework:spring-webmvc:5.3.20'
-    testImplementation 'org.springframework:spring-test:5.3.20'
-    testImplementation 'javax.servlet:javax.servlet-api:4.0.1'
+    testImplementation platform('org.springframework:spring-framework-bom:7.0.11')
+    testImplementation 'org.springframework:spring-webmvc'
+    testImplementation 'org.springframework:spring-test'
+    testImplementation 'jakarta.servlet:jakarta.servlet-api:6.1.0'
+
+    testImplementation platform('org.jetbrains.kotlin:kotlin-bom:2.1.0') // OkHttp
+    constraints {
+        testImplementation 'com.google.protobuf:protobuf-java:3.25.5' // MySQL Connector/J
+    }
 
     testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.9.2'
+}
+
+tasks.named('compileTestJava', JavaCompile) {
+    // Spring 7 requires Java 17; production classes keep the shared Java target.
+    options.release = 17
 }
 
 test {
