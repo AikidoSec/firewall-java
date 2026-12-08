@@ -107,11 +107,11 @@ dependencies {
     testImplementation 'com.squareup.okhttp3:okhttp:4.12.0'
     testImplementation 'org.apache.httpcomponents:httpclient:4.5.13'
 
-    // Keep exercising the javax.servlet-based Spring MVC integration.
-    testImplementation 'org.springframework:spring-web:5.3.39'
-    testImplementation 'org.springframework:spring-webmvc:5.3.39'
-    testImplementation 'org.springframework:spring-test:5.3.39'
-    testImplementation 'javax.servlet:javax.servlet-api:4.0.1'
+    testImplementation 'org.springframework:spring-web:6.1.13'
+    testImplementation 'org.springframework:spring-webmvc:6.1.13'
+    testImplementation 'org.springframework:spring-test:6.1.13'
+    testImplementation 'jakarta.servlet:jakarta.servlet-api:6.1.0'
+    testImplementation 'io.micrometer:micrometer-observation:1.13.4' // Spring Boot 3.3.4
 
     testImplementation platform('org.jetbrains.kotlin:kotlin-bom:2.1.0') // OkHttp
     constraints {
@@ -119,6 +119,11 @@ dependencies {
     }
 
     testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.9.2'
+}
+
+tasks.named('compileTestJava', JavaCompile) {
+    sourceCompatibility = '17'
+    targetCompatibility = '17'
 }
 
 test {

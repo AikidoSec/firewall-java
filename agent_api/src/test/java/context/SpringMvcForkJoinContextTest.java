@@ -109,12 +109,13 @@ class SpringMvcForkJoinContextTest {
                     pool);
             var after = failed.handle((result, error) -> Context.get());
             release.countDown();
+            // A thread waiting in get() can help run handle(); wait for the callback first.
+            assertSame(previous, await(after));
             assertEquals(
                     "failed",
                     assertThrows(ExecutionException.class, () -> await(failed))
                             .getCause()
                             .getMessage());
-            assertSame(previous, await(after));
         } finally {
             release.countDown();
         }

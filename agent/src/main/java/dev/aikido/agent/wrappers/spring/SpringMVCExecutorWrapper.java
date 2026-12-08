@@ -10,7 +10,11 @@ import dev.aikido.agent.wrappers.Wrapper;
 import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import net.bytebuddy.asm.Advice;
 import net.bytebuddy.description.method.MethodDescription;
@@ -56,10 +60,12 @@ public class SpringMVCExecutorWrapper implements Wrapper {
     }
 
     public static class TaskContext {
+        private interface ScopedTask {}
+
         public static Object wrap(Object task, String descriptor) {
             // Root computations are wrapped at supplyAsync/runAsync. Dependent stages are out of scope:
             // the thread that dispatches them may be completing a future for another request.
-            if (task instanceof CompletableFuture.AsynchronousCompletionTask) {
+            if (!canWrap(task)) {
                 return task;
             }
             SpringMVCContextSnapshot snapshot = SpringMVCContextSnapshot.capture();
@@ -72,7 +78,7 @@ public class SpringMVCExecutorWrapper implements Wrapper {
             // A task can implement more than one of these interfaces; respect the submitted overload.
             if (descriptor.startsWith("(Ljava/util/concurrent/Callable;")) {
                 Callable<?> callable = (Callable<?>) task;
-                return (Callable<Object>) () -> {
+                return (Callable<Object> & ScopedTask) () -> {
                     Runnable restore = snapshot.open();
                     try {
                         return callable.call();
@@ -83,7 +89,7 @@ public class SpringMVCExecutorWrapper implements Wrapper {
             }
             if (descriptor.startsWith("(Ljava/util/function/Supplier;")) {
                 Supplier<?> supplier = (Supplier<?>) task;
-                return (Supplier<Object>) () -> {
+                return (Supplier<Object> & ScopedTask) () -> {
                     Runnable restore = snapshot.open();
                     try {
                         return supplier.get();
@@ -92,15 +98,91 @@ public class SpringMVCExecutorWrapper implements Wrapper {
                     }
                 };
             }
-            Runnable runnable = (Runnable) task;
-            return (Runnable) () -> {
+            return scope((Runnable) task, (Runnable) task, snapshot);
+        }
+
+        static Runnable scope(Runnable task, Runnable original, SpringMVCContextSnapshot snapshot) {
+            return task instanceof Future<?> future
+                    ? new ScopedFuture(task, original, snapshot, future)
+                    : new ScopedRunnable(task, original, snapshot);
+        }
+
+        public static Runnable queuedCommand(ThreadPoolExecutor pool, Runnable task) {
+            for (Runnable queued : pool.getQueue()) {
+                if (task != null
+                        && (task.equals(queued) || queued instanceof ScopedRunnable scoped && scoped.wraps(task))) {
+                    return queued;
+                }
+            }
+            return task;
+        }
+
+        static boolean canWrap(Object task) {
+            return task != null
+                    && !(task instanceof ScopedTask)
+                    && !(task instanceof CompletableFuture.AsynchronousCompletionTask);
+        }
+
+        private static class ScopedRunnable implements Runnable, ScopedTask {
+            private final Runnable task;
+            private final Runnable original;
+            private final SpringMVCContextSnapshot snapshot;
+
+            ScopedRunnable(Runnable task, Runnable original, SpringMVCContextSnapshot snapshot) {
+                this.task = task;
+                this.original = original;
+                this.snapshot = snapshot;
+            }
+
+            boolean wraps(Runnable command) {
+                return command == task || command == original;
+            }
+
+            @Override
+            public void run() {
                 Runnable restore = snapshot.open();
                 try {
-                    runnable.run();
+                    task.run();
                 } finally {
                     restore.run();
                 }
-            };
+            }
+        }
+
+        // Keep purge(), shutdown and rejection handlers able to see the same Future operations.
+        private static final class ScopedFuture extends ScopedRunnable implements Future<Object> {
+            private final Future<?> future;
+
+            ScopedFuture(Runnable task, Runnable original, SpringMVCContextSnapshot snapshot, Future<?> future) {
+                super(task, original, snapshot);
+                this.future = future;
+            }
+
+            @Override
+            public boolean cancel(boolean mayInterruptIfRunning) {
+                return future.cancel(mayInterruptIfRunning);
+            }
+
+            @Override
+            public boolean isCancelled() {
+                return future.isCancelled();
+            }
+
+            @Override
+            public boolean isDone() {
+                return future.isDone();
+            }
+
+            @Override
+            public Object get() throws InterruptedException, ExecutionException {
+                return future.get();
+            }
+
+            @Override
+            public Object get(long timeout, TimeUnit unit)
+                    throws InterruptedException, ExecutionException, TimeoutException {
+                return future.get(timeout, unit);
+            }
         }
     }
 }
