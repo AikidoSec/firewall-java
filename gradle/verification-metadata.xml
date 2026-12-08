@@ -21,11 +21,16 @@
          <trusted-key id="110688FBA8BA3992DD2F2F1B6746229D0F629EDB" group="org.junit-pioneer" name="junit-pioneer" version="2.2.0"/>
          <trusted-key id="147B691A19097624902F4EA9689CBE64F4BC997F" group="org.mockito"/>
          <trusted-key id="19BEAB2D799C020F17C69126B16698A4ADF4D638">
-            <trusting group="org.checkerframework" name="checker-qual"/>
+            <trusting group="org.checkerframework" name="checker-qual" version="3.32.0"/>
             <trusting group="org.checkerframework" name="checker-qual" version="3.5.0"/>
+            <trusting group="org.checkerframework" name="checker-qual" version="3.55.1"/>
          </trusted-key>
          <trusted-key id="1A2D608BF6D37AEF12D53A4F37B0A85F5CE89B0C" group="org.eclipse.jetty.toolchain" name="jetty-jakarta-servlet-api" version="5.0.2"/>
-         <trusted-key id="1A55F091AD28C07F831FA44D7905DE25C78AD456" group="com.google.protobuf"/>
+         <trusted-key id="1A55F091AD28C07F831FA44D7905DE25C78AD456">
+            <trusting group="com.google.protobuf" name="protobuf-bom" version="3.25.5"/>
+            <trusting group="com.google.protobuf" name="protobuf-java" version="3.25.5"/>
+            <trusting group="com.google.protobuf" name="protobuf-parent" version="3.25.5"/>
+         </trusted-key>
          <trusted-key id="1D2C7EF8ADA0F794B58C7C63436902AF59EDF60E" group="dev.equo.ide" name="solstice" version="1.8.2"/>
          <trusted-key id="28118C070CB22A0175A2E8D43D12CA2AC19F3181">
             <trusting group="org.codehaus.woodstox"/>
@@ -35,21 +40,25 @@
          <trusted-key id="2B34821418CF19CF1F2A8352953E02E4F573B46F" group="jakarta.platform"/>
          <trusted-key id="2DB4F1EF0FA761ECC4EA935C86FDC7E2A11262CB">
             <trusting group="commons-codec" name="commons-codec" version="1.11"/>
-            <trusting group="commons-logging"/>
+            <trusting group="commons-logging" name="commons-logging" version="1.3.5"/>
          </trusted-key>
          <trusted-key id="2E3A1AFFE42B5F53AF19F780BCF4173966770193" group="org.jetbrains" name="annotations" version="13.0"/>
          <trusted-key id="32118CF76C9EC5D918E54967CA80D1F0EB6CA4BA" group="org.codehaus.plexus" name="plexus-xml" version="4.1.1"/>
          <trusted-key id="34441E504A937F43EB0DAEF96A65176A0FB1CD0B" group="org.apache.groovy" name="groovy-bom" version="4.0.27"/>
          <trusted-key id="3690C240CE51B4670D30AD1C38EE757D69184620" group="org.tukaani" name="xz" version="1.9"/>
          <trusted-key id="3750777B9C4B7D233B9D0C40307A96FBA0292109" group="org.postgresql" name="postgresql" version="42.2.23"/>
-         <trusted-key id="3B9CD44BEEDFBDFABA22717BEEA8F6DF3031CD02" group="com.github.waffle"/>
+         <trusted-key id="3B9CD44BEEDFBDFABA22717BEEA8F6DF3031CD02">
+            <trusting group="com.github.waffle" name="waffle-jna" version="3.3.0"/>
+            <trusting group="com.github.waffle" name="waffle-parent" version="3.3.0"/>
+         </trusted-key>
          <trusted-key id="3F46CD1AF5CD756ED639711B28FD7ABE1630D5F8" group="com.github.seancfoley" name="ipaddress" version="5.5.1"/>
          <trusted-key id="41CD49B4EF5876F9E9F691DABAC30622339994C4" group="org.jspecify" name="jspecify" version="1.0.1"/>
          <trusted-key id="44FBDBBC1A00FE414F1C1873586654072EAD6677" group="org.sonatype.oss" name="oss-parent" version="9"/>
          <trusted-key id="4797B4F5DCC46CEA61059071A1AE06236CA2BA62" group="com.diffplug.durian" name="durian-swt.os" version="4.3.0"/>
          <trusted-key id="4857D1CE04E78FAB2A172E8F39B48E1BADDB933F" group="com.gradleup.shadow"/>
          <trusted-key id="48B086A7D843CFA258E83286928FBF39003C0425">
-            <trusting group="io.micrometer"/>
+            <trusting group="io.micrometer" name="micrometer-commons" version="1.16.9"/>
+            <trusting group="io.micrometer" name="micrometer-observation" version="1.16.9"/>
             <trusting group="org.springframework"/>
             <trusting group="^io[.]projectreactor($|([.].*))" regex="true"/>
          </trusted-key>
