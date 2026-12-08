@@ -12,6 +12,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -108,7 +109,8 @@ public class SpringMVCExecutorWrapper implements Wrapper {
         }
 
         public static boolean removeWrappedCommand(ThreadPoolExecutor pool, Runnable task) {
-            if (task == null || task instanceof ScopedTask) {
+            // Scheduled executors queue their own futures, never Zen's pool command wrappers.
+            if (task == null || task instanceof ScopedTask || pool instanceof ScheduledThreadPoolExecutor) {
                 return false;
             }
             for (Runnable queued : pool.getQueue()) {
