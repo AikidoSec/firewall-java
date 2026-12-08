@@ -3,6 +3,8 @@ package dev.aikido.agent.wrappers.sidequest;
 import dev.aikido.agent_api.collectors.WebResponseCollector;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
+import dev.aikido.agent_api.helpers.logging.LogManager;
+import dev.aikido.agent_api.helpers.logging.Logger;
 import dev.aikido.agent_api.sidequest.Sidequest;
 import dev.aikido.agent_api.storage.SidequestWatchlist;
 import java.io.ByteArrayOutputStream;
@@ -29,6 +31,7 @@ import reactor.core.scheduler.Schedulers;
 import reactor.netty.http.server.HttpServerRequest;
 
 public final class WebFluxSidequest extends ServerHttpRequestDecorator {
+    private static final Logger logger = LogManager.getLogger(WebFluxSidequest.class);
     private static final ThreadLocal<Boolean> RESUMING = new ThreadLocal<>();
     private static final int MAX_LOOKUP_THREADS = 8;
     private static final Scheduler LOOKUP_SCHEDULER = Schedulers.fromExecutor(
@@ -160,7 +163,10 @@ public final class WebFluxSidequest extends ServerHttpRequestDecorator {
         Runnable restore = Context.openAsyncScope(context, false);
         try {
             WebResponseCollector.report(decoy.status());
-        } catch (RuntimeException | LinkageError ignored) {
+        } catch (RuntimeException | LinkageError error) {
+            logger.debug(
+                    "Failed to report WebFlux Sidequest decoy status: %s",
+                    error.getClass().getName());
         } finally {
             restore.run();
         }
