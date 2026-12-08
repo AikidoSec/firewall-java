@@ -64,7 +64,7 @@ public class SpringMVCJavaxWrapper implements Wrapper {
 
     public static class SpringMVCAdvice {
         // Avoid linking this agent-loaded marker against the application's servlet API.
-        public record SkipOnWrapper(Object response) {}
+        public record SkipOnWrapper() {}
 
         /**
          * @return a skip marker for an agent response, or the response to report on exit
@@ -101,9 +101,8 @@ public class SpringMVCJavaxWrapper implements Wrapper {
                 }
             }
 
-            // Reading servlet parameters for a POST form can consume the stream before Sidequest sees it.
-            boolean deferParameters =
-                    "POST".equals(request.getMethod()) && Sidequest.isUrlEncodedForm(request.getContentType());
+            // A container may consume URL-encoded bodies while resolving servlet parameters.
+            boolean deferParameters = Sidequest.isUrlEncodedForm(request.getContentType());
             String queryString = request.getQueryString();
             SpringMVCContextObject contextObject = new SpringMVCContextObject(
                     request.getMethod(),
@@ -117,13 +116,14 @@ public class SpringMVCJavaxWrapper implements Wrapper {
             // Keep the request state within this filter invocation.
             restoreRequestScope = Context.openAsyncScope(null, false);
             // The collector's entry checks use metadata; form parameters are filled in after the lookup.
-            WebRequestCollector.Res res = WebRequestCollector.report(contextObject);
+            WebRequestCollector.Res res = WebRequestCollector.checkRequest(contextObject);
             if (res != null) {
+                WebRequestCollector.countRequest(contextObject);
                 logger.trace("Writing a new response");
                 response.setStatus(res.status());
                 response.setContentType("text/plain");
                 response.getWriter().write(res.msg());
-                return new SkipOnWrapper(null);
+                return new SkipOnWrapper();
             }
             String path = request.getRequestURI();
             var settings = response != null
@@ -141,16 +141,11 @@ public class SpringMVCJavaxWrapper implements Wrapper {
                 if (decoy != null) {
                     var result = JavaxSidequestRequest.writeDecoy(response, decoy);
                     if (result != DecoyWriteResult.NOT_STARTED) {
-                        if (deferParameters) {
-                            ServletForm.collectParameters(
-                                    contextObject,
-                                    queryString,
-                                    replay.hasCompleteForm() ? request::getParameterMap : null);
-                        }
-                        return new SkipOnWrapper(response);
+                        return new SkipOnWrapper();
                     }
                 }
             }
+            WebRequestCollector.countRequest(contextObject);
             if (deferParameters) {
                 ServletForm.collectParameters(contextObject, queryString, request::getParameterMap);
             }
@@ -161,8 +156,7 @@ public class SpringMVCJavaxWrapper implements Wrapper {
         public static void interceptOnExit(
                 @Advice.Enter Object response, @Advice.Local("restoreRequestScope") Runnable restoreRequestScope) {
             try {
-                Object reportedResponse = response instanceof SkipOnWrapper skipped ? skipped.response() : response;
-                if (reportedResponse instanceof HttpServletResponse httpServletResponse) {
+                if (response instanceof HttpServletResponse httpServletResponse) {
                     WebResponseCollector.report(httpServletResponse.getStatus());
                 }
             } finally {

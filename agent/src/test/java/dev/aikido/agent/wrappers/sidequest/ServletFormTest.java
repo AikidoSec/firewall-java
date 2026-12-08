@@ -9,6 +9,20 @@ import org.junit.jupiter.api.Test;
 
 class ServletFormTest {
     @Test
+    void stopsReadingAnOversizedUnknownLengthBodyAndPreservesItsPrefix() throws Exception {
+        byte[] bytes = "challenge=large".getBytes(StandardCharsets.UTF_8);
+        var source = new ByteArrayInputStream(bytes);
+        var form = new ServletForm();
+        int limit = 5;
+
+        assertNull(form.read(
+                source, -1, limit, System.nanoTime() + TimeUnit.SECONDS.toNanos(5), () -> source.available() == 0));
+        assertFalse(form.complete());
+        assertEquals(limit + 1, form.bufferedLength());
+        assertArrayEquals(bytes, form.readRemaining(source));
+    }
+
+    @Test
     void partialReadCanBeReplayedWithoutLosingTheUnreadBytes() throws Exception {
         byte[] bytes = "challenge=a%2Bb+z&extra=ignored".getBytes(StandardCharsets.UTF_8);
         var source = new ByteArrayInputStream(bytes) {
@@ -20,7 +34,8 @@ class ServletFormTest {
         };
 
         var form = new ServletForm();
-        assertNull(form.read(source, bytes.length, System.nanoTime() + TimeUnit.SECONDS.toNanos(5)));
+        assertNull(form.read(
+                source, bytes.length, bytes.length, System.nanoTime() + TimeUnit.SECONDS.toNanos(5), () -> false));
         assertFalse(form.complete());
         assertEquals(8, form.bufferedLength());
         assertArrayEquals(bytes, form.readRemaining(source));

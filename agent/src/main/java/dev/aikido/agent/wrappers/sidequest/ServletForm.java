@@ -14,6 +14,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 public final class ServletForm {
@@ -21,21 +22,26 @@ public final class ServletForm {
     private byte[] fullBody;
     private boolean complete;
 
-    public byte[] read(InputStream stream, int length, long deadline) throws IOException {
-        byte[] buffer = new byte[Math.min(length, 4096)];
-        while (prefix.size() < length && deadline - System.nanoTime() > 0) {
+    public byte[] read(InputStream stream, long length, int limit, long deadline, BooleanSupplier finished)
+            throws IOException {
+        long readLimit = length >= 0 ? length : (long) limit + 1;
+        byte[] buffer = new byte[(int) Math.min(readLimit, 4096)];
+        boolean eof = false;
+        while (prefix.size() < readLimit && deadline - System.nanoTime() > 0) {
             // Servlet isReady() is only meaningful after a nonblocking ReadListener has been installed.
             int available = stream.available();
             if (available == 0) {
                 break;
             }
-            int count = stream.read(buffer, 0, Math.min(available, Math.min(buffer.length, length - prefix.size())));
+            int count = stream.read(buffer, 0, (int)
+                    Math.min(available, Math.min(buffer.length, readLimit - prefix.size())));
             if (count <= 0) {
+                eof = count == -1;
                 break;
             }
             prefix.write(buffer, 0, count);
         }
-        complete = prefix.size() == length;
+        complete = length >= 0 ? prefix.size() == length : prefix.size() <= limit && (eof || finished.getAsBoolean());
         if (complete) {
             fullBody = prefix.toByteArray();
         }
