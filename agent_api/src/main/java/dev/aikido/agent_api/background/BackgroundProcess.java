@@ -67,7 +67,9 @@ public class BackgroundProcess extends Thread {
         scheduler.schedule(
                 createHeartbeatTask(api, scheduler, true), FIRST_HEARTBEAT_INTERVAL_SECONDS, TimeUnit.SECONDS);
 
-        if (token != null && (FeatureFlags.AIKIDO_FEATURE_SSE.isEnabled() || ServiceConfigStore.isRealtimeUpdatesEnabled())) {
+        boolean realtimeEnabled =
+                FeatureFlags.AIKIDO_FEATURE_SSE.isEnabled() || ServiceConfigStore.isRealtimeUpdatesEnabled();
+        if (token != null && realtimeEnabled) {
             new RealtimeSSETask(new RealtimeSSEAPI(token), api, sidequest).start();
         }
     }
