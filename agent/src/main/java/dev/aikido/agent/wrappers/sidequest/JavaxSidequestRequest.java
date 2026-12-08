@@ -1,6 +1,7 @@
 package dev.aikido.agent.wrappers.sidequest;
 
 import dev.aikido.agent_api.context.ContextObject;
+import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.sidequest.Sidequest;
 import dev.aikido.agent_api.storage.SidequestWatchlist;
 import java.io.BufferedReader;
@@ -38,9 +39,9 @@ public final class JavaxSidequestRequest extends HttpServletRequestWrapper {
         return Sidequest.tryRequest(settings, context, path, this::readForm);
     }
 
-    public static boolean writeDecoy(HttpServletResponse response, Sidequest.Decoy decoy) throws IOException {
+    public static DecoyWriteResult writeDecoy(HttpServletResponse response, Sidequest.Decoy decoy) {
         if (response.isCommitted()) {
-            return false;
+            return DecoyWriteResult.NOT_STARTED;
         }
         var originalHeaders = new LinkedHashMap<String, List<String>>();
         for (String name : response.getHeaderNames()) {
@@ -48,17 +49,34 @@ public final class JavaxSidequestRequest extends HttpServletRequestWrapper {
                 originalHeaders.put(name, List.copyOf(response.getHeaders(name)));
             }
         }
-        // Servlet responses cannot reliably remove individual headers without resetting.
-        response.reset();
-        originalHeaders.forEach((name, values) -> values.forEach(value -> response.addHeader(name, value)));
-        response.setStatus(decoy.status());
-        decoy.headers().forEach(response::setHeader);
-        if (decoy.body().length > 0) {
-            response.setContentLength(decoy.body().length);
-            response.getOutputStream().write(decoy.body());
+        try {
+            // Servlet responses cannot reliably remove individual headers without resetting.
+            response.reset();
+            originalHeaders.forEach((name, values) -> values.forEach(value -> response.addHeader(name, value)));
+            response.setStatus(decoy.status());
+            decoy.headers().forEach(response::setHeader);
+            if (decoy.body().length > 0) {
+                response.setContentLength(decoy.body().length);
+                response.getOutputStream().write(decoy.body());
+            }
+            response.flushBuffer();
+            return DecoyWriteResult.WRITTEN;
+        } catch (IOException | RuntimeException failure) {
+            LogManager.getLogger(JavaxSidequestRequest.class).debug("Could not write Sidequest decoy: %s", failure);
+            try {
+                if (!response.isCommitted()) {
+                    response.reset();
+                    originalHeaders.forEach((name, values) -> values.forEach(value -> response.addHeader(name, value)));
+                    response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+                    response.setContentLength(0);
+                    response.flushBuffer();
+                }
+            } catch (IOException | RuntimeException fallbackFailure) {
+                LogManager.getLogger(JavaxSidequestRequest.class)
+                        .debug("Could not finish Sidequest error response: %s", fallbackFailure);
+            }
+            return DecoyWriteResult.FAILED_AFTER_TAKEOVER;
         }
-        response.flushBuffer();
-        return true;
     }
 
     public byte[] readForm(int limit, long deadline) throws IOException {

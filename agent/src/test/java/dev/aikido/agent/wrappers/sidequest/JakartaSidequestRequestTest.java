@@ -68,7 +68,8 @@ class JakartaSidequestRequestTest {
                         new HashMap<>(),
                         request.getQueryString());
                 var decoy = replay.tryDecoy(new Settings(1000, 32768, 1), requestContext, request.getRequestURI());
-                if (decoy != null && JakartaSidequestRequest.writeDecoy(response, decoy)) {
+                if (decoy != null
+                        && JakartaSidequestRequest.writeDecoy(response, decoy) != DecoyWriteResult.NOT_STARTED) {
                     return;
                 }
                 HttpServletRequest applicationRequest = replay.started() ? replay : request;

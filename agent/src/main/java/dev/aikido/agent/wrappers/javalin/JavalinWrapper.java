@@ -6,6 +6,7 @@ import static net.bytebuddy.matcher.ElementMatchers.*;
 
 import dev.aikido.agent.Agent;
 import dev.aikido.agent.wrappers.Wrapper;
+import dev.aikido.agent.wrappers.sidequest.DecoyWriteResult;
 import dev.aikido.agent.wrappers.sidequest.JakartaSidequestRequest;
 import dev.aikido.agent_api.collectors.WebRequestCollector;
 import dev.aikido.agent_api.context.Context;
@@ -102,7 +103,7 @@ public class JavalinWrapper implements Wrapper {
             if (replay.started()) {
                 ctx.changeBaseRequest(replay);
             }
-            if (decoy != null && JakartaSidequestRequest.writeDecoy(ctx.res(), decoy)) {
+            if (decoy != null && JakartaSidequestRequest.writeDecoy(ctx.res(), decoy) != DecoyWriteResult.NOT_STARTED) {
                 ctx.getResponseWritten().set(true);
                 ctx.skipRemainingHandlers();
                 return true;

@@ -137,10 +137,12 @@ public final class Sidequest {
     }
 
     public static boolean canReadForm(String contentType, String contentEncoding, long length, int limit) {
-        if (contentEncoding != null || contentType == null || length < 0 || length > limit) {
-            return false;
-        }
-        return "application/x-www-form-urlencoded".equalsIgnoreCase(contentType.split(";", 2)[0].trim());
+        return contentEncoding == null && length >= 0 && length <= limit && isUrlEncodedForm(contentType);
+    }
+
+    public static boolean isUrlEncodedForm(String contentType) {
+        return contentType != null
+                && "application/x-www-form-urlencoded".equalsIgnoreCase(contentType.split(";", 2)[0].trim());
     }
 
     private static boolean expired(long deadline) {

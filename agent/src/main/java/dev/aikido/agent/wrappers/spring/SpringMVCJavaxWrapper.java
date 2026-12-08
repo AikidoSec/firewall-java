@@ -6,6 +6,7 @@ import static net.bytebuddy.matcher.ElementMatchers.takesArgument;
 
 import dev.aikido.agent.Agent;
 import dev.aikido.agent.wrappers.Wrapper;
+import dev.aikido.agent.wrappers.sidequest.DecoyWriteResult;
 import dev.aikido.agent.wrappers.sidequest.JavaxSidequestRequest;
 import dev.aikido.agent_api.collectors.WebRequestCollector;
 import dev.aikido.agent_api.collectors.WebResponseCollector;
@@ -101,16 +102,13 @@ public class SpringMVCJavaxWrapper implements Wrapper {
             }
 
             // Reading servlet parameters for a POST form can consume the stream before Sidequest sees it.
-            boolean form = Sidequest.canReadForm(
-                    request.getContentType(),
-                    request.getHeader("Content-Encoding"),
-                    request.getContentLengthLong(),
-                    Integer.MAX_VALUE);
+            boolean deferParameters =
+                    "POST".equals(request.getMethod()) && Sidequest.isUrlEncodedForm(request.getContentType());
             SpringMVCContextObject contextObject = new SpringMVCContextObject(
                     request.getMethod(),
                     request.getRequestURL(),
                     request.getRemoteAddr(),
-                    form ? Map.of() : request.getParameterMap(),
+                    deferParameters ? Map.of() : request.getParameterMap(),
                     cookiesMap,
                     headersMap,
                     request.getQueryString());
@@ -123,7 +121,7 @@ public class SpringMVCJavaxWrapper implements Wrapper {
                 response.setStatus(res.status());
                 response.setContentType("text/plain");
                 response.getWriter().write(res.msg());
-                return new SkipOnWrapper(response);
+                return new SkipOnWrapper(null);
             }
             String path = request.getRequestURI();
             var settings = response != null
@@ -138,12 +136,14 @@ public class SpringMVCJavaxWrapper implements Wrapper {
                 if (replay.started()) {
                     request = replay;
                 }
-                if (decoy != null && JavaxSidequestRequest.writeDecoy(response, decoy)) {
-                    WebResponseCollector.report(decoy.status());
-                    return new SkipOnWrapper(response);
+                if (decoy != null) {
+                    var result = JavaxSidequestRequest.writeDecoy(response, decoy);
+                    if (result != DecoyWriteResult.NOT_STARTED) {
+                        return new SkipOnWrapper(result == DecoyWriteResult.WRITTEN ? response : null);
+                    }
                 }
             }
-            if (form) {
+            if (deferParameters) {
                 contextObject.setRequestParameters(request.getParameterMap());
             }
             return response;
@@ -155,6 +155,8 @@ public class SpringMVCJavaxWrapper implements Wrapper {
             try {
                 if (response instanceof HttpServletResponse httpServletResponse) {
                     WebResponseCollector.report(httpServletResponse.getStatus());
+                } else if (response instanceof SkipOnWrapper skipped && skipped.response() != null) {
+                    WebResponseCollector.report(skipped.response().getStatus());
                 }
             } finally {
                 if (restoreRequestScope != null) {
