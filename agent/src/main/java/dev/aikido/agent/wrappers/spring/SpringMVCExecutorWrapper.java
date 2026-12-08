@@ -107,14 +107,16 @@ public class SpringMVCExecutorWrapper implements Wrapper {
                     : new ScopedRunnable(task, original, snapshot);
         }
 
-        public static Runnable queuedCommand(ThreadPoolExecutor pool, Runnable task) {
+        static boolean removeWrappedCommand(ThreadPoolExecutor pool, Runnable task) {
+            if (task == null || task instanceof ScopedTask) {
+                return false;
+            }
             for (Runnable queued : pool.getQueue()) {
-                if (task != null
-                        && (task.equals(queued) || queued instanceof ScopedRunnable scoped && scoped.wraps(task))) {
-                    return queued;
+                if (queued instanceof ScopedRunnable scoped && scoped.wraps(task) && pool.remove(queued)) {
+                    return true;
                 }
             }
-            return task;
+            return false;
         }
 
         static boolean canWrap(Object task) {

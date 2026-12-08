@@ -2,6 +2,7 @@ package dev.aikido.agent;
 
 import static dev.aikido.agent.ByteBuddyInitializer.createAgentBuilder;
 import static dev.aikido.agent.DaemonStarter.startDaemon;
+import static dev.aikido.agent.Wrappers.EXECUTOR_BRIDGE_WRAPPERS;
 import static dev.aikido.agent.Wrappers.FORK_JOIN_WRAPPERS;
 import static dev.aikido.agent.Wrappers.WRAPPERS;
 import static dev.aikido.agent_api.vulnerabilities.sql_injection.WasmSQLInterface.initialize;
@@ -32,6 +33,7 @@ import net.bytebuddy.dynamic.ClassFileLocator;
 import net.bytebuddy.dynamic.loading.ClassInjector;
 import net.bytebuddy.matcher.ElementMatcher;
 import net.bytebuddy.matcher.ElementMatchers;
+import net.bytebuddy.utility.JavaModule;
 
 public class Agent {
     private static final Logger logger = LogManager.getLogger(Agent.class);
@@ -70,6 +72,9 @@ public class Agent {
         if (ForkJoinContextBridgeInstaller.install(inst)) {
             wrappers.addAll(FORK_JOIN_WRAPPERS);
         }
+        if (ForkJoinContextBridgeInstaller.installExecutorBridge(inst)) {
+            wrappers.addAll(EXECUTOR_BRIDGE_WRAPPERS);
+        }
         ElementMatcher.Junction wrapperTypeDescriptors = ElementMatchers.none();
         for (Wrapper wrapper : wrappers) {
             wrapperTypeDescriptors = wrapperTypeDescriptors.or(wrapper.getTypeMatcher());
@@ -77,6 +82,15 @@ public class Agent {
 
         // Bytecode instrumentation :
         createAgentBuilder()
+                .with(new AgentBuilder.Listener.Adapter() {
+                    @Override
+                    public void onError(
+                            String typeName, ClassLoader loader, JavaModule module, boolean loaded, Throwable failure) {
+                        if (typeName.startsWith("org.springframework.")) {
+                            logger.debug("Could not instrument %s: %s", typeName, failure);
+                        }
+                    }
+                })
                 .type(wrapperTypeDescriptors)
                 .transform(AikidoTransformer.get(wrappers))
                 .installOn(inst);

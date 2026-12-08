@@ -153,6 +153,49 @@ test {
     }
 }
 
+// Recompile MVC tests against javax.servlet to exercise Spring 5's executor implementations.
+configurations {
+    spring5TestClasspath {
+        canBeConsumed = false
+        extendsFrom testImplementation, testRuntimeOnly
+        exclude group: 'jakarta.servlet', module: 'jakarta.servlet-api'
+        exclude group: 'io.micrometer', module: 'micrometer-observation'
+        resolutionStrategy.eachDependency {
+            if (requested.group == 'org.springframework') {
+                useVersion '5.3.39'
+            }
+        }
+    }
+}
+
+dependencies {
+    spring5TestClasspath 'javax.servlet:javax.servlet-api:4.0.1'
+    spring5TestClasspath 'org.apiguardian:apiguardian-api:1.1.2'
+}
+
+def spring5TestClasses = tasks.register('compileSpring5ContextTest', JavaCompile) {
+    source = sourceSets.test.java.matching { include 'context/SpringMvc*.java' }
+    classpath = sourceSets.test.output + sourceSets.main.output + configurations.spring5TestClasspath
+    destinationDirectory = layout.buildDirectory.dir('classes/spring5ContextTest')
+}
+
+tasks.register('spring5ContextTest', Test) {
+    testClassesDirs = files(spring5TestClasses)
+    classpath = testClassesDirs + sourceSets.test.output + sourceSets.main.output + configurations.spring5TestClasspath
+    useJUnitPlatform()
+    filter { includeTestsMatching 'context.SpringMvc*' }
+    jacoco.enabled = false
+    def agentJar = project.rootProject.file('dist/agent.jar')
+    inputs.file(agentJar)
+    jvmArgs "-javaagent:${agentJar}=mode=daemon-disabled"
+    jvmArgs '-Dnet.bytebuddy.experimental=true'
+    jvmArgs '--add-opens', 'java.base/java.lang=ALL-UNNAMED', '--add-opens', 'java.base/java.util=ALL-UNNAMED'
+}
+
+tasks.named('test') {
+    finalizedBy tasks.named('spring5ContextTest')
+}
+
 jacocoTestReport {
     classDirectories.setFrom(jacocoClassDirectories)
     reports {

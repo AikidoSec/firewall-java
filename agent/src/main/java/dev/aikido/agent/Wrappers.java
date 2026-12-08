@@ -33,10 +33,9 @@ public final class Wrappers {
             new SpringMVCSpringTaskExecutorWrapper.Computation(),
             new SpringMVCSpringTaskExecutorWrapper.SimpleExecution(),
             new SpringMVCSpringTaskExecutorWrapper.AdapterExecution(),
+            new SpringMVCSpringTaskExecutorWrapper.AdapterSubmit(),
             new SpringMVCSpringTaskExecutorWrapper.PoolDecorator(),
             new SpringMVCSpringTaskExecutorWrapper.PoolExecution(),
-            new SpringMVCSpringTaskExecutorWrapper.PoolRemoval(),
-            new SpringMVCThreadPerTaskWrapper(),
             new SpringWebfluxWrapper(),
             new SpringControllerWrapper(),
             new FileConstructorSingleArgumentWrapper(),
@@ -65,4 +64,9 @@ public final class Wrappers {
             new SpringMVCForkJoinWrapper.PoolSubmission(),
             new SpringMVCForkJoinWrapper.TaskExecution(),
             new SpringMVCForkJoinWrapper.TaskDiscard());
+
+    static final List<Wrapper> EXECUTOR_BRIDGE_WRAPPERS = List.of(
+            new SpringMVCSpringTaskExecutorWrapper.PoolDispatch(),
+            new SpringMVCSpringTaskExecutorWrapper.PoolRemoval(),
+            new SpringMVCThreadPerTaskWrapper());
 }

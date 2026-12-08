@@ -37,6 +37,7 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.event.EventListener;
+import org.springframework.core.SpringVersion;
 import org.springframework.core.task.AsyncTaskExecutor;
 import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.core.task.TaskRejectedException;
@@ -77,6 +78,11 @@ class SpringMvcTaskExecutorContextTest {
         executor.initialize();
         var release = new CountDownLatch(1);
         try {
+            if (!decorate && SpringVersion.getVersion().startsWith("5.")) {
+                assertSame(
+                        ThreadPoolExecutor.class,
+                        executor.getThreadPoolExecutor().getClass());
+            }
             assertNull(await(executor.submit(SpringMvcTaskExecutorContextTest::marker)));
             setRequest();
             assertEntries(executor);
@@ -177,8 +183,11 @@ class SpringMvcTaskExecutorContextTest {
     void simpleExecutorPropagatesWithDecorationAndThrottling(boolean virtual) throws Exception {
         var executor = new SimpleAsyncTaskExecutor();
         if (virtual) {
-            assumeTrue(Runtime.version().feature() >= 21);
-            executor.setVirtualThreads(true);
+            assumeTrue(Runtime.version().feature() >= 21
+                    && !SpringVersion.getVersion().startsWith("5."));
+            SimpleAsyncTaskExecutor.class
+                    .getMethod("setVirtualThreads", boolean.class)
+                    .invoke(executor, true);
         }
         executor.setConcurrencyLimit(1);
         executor.setTaskDecorator(task -> task::run);
@@ -275,13 +284,20 @@ class SpringMvcTaskExecutorContextTest {
         }
     }
 
-    @Test
-    void asyncMethodsAndEventListenerRunWithTheSubmittingRequest() throws Exception {
-        try (var application = new AnnotationConfigApplicationContext(AsyncConfiguration.class)) {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void asyncMethodsAndEventListenerRunWithTheSubmittingRequest(boolean simple) throws Exception {
+        try (var application = new AnnotationConfigApplicationContext()) {
+            application.register(AsyncConfiguration.class);
+            application.registerBean(
+                    "taskExecutor",
+                    AsyncTaskExecutor.class,
+                    () -> simple ? new SimpleAsyncTaskExecutor() : new ThreadPoolTaskExecutor());
+            application.refresh();
             var service = application.getBean(AsyncService.class);
             var voidResult = new CompletableFuture<String>();
             var eventResult = new CompletableFuture<String>();
-            var executor = application.getBean(ThreadPoolTaskExecutor.class);
+            var executor = application.getBean(AsyncTaskExecutor.class);
             Thread worker = await(executor.submit(Thread::currentThread));
             setRequest();
             service.runVoid(voidResult);
@@ -293,7 +309,9 @@ class SpringMvcTaskExecutorContextTest {
             assertEquals(MARKER, await(future));
             assertEquals(MARKER, await(completable));
             assertEquals(MARKER, await(eventResult));
-            assertSame(worker, await(executor.submit(Thread::currentThread)));
+            if (!simple) {
+                assertSame(worker, await(executor.submit(Thread::currentThread)));
+            }
             assertNull(await(executor.submit(Context::get)));
         }
     }
@@ -301,7 +319,10 @@ class SpringMvcTaskExecutorContextTest {
     @Test
     void asyncRequestBodyReachesTheSameScanGateAsSynchronousMvc() throws Exception {
         ServiceConfigStore.updateFromAPIResponse(emptyAPIResponse);
-        try (var application = new AnnotationConfigApplicationContext(AsyncConfiguration.class)) {
+        try (var application = new AnnotationConfigApplicationContext()) {
+            application.register(AsyncConfiguration.class);
+            application.registerBean("taskExecutor", ThreadPoolTaskExecutor.class, ThreadPoolTaskExecutor::new);
+            application.refresh();
             var mvc = MockMvcBuilders.standaloneSetup(new ScanController(application.getBean(AsyncService.class)))
                     .addFilters(new RequestContextFilter())
                     .build();
@@ -344,7 +365,7 @@ class SpringMvcTaskExecutorContextTest {
     }
 
     @Test
-    void directVirtualThreadApisCaptureAtCreation() throws Exception {
+    void directVirtualThreadApisDoNotCaptureTheLaunchingRequest() throws Exception {
         assumeTrue(Runtime.version().feature() >= 21);
         Object builder = Thread.class.getMethod("ofVirtual").invoke(null);
         Class<?> builderType = Class.forName("java.lang.Thread$Builder");
@@ -353,16 +374,23 @@ class SpringMvcTaskExecutorContextTest {
             builderType.getMethod("unstarted", Runnable.class),
             Thread.class.getMethod("startVirtualThread", Runnable.class)
         }) {
-            setRequest();
-            var result = new CompletableFuture<String>();
-            var thread = (Thread) method.invoke(builder, (Runnable) () -> result.complete(marker()));
-            Context.reset();
-            if (thread.getState() == Thread.State.NEW) {
-                thread.start();
+            for (boolean bypassed : new boolean[] {false, true}) {
+                if (bypassed) {
+                    Context.markBypassed();
+                } else {
+                    setRequest();
+                }
+                var result = new CompletableFuture<Boolean>();
+                var thread = (Thread) method.invoke(
+                        builder, (Runnable) () -> result.complete(Context.get() == null && !Context.isBypassed()));
+                Context.reset();
+                if (thread.getState() == Thread.State.NEW) {
+                    thread.start();
+                }
+                assertTrue(await(result));
+                thread.join(5000);
+                assertFalse(thread.isAlive());
             }
-            assertEquals(MARKER, await(result));
-            thread.join(5000);
-            assertFalse(thread.isAlive());
         }
     }
 
@@ -402,8 +430,13 @@ class SpringMvcTaskExecutorContextTest {
         assertEquals(MARKER, await(observed));
         assertEquals(MARKER, await(executor.submit(SpringMvcTaskExecutorContextTest::marker)));
         await(executor.submit(() -> assertEquals(MARKER, marker())));
-        assertEquals(MARKER, await(executor.submitCompletable(SpringMvcTaskExecutorContextTest::marker)));
-        await(executor.submitCompletable(() -> assertEquals(MARKER, marker())));
+        if (!SpringVersion.getVersion().startsWith("5.")) {
+            Method callable = AsyncTaskExecutor.class.getMethod("submitCompletable", Callable.class);
+            Method runnable = AsyncTaskExecutor.class.getMethod("submitCompletable", Runnable.class);
+            assertEquals(MARKER, await((Future<?>)
+                    callable.invoke(executor, (Callable<String>) SpringMvcTaskExecutorContextTest::marker)));
+            await((Future<?>) runnable.invoke(executor, (Runnable) () -> assertEquals(MARKER, marker())));
+        }
     }
 
     private static void setRequest() {
@@ -438,11 +471,6 @@ class SpringMvcTaskExecutorContextTest {
     @Configuration
     @EnableAsync
     static class AsyncConfiguration {
-        @Bean
-        ThreadPoolTaskExecutor taskExecutor() {
-            return new ThreadPoolTaskExecutor();
-        }
-
         @Bean
         AsyncService asyncService() {
             return new AsyncService();

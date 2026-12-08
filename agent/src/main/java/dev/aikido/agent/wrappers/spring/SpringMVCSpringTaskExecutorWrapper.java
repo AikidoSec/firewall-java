@@ -1,6 +1,5 @@
 package dev.aikido.agent.wrappers.spring;
 
-import static dev.aikido.agent.wrappers.spring.SpringMVCExecutorWrapper.TASK_CONTEXT_BRIDGE;
 import static net.bytebuddy.implementation.bytecode.assign.Assigner.Typing.DYNAMIC;
 import static net.bytebuddy.matcher.ElementMatchers.is;
 import static net.bytebuddy.matcher.ElementMatchers.isDeclaredBy;
@@ -10,13 +9,20 @@ import static net.bytebuddy.matcher.ElementMatchers.takesArguments;
 
 import dev.aikido.agent.wrappers.Wrapper;
 import dev.aikido.agent.wrappers.spring.SpringMVCExecutorWrapper.TaskContext;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.Collections;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.ZenExecutorContextBridge;
 import net.bytebuddy.asm.Advice;
 import net.bytebuddy.description.method.MethodDescription;
 import net.bytebuddy.description.type.TypeDescription;
@@ -25,7 +31,6 @@ import net.bytebuddy.matcher.ElementMatcher;
 public final class SpringMVCSpringTaskExecutorWrapper {
     private static final String SIMPLE = "org.springframework.core.task.SimpleAsyncTaskExecutor";
     private static final String POOL = "org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor";
-    private static final String SCHEDULER = "org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler";
     private static final String ADAPTER = "org.springframework.core.task.support.TaskExecutorAdapter";
     private static final String ASYNC_ASPECT = "org.springframework.aop.interceptor.AsyncExecutionAspectSupport";
     private static final String FUTURE_UTILS = "org.springframework.util.concurrent.FutureUtils";
@@ -41,12 +46,10 @@ public final class SpringMVCSpringTaskExecutorWrapper {
         @Override
         public ElementMatcher<? super MethodDescription> getMatcher() {
             // Pool submit goes through AbstractExecutorService.newTaskFor. Scheduler submit/execute
-            // goes through ScheduledFutureTask. ListenableFutureTask is created by Spring itself.
-            return isDeclaredBy(getTypeMatcher())
+            // (including submitListenable) goes through ScheduledFutureTask. ThreadPoolTaskExecutor
+            // creates its own ListenableFutureTask and dispatches it directly.
+            return isDeclaredBy(named(POOL))
                     .and(named("submitListenable").and(takesArguments(1)))
-                    .or(isDeclaredBy(namedOneOf(SIMPLE, ADAPTER))
-                            .and(named("submit"))
-                            .and(takesArguments(1)))
                     .or(isDeclaredBy(named(ASYNC_ASPECT)).and(named("doSubmit")).and(takesArguments(3)))
                     // Spring 6 submitCompletable(Callable) uses FutureUtils and completeAsync, not supplyAsync.
                     .or(isDeclaredBy(named(FUTURE_UTILS))
@@ -56,7 +59,7 @@ public final class SpringMVCSpringTaskExecutorWrapper {
 
         @Override
         public ElementMatcher<? super TypeDescription> getTypeMatcher() {
-            return namedOneOf(SIMPLE, POOL, SCHEDULER, ADAPTER, ASYNC_ASPECT, FUTURE_UTILS);
+            return namedOneOf(POOL, ASYNC_ASPECT, FUTURE_UTILS);
         }
     }
 
@@ -64,8 +67,19 @@ public final class SpringMVCSpringTaskExecutorWrapper {
         @Advice.OnMethodEnter(suppress = Throwable.class)
         public static void before(
                 @Advice.Origin("#d") String descriptor,
+                @Advice.Origin("#m") String method,
+                @Advice.Argument(value = 1, optional = true, typing = DYNAMIC) Object executor,
+                @Advice.Argument(value = 2, optional = true) Class<?> returnType,
                 @Advice.Argument(value = 0, readOnly = false, typing = DYNAMIC) Object task) {
-            task = TaskContext.wrap(task, descriptor);
+            // CompletableFuture dispatches an internal completion task, which the executor hooks skip.
+            // For ordinary submits on these known Spring types, let the executor take the snapshot once.
+            if (!method.equals("doSubmit")
+                    || executor == null
+                    || returnType == null
+                    || CompletableFuture.class.isAssignableFrom(returnType)
+                    || !Decorators.capturesOnSubmit(executor.getClass())) {
+                task = TaskContext.wrap(task, descriptor);
+            }
         }
     }
 
@@ -77,8 +91,7 @@ public final class SpringMVCSpringTaskExecutorWrapper {
 
         @Override
         public ElementMatcher<? super MethodDescription> getMatcher() {
-            // submit already scopes the computation; this also picks up plain execute, after
-            // decoration and after Spring has decided whether it needs to throttle the caller.
+            // All Spring submits reach this boundary, after decoration and throttling.
             return isDeclaredBy(getTypeMatcher()).and(named("doExecute")).and(takesArguments(Runnable.class));
         }
 
@@ -112,14 +125,49 @@ public final class SpringMVCSpringTaskExecutorWrapper {
         }
     }
 
+    public static class AdapterSubmit implements Wrapper {
+        @Override
+        public String getName() {
+            return AdapterSubmitAdvice.class.getName();
+        }
+
+        @Override
+        public ElementMatcher<? super MethodDescription> getMatcher() {
+            return isDeclaredBy(getTypeMatcher()).and(named("submit")).and(takesArguments(1));
+        }
+
+        @Override
+        public ElementMatcher<? super TypeDescription> getTypeMatcher() {
+            return named(ADAPTER);
+        }
+    }
+
+    public static class AdapterSubmitAdvice {
+        @Advice.OnMethodEnter(suppress = Throwable.class)
+        public static void before(
+                @Advice.Origin("#d") String descriptor,
+                @Advice.FieldValue("concurrentExecutor") Executor executor,
+                @Advice.FieldValue(value = "taskDecorator", typing = DYNAMIC) Object decorator,
+                @Advice.Argument(value = 0, readOnly = false, typing = DYNAMIC) Object task) {
+            // With no decorator the adapter calls ExecutorService.submit directly, bypassing doExecute.
+            if (decorator == null && executor instanceof ExecutorService) {
+                task = TaskContext.wrap(task, descriptor);
+            }
+        }
+    }
+
     public static class AdapterExecutionAdvice {
         @Advice.OnMethodEnter(suppress = Throwable.class)
         public static void before(
                 @Advice.Origin Class<?> adapterType,
                 @Advice.Argument(value = 1, readOnly = false, typing = DYNAMIC) Object decorator,
-                @Advice.Argument(2) Runnable task)
+                @Advice.Argument(value = 2, readOnly = false) Runnable task)
                 throws ReflectiveOperationException {
-            decorator = Decorators.forExecution(adapterType.getClassLoader(), decorator, task);
+            if (decorator == null) {
+                task = (Runnable) TaskContext.wrap(task, "(Ljava/lang/Runnable;");
+            } else {
+                decorator = Decorators.forExecution(adapterType, decorator, task);
+            }
         }
     }
 
@@ -131,10 +179,7 @@ public final class SpringMVCSpringTaskExecutorWrapper {
 
         @Override
         public ElementMatcher<? super MethodDescription> getMatcher() {
-            return isDeclaredBy(getTypeMatcher())
-                    .and(named("initializeExecutor")
-                            .and(takesArguments(2))
-                            .or(named("setTaskDecorator").and(takesArguments(1))));
+            return isDeclaredBy(getTypeMatcher()).and(named("setTaskDecorator")).and(takesArguments(1));
         }
 
         @Override
@@ -145,23 +190,11 @@ public final class SpringMVCSpringTaskExecutorWrapper {
 
     public static class PoolDecoratorAdvice {
         @Advice.OnMethodEnter(suppress = Throwable.class)
-        public static void initialize(
-                @Advice.Origin("#m") String method,
+        public static void before(
                 @Advice.Origin Class<?> poolType,
-                @Advice.FieldValue(value = "taskDecorator", readOnly = false, typing = DYNAMIC) Object decorator)
+                @Advice.Argument(value = 0, readOnly = false, typing = DYNAMIC) Object decorator)
                 throws ReflectiveOperationException {
-            if (method.equals("initializeExecutor")) {
-                decorator = Decorators.forPool(poolType.getClassLoader(), decorator);
-            }
-        }
-
-        @Advice.OnMethodExit(suppress = Throwable.class)
-        public static void afterSetter(
-                @Advice.Origin("#m") String method,
-                @Advice.Origin Class<?> poolType,
-                @Advice.FieldValue(value = "taskDecorator", readOnly = false, typing = DYNAMIC) Object decorator)
-                throws ReflectiveOperationException {
-            if (method.equals("setTaskDecorator")) {
+            if (decorator != null) {
                 decorator = Decorators.forPool(poolType.getClassLoader(), decorator);
             }
         }
@@ -186,8 +219,9 @@ public final class SpringMVCSpringTaskExecutorWrapper {
 
     public static class PoolExecutionAdvice {
         @Advice.OnMethodEnter(suppress = Throwable.class)
-        public static Runnable before(@Advice.Argument(0) Runnable task) {
-            return Decorators.capture(task);
+        public static Runnable before(
+                @Advice.FieldValue("threadPoolExecutor") ThreadPoolExecutor pool, @Advice.Argument(0) Runnable task) {
+            return Decorators.capture(pool, task);
         }
 
         @Advice.OnMethodExit(onThrowable = Throwable.class, suppress = Throwable.class)
@@ -195,6 +229,31 @@ public final class SpringMVCSpringTaskExecutorWrapper {
             if (restore != null) {
                 restore.run();
             }
+        }
+    }
+
+    public static class PoolDispatch implements Wrapper {
+        @Override
+        public String getName() {
+            return PoolDispatchAdvice.class.getName();
+        }
+
+        @Override
+        public ElementMatcher<? super MethodDescription> getMatcher() {
+            return isDeclaredBy(ThreadPoolExecutor.class).and(named("execute")).and(takesArguments(Runnable.class));
+        }
+
+        @Override
+        public ElementMatcher<? super TypeDescription> getTypeMatcher() {
+            return is(ThreadPoolExecutor.class);
+        }
+    }
+
+    public static class PoolDispatchAdvice {
+        @Advice.OnMethodEnter(suppress = Throwable.class)
+        public static void before(
+                @Advice.This ThreadPoolExecutor pool, @Advice.Argument(value = 0, readOnly = false) Runnable task) {
+            task = ZenExecutorContextBridge.poolCommand(pool, task);
         }
     }
 
@@ -216,31 +275,58 @@ public final class SpringMVCSpringTaskExecutorWrapper {
     }
 
     public static class PoolRemovalAdvice {
-        @Advice.OnMethodEnter(suppress = Throwable.class)
-        public static void before(
-                @Advice.This ThreadPoolExecutor pool, @Advice.Argument(value = 0, readOnly = false) Runnable task)
-                throws ReflectiveOperationException {
-            if (pool.getClass()
-                    .getName()
-                    .startsWith("org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor$")) {
-                Class<?> bridge = Class.forName(TASK_CONTEXT_BRIDGE, false, ClassLoader.getSystemClassLoader());
-                task = (Runnable) bridge.getMethod("queuedCommand", ThreadPoolExecutor.class, Runnable.class)
-                        .invoke(null, pool, task);
+        @Advice.OnMethodExit(suppress = Throwable.class)
+        public static void after(
+                @Advice.This ThreadPoolExecutor pool,
+                @Advice.Argument(0) Runnable task,
+                @Advice.Return(readOnly = false) boolean removed) {
+            if (!removed) {
+                removed = ZenExecutorContextBridge.remove(pool, task);
             }
         }
     }
 
     public static class Decorators {
         private static final String TASK_DECORATOR = "org.springframework.core.task.TaskDecorator";
+        // Only direct ThreadPoolTaskExecutor.execute needs the hand-off. submit uses the JDK's newTaskFor.
         private static final ThreadLocal<Submission> poolSubmission = new ThreadLocal<>();
+        // Only undecorated pools that have queued a wrapper need the remove-on-miss fallback.
+        private static final Map<ThreadPoolExecutor, Boolean> springPools =
+                Collections.synchronizedMap(new WeakHashMap<>());
 
-        public static Runnable capture(Runnable task) {
+        public static Runnable poolCommand(ThreadPoolExecutor pool, Runnable task) {
+            Submission submission = poolSubmission.get();
+            if (submission == null
+                    || submission.pool() != pool
+                    || submission.task() != task
+                    || submission.snapshot() == null) {
+                return task;
+            }
+            // No decorator changed the command. Spring 5 can keep its plain ThreadPoolExecutor.
+            springPools.put(pool, Boolean.TRUE);
+            return TaskContext.scope(task, task, submission.snapshot());
+        }
+
+        public static boolean remove(ThreadPoolExecutor pool, Runnable task) {
+            return (pool.getClass().getName().startsWith(POOL + "$") || springPools.containsKey(pool))
+                    && TaskContext.removeWrappedCommand(pool, task);
+        }
+
+        public static boolean capturesOnSubmit(Class<?> type) {
+            String name = type.getName();
+            return name.equals(SIMPLE)
+                    || name.equals(ADAPTER)
+                    || name.equals("org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler")
+                    || name.equals("org.springframework.scheduling.concurrent.ConcurrentTaskExecutor");
+        }
+
+        public static Runnable capture(ThreadPoolExecutor pool, Runnable task) {
             Submission previous = poolSubmission.get();
             SpringMVCContextSnapshot snapshot = TaskContext.canWrap(task) ? SpringMVCContextSnapshot.capture() : null;
             if (snapshot == null && previous == null) {
                 return null;
             }
-            poolSubmission.set(new Submission(task, snapshot));
+            poolSubmission.set(new Submission(pool, task, snapshot));
             return () -> {
                 if (previous == null) {
                     poolSubmission.remove();
@@ -261,20 +347,33 @@ public final class SpringMVCSpringTaskExecutorWrapper {
                     type.getClassLoader(), new Class<?>[] {type}, new PoolTaskDecorator(delegate));
         }
 
-        public static Object forExecution(ClassLoader loader, Object delegate, Runnable task)
+        public static Object forExecution(Class<?> adapterType, Object delegate, Runnable task)
                 throws ReflectiveOperationException {
             SpringMVCContextSnapshot snapshot = TaskContext.canWrap(task) ? SpringMVCContextSnapshot.capture() : null;
             if (snapshot == null) {
                 return delegate;
             }
-            Class<?> type = Class.forName(TASK_DECORATOR, false, loader);
-            return Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type}, (proxy, method, args) -> {
+            return adapterProxy.get(adapterType).newInstance((InvocationHandler) (proxy, method, args) -> {
                 if (method.getDeclaringClass() == Object.class) {
                     return objectMethod(proxy, method, args);
                 }
                 return decorate(delegate, method, (Runnable) args[0], snapshot);
             });
         }
+
+        private static final ClassValue<Constructor<?>> adapterProxy = new ClassValue<>() {
+            @Override
+            @SuppressWarnings("deprecation")
+            protected Constructor<?> computeValue(Class<?> adapterType) {
+                try {
+                    ClassLoader loader = adapterType.getClassLoader();
+                    Class<?> type = Class.forName(TASK_DECORATOR, false, loader);
+                    return Proxy.getProxyClass(loader, type).getConstructor(InvocationHandler.class);
+                } catch (ReflectiveOperationException failure) {
+                    throw new IllegalStateException(failure);
+                }
+            }
+        };
 
         private record PoolTaskDecorator(Object delegate) implements InvocationHandler {
             @Override
@@ -310,6 +409,6 @@ public final class SpringMVCSpringTaskExecutorWrapper {
             };
         }
 
-        private record Submission(Runnable task, SpringMVCContextSnapshot snapshot) {}
+        private record Submission(ThreadPoolExecutor pool, Runnable task, SpringMVCContextSnapshot snapshot) {}
     }
 }
