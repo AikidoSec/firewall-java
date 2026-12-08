@@ -2,6 +2,7 @@ package dev.aikido.agent.wrappers.javalin;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.aikido.agent.wrappers.sidequest.JakartaSidequestRequest;
@@ -47,6 +48,7 @@ class JavalinSidequestTest extends SidequestFormTestSupport {
     private Javalin app;
     private int port;
     private ClassReloadingStrategy reloading;
+    private final AtomicReference<String> submittedChallenge = new AtomicReference<>();
 
     @AfterEach
     void stopApp() throws Exception {
@@ -91,7 +93,7 @@ class JavalinSidequestTest extends SidequestFormTestSupport {
     }
 
     @Test
-    void collectsBufferedFormParametersOnTheDecoyPath() throws Exception {
+    void submitsAndCollectsFormParametersUsingJavalinsEncoding() throws Exception {
         useDecoy(true);
         var collectedBody = new AtomicReference<>();
         var reported = new CountDownLatch(1);
@@ -108,9 +110,14 @@ class JavalinSidequestTest extends SidequestFormTestSupport {
                         true)
                 .post("/form", ctx -> fail("Application ran after decoy takeover"));
 
-        assertStatus(202, request("POST", "/form", CONTENT_TYPE, FORM));
+        assertStatus(202, request("POST", "/form", CONTENT_TYPE, "challenge=%C3%A9&extra=ignored"));
         assertTrue(reported.await(5, TimeUnit.SECONDS));
-        assertEquals(Map.of("challenge", List.of("a+b z"), "extra", List.of("ignored")), collectedBody.get());
+        assertEquals("é", submittedChallenge.get());
+        assertEquals(Map.of("challenge", List.of("é"), "extra", List.of("ignored")), collectedBody.get());
+
+        submittedChallenge.set(null);
+        assertStatus(202, request("POST", "/form", CONTENT_TYPE + "; charset=ISO-8859-1", "challenge=%E9"));
+        assertEquals("é", submittedChallenge.get());
     }
 
     @Test
@@ -217,7 +224,7 @@ class JavalinSidequestTest extends SidequestFormTestSupport {
         assertEquals(1, lookups.get());
     }
 
-    private static void useDecoy(boolean afterForm) {
+    private void useDecoy(boolean afterForm) {
         Sidequest.useApi(new ReportingApiHTTP("", 1, null) {
             @Override
             public JsonObject fetchSidequestResponse(Object payload, long deadline) {
@@ -228,6 +235,8 @@ class JavalinSidequestTest extends SidequestFormTestSupport {
 
             @Override
             public JsonObject submitSidequestForm(Object payload, long deadline) {
+                var fields = new Gson().toJsonTree(payload).getAsJsonObject().getAsJsonObject("bodyFields");
+                submittedChallenge.set(fields.get("challenge").getAsString());
                 return JsonParser.parseString(DECOY).getAsJsonObject();
             }
         });

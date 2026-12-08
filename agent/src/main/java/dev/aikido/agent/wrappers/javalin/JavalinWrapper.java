@@ -52,6 +52,7 @@ public class JavalinWrapper implements Wrapper {
         public static void before(
                 @Advice.Origin Class<?> instrumentedType, @Advice.Argument(0) JavalinServletContext ctx) {
             // The task loop can re-enter after an async handler finishes, even on a different thread.
+            // Compare context identity so a new servlet dispatch can still be checked.
             String checked = "dev.aikido.agent.javalin.requestChecked";
             if (ctx.req().getAttribute(checked) == ctx) {
                 return;
@@ -106,7 +107,7 @@ public class JavalinWrapper implements Wrapper {
                 return;
             }
             var replay = new JakartaSidequestRequest(ctx.req());
-            var decoy = replay.tryDecoy(settings, context, path);
+            var decoy = replay.tryDecoy(settings, context, path, ctx::characterEncoding);
             if (replay.acquiredInputStream()) {
                 ctx.changeBaseRequest(replay);
             }

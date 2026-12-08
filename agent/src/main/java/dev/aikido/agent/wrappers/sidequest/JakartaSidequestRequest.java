@@ -21,6 +21,7 @@ import java.util.Enumeration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 // Keep replay and parameter handling in sync with JavaxSidequestRequest.
 public final class JakartaSidequestRequest extends HttpServletRequestWrapper {
@@ -37,6 +38,11 @@ public final class JakartaSidequestRequest extends HttpServletRequestWrapper {
 
     public Sidequest.Decoy tryDecoy(SidequestWatchlist.Settings settings, ContextObject context, String path) {
         return Sidequest.tryRequest(settings, context, path, this::readForm, this::formCharset);
+    }
+
+    public Sidequest.Decoy tryDecoy(
+            SidequestWatchlist.Settings settings, ContextObject context, String path, Supplier<String> formEncoding) {
+        return Sidequest.tryRequest(settings, context, path, this::readForm, () -> Charset.forName(formEncoding.get()));
     }
 
     public static DecoyWriteResult writeDecoy(HttpServletResponse response, Sidequest.Decoy decoy) {
