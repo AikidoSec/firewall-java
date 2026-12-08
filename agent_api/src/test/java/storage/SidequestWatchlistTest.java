@@ -66,6 +66,24 @@ class SidequestWatchlistTest {
         assertFalse(watchlist.isSidequestIp("192.0.2.2"));
     }
 
+    @Test
+    void requiresAFullConfigAtLeastAsNewAsTheNewestDeltaSeenWithoutABaseline() {
+        JsonObject firstDelta = json("""
+                {"updatedAt": 2, "added": ["192.0.2.2"], "removed": []}
+                """);
+        JsonObject secondDelta = json("""
+                {"updatedAt": 3, "added": ["192.0.2.3"], "removed": []}
+                """);
+        assertEquals(IpChangeResult.MISSING_BASELINE, watchlist.applyIpChanges(firstDelta));
+        assertEquals(IpChangeResult.MISSING_BASELINE, watchlist.applyIpChanges(secondDelta));
+        assertEquals(IpChangeResult.IGNORED, watchlist.applyIpChanges(firstDelta));
+
+        assertFalse(watchlist.applyConfig(config(2, false)));
+        assertTrue(watchlist.needsBaselineRefresh());
+        assertTrue(watchlist.applyConfig(config(3, false)));
+        assertFalse(watchlist.needsBaselineRefresh());
+    }
+
     private static JsonObject config(long version, boolean enabled) {
         return json("""
                 {"updatedAt": %d, "enabled": %b, "sidequestIPs": ["192.0.2.1", "2001:0DB8:0:0:0:0:0:1"],

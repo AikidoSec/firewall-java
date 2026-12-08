@@ -25,6 +25,7 @@ public final class SidequestWatchlist {
     private record Snapshot(long updatedAt, boolean fullConfig, boolean enabled, Set<String> ips, Settings settings) {}
 
     private volatile Snapshot snapshot = new Snapshot(0, true, false, Set.of(), new Settings(0, 0, 0));
+    private volatile long missingBaselineVersion;
 
     SidequestWatchlist() {}
 
@@ -38,6 +39,10 @@ public final class SidequestWatchlist {
 
     public boolean isEnabled() {
         return snapshot.enabled();
+    }
+
+    public boolean needsBaselineRefresh() {
+        return missingBaselineVersion != 0;
     }
 
     public Settings settingsForIp(String ip) {
@@ -59,7 +64,8 @@ public final class SidequestWatchlist {
         long maxBodySize = positiveInteger(config.get("maxBodySizeBytes"));
         long maxInflight = positiveInteger(config.get("maxInflightRequests"));
         JsonElement enabled = config.get("enabled");
-        if (updatedAt < snapshot.updatedAt()
+        if (updatedAt < missingBaselineVersion
+                || updatedAt < snapshot.updatedAt()
                 || (updatedAt == snapshot.updatedAt() && snapshot.fullConfig())
                 || responseTimeout == 0
                 || maxBodySize == 0
@@ -80,13 +86,14 @@ public final class SidequestWatchlist {
                 maxInflight);
         // A full config at the same version as a delta can repair missed updates.
         snapshot = new Snapshot(updatedAt, true, enabled.getAsBoolean(), Set.copyOf(ips), settings);
+        missingBaselineVersion = 0;
         return true;
     }
 
     public synchronized IpChangeResult applyIpChanges(JsonObject event) {
         Snapshot current = snapshot;
         long updatedAt = positiveInteger(event.get("updatedAt"));
-        if (updatedAt <= current.updatedAt()) {
+        if (updatedAt <= Math.max(current.updatedAt(), missingBaselineVersion)) {
             return IpChangeResult.IGNORED;
         }
 
@@ -96,6 +103,8 @@ public final class SidequestWatchlist {
             return IpChangeResult.IGNORED;
         }
         if (current.updatedAt() == 0) {
+            // A full config must cover the deltas we could not apply without a baseline.
+            missingBaselineVersion = updatedAt;
             return IpChangeResult.MISSING_BASELINE;
         }
 

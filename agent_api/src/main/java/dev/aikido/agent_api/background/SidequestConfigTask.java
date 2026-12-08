@@ -49,7 +49,7 @@ final class SidequestConfigTask implements Runnable {
 
     @Override
     public void run() {
-        if (watchlist.isEnabled() || nanoTime.getAsLong() - nextPollAt >= 0) {
+        if (watchlist.isEnabled() || watchlist.needsBaselineRefresh() || nanoTime.getAsLong() - nextPollAt >= 0) {
             refresh();
         }
     }

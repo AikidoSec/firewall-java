@@ -139,6 +139,41 @@ class SidequestConfigTaskTest {
     }
 
     @Test
+    void pollsAtTheNormalCadenceUntilTheMissingBaselineIsRecovered() {
+        var olderConfig =
+                JsonParser.parseString("{\"enabled\":false,\"updatedAt\":2}").getAsJsonObject();
+        var currentConfig =
+                JsonParser.parseString("{\"enabled\":false,\"updatedAt\":3}").getAsJsonObject();
+        String newerDelta = """
+                {"updatedAt":3,"added":["192.0.2.3"],"removed":[]}
+                """;
+        when(api.fetchSidequestConfig())
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(olderConfig))
+                .thenReturn(Optional.of(currentConfig));
+        when(watchlist.applyIpChanges(any())).thenReturn(IpChangeResult.MISSING_BASELINE);
+        when(watchlist.needsBaselineRefresh()).thenReturn(true, false);
+        when(watchlist.applyConfig(currentConfig)).thenReturn(true);
+        task.start();
+        task.onIpsChanged(IP_DELTA);
+        task.onIpsChanged(newerDelta);
+
+        var refresh = ArgumentCaptor.forClass(Runnable.class);
+        verify(scheduler).schedule(refresh.capture(), eq(TimeUnit.SECONDS.toNanos(9)), eq(TimeUnit.NANOSECONDS));
+        nanoTime.set(TimeUnit.SECONDS.toNanos(9));
+        refresh.getValue().run();
+
+        nanoTime.set(TimeUnit.SECONDS.toNanos(60));
+        task.run();
+        nanoTime.set(TimeUnit.SECONDS.toNanos(120));
+        task.run();
+
+        verify(api, times(3)).fetchSidequestConfig();
+        verify(watchlist).applyConfig(olderConfig);
+        verify(watchlist).applyConfig(currentConfig);
+    }
+
+    @Test
     void configEventsDoNotWaitForAnInProgressFetch() throws Exception {
         var fetchStarted = new CountDownLatch(1);
         var finishFetch = new CountDownLatch(1);
