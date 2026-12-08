@@ -9,11 +9,15 @@ import dev.aikido.agent.wrappers.sidequest.SidequestFormTestSupport;
 import dev.aikido.agent_api.background.cloud.api.ReportingApiHTTP;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.sidequest.Sidequest;
+import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.servlet.Filter;
 import javax.servlet.ReadListener;
 import javax.servlet.ServletInputStream;
@@ -29,6 +33,36 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.filter.RequestContextFilter;
 
 class SpringMVCJavaxSidequestTest extends SidequestFormTestSupport {
+    @Test
+    void emptyFormStillAllowsTheApplicationToUseItsReader() throws Exception {
+        var request = new MockHttpServletRequest("POST", "/empty") {
+            private boolean inputStreamOpened;
+
+            @Override
+            public ServletInputStream getInputStream() {
+                inputStreamOpened = true;
+                return super.getInputStream();
+            }
+
+            @Override
+            public BufferedReader getReader() throws UnsupportedEncodingException {
+                if (inputStreamOpened) {
+                    throw new IllegalStateException("getInputStream() has already been called");
+                }
+                return super.getReader();
+            }
+        };
+        request.setContentType(CONTENT_TYPE);
+        request.setContent(new byte[0]);
+        request.setRemoteAddr("127.0.0.1");
+
+        instrumentedFilter().doFilter(request, new MockHttpServletResponse(), (req, res) -> {
+            assertInstanceOf(JavaxSidequestRequest.class, req);
+            assertEquals(-1, req.getReader().read());
+        });
+        assertEquals(1, submissionCount());
+    }
+
     @Test
     void passesReplayedRequestToSpring() throws Exception {
         var filter = instrumentedFilter();
@@ -59,6 +93,35 @@ class SpringMVCJavaxSidequestTest extends SidequestFormTestSupport {
     }
 
     @Test
+    void parameterCollectionFailureKeepsTheReplayAndQueryAvailable() throws Exception {
+        byte[] bytes = FORM.getBytes(StandardCharsets.UTF_8);
+        var request = new MockHttpServletRequest("POST", "/form") {
+            private final ServletInputStream stream = new FormInputStream(bytes);
+
+            @Override
+            public ServletInputStream getInputStream() {
+                return stream;
+            }
+
+            @Override
+            public Map<String, String[]> getParameterMap() {
+                throw new IllegalStateException("Test parameter parsing failure");
+            }
+        };
+        request.setRemoteAddr("127.0.0.1");
+        request.setContentType(CONTENT_TYPE);
+        request.setContent(bytes);
+        request.setQueryString("source=home");
+
+        instrumentedFilter().doFilter(request, new MockHttpServletResponse(), (req, res) -> {
+            assertInstanceOf(JavaxSidequestRequest.class, req);
+            assertEquals(List.of("home"), Context.get().getQuery().get("source"));
+            assertArrayEquals(bytes, req.getInputStream().readAllBytes());
+        });
+        assertEquals(1, submissionCount());
+    }
+
+    @Test
     void decoyWriteFailureAfterResetDoesNotRunTheApplication() throws Exception {
         Sidequest.useApi(new ReportingApiHTTP("", 1, null) {
             @Override
@@ -68,14 +131,39 @@ class SpringMVCJavaxSidequestTest extends SidequestFormTestSupport {
                         """).getAsJsonObject();
             }
         });
-        var request = new MockHttpServletRequest("GET", "/decoy");
+        var request = new MockHttpServletRequest("POST", "/decoy") {
+            @Override
+            public ServletInputStream getInputStream() {
+                return fail("Generic decoy tried to read the body");
+            }
+
+            @Override
+            public Map<String, String[]> getParameterMap() {
+                return fail("Generic decoy tried to parse the body");
+            }
+        };
         request.setRemoteAddr("127.0.0.1");
+        request.setContentType(CONTENT_TYPE);
+        request.addHeader("Content-Encoding", "gzip");
+        request.setQueryString("source=caf%C3%A9&source=home");
         var writes = new AtomicInteger();
+        var reportedStatus = new AtomicInteger();
+        var reportedQuery = new AtomicReference<List<String>>();
         var response = new MockHttpServletResponse() {
             @Override
             public ServletOutputStream getOutputStream() {
                 writes.incrementAndGet();
                 return new FormOutputStream();
+            }
+
+            @Override
+            public int getStatus() {
+                int status = super.getStatus();
+                if (Context.get() != null) {
+                    reportedStatus.set(status);
+                    reportedQuery.set(Context.get().getQuery().get("source"));
+                }
+                return status;
             }
         };
         response.addHeader("X-Content-Type-Options", "nosniff");
@@ -84,6 +172,8 @@ class SpringMVCJavaxSidequestTest extends SidequestFormTestSupport {
 
         assertEquals(1, writes.get());
         assertEquals(500, response.getStatus());
+        assertEquals(500, reportedStatus.get());
+        assertEquals(List.of("café", "home"), reportedQuery.get());
         assertTrue(response.isCommitted());
         assertEquals(0, response.getContentAsByteArray().length);
         assertNull(response.getHeader("X-Decoy"));
