@@ -124,6 +124,22 @@ public final class Sidequest {
             String contentType,
             FormBody formBody,
             Supplier<Charset> formCharset) {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(settings.responseTimeoutMs());
+        return tryRequest(settings, context, path, method, contentType, formBody, formCharset, deadline);
+    }
+
+    public static Decoy tryRequest(
+            SidequestWatchlist.Settings settings,
+            ContextObject context,
+            String path,
+            String method,
+            String contentType,
+            FormBody formBody,
+            Supplier<Charset> formCharset,
+            long deadline) {
+        if (expired(deadline)) {
+            return null;
+        }
         int current;
         do {
             current = inflight.get();
@@ -132,7 +148,6 @@ public final class Sidequest {
             }
         } while (!inflight.compareAndSet(current, current + 1));
 
-        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(settings.responseTimeoutMs());
         Runnable restore = Context.openAsyncScope(null, false);
         try {
             String ip = context.getRemoteAddress();
