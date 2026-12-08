@@ -10,7 +10,6 @@ import dev.aikido.agent_api.background.cloud.api.ReportingApiHTTP;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
-
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
@@ -18,13 +17,19 @@ public class RealtimeSSETask extends Thread {
     private static final Logger logger = LogManager.getLogger(RealtimeSSETask.class);
     private final RealtimeSSEAPI realtimeSSEApi;
     private final ReportingApiHTTP reportingApi;
+    private final SidequestConfigTask sidequest;
     private Optional<Long> configLastUpdatedAt;
     private Optional<Long> lastConfigRefreshStartedAt = Optional.empty();
 
     public RealtimeSSETask(RealtimeSSEAPI realtimeSSEApi, ReportingApiHTTP reportingApi) {
+        this(realtimeSSEApi, reportingApi, null);
+    }
+
+    RealtimeSSETask(RealtimeSSEAPI realtimeSSEApi, ReportingApiHTTP reportingApi, SidequestConfigTask sidequest) {
         super("RealtimeSSETask");
         this.realtimeSSEApi = realtimeSSEApi;
         this.reportingApi = reportingApi;
+        this.sidequest = sidequest;
         this.configLastUpdatedAt = Optional.empty();
         setDaemon(true);
     }
@@ -36,8 +41,15 @@ public class RealtimeSSETask extends Thread {
 
     public synchronized void onEvent(SSEParser.Event event) {
         logger.trace("SSE event received: %s", event.event());
+        if (sidequest != null && "sidequest-ips-changed".equals(event.event())) {
+            sidequest.onIpsChanged(event.data());
+            return;
+        }
         if (!"config-updated".equals(event.event())) {
             return;
+        }
+        if (sidequest != null) {
+            sidequest.onConfigUpdated();
         }
 
         long configUpdatedAt;
