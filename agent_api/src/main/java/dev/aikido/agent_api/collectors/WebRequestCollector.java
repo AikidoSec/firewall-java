@@ -35,8 +35,7 @@ public final class WebRequestCollector {
         return report(newContext, true);
     }
 
-    /** Run entry checks before deciding whether this request will be counted as app traffic. */
-    public static Res checkRequest(ContextObject newContext) {
+    public static Res reportWithoutCounting(ContextObject newContext) {
         return report(newContext, false);
     }
 

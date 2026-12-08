@@ -115,7 +115,7 @@ public class SpringMVCJakartaWrapper implements Wrapper {
             // Keep the request state within this filter invocation.
             restoreRequestScope = Context.openAsyncScope(null, false);
             // The collector's entry checks use metadata; form parameters are filled in after the lookup.
-            WebRequestCollector.Res res = WebRequestCollector.checkRequest(contextObject);
+            WebRequestCollector.Res res = WebRequestCollector.reportWithoutCounting(contextObject);
             if (res != null) {
                 WebRequestCollector.countRequest(contextObject);
                 logger.trace("Writing a new response");
