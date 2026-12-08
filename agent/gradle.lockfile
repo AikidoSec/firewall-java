@@ -34,6 +34,7 @@ io.projectreactor.netty:reactor-netty-http:1.2.18=compileClasspath
 io.projectreactor:reactor-core:3.7.19=compileClasspath
 jakarta.servlet:jakarta.servlet-api:6.1.0=compileClasspath
 javax.servlet:javax.servlet-api:4.0.1=compileClasspath,testCompileClasspath,testRuntimeClasspath
+net.bytebuddy:byte-buddy-agent:1.12.22=testCompileClasspath,testRuntimeClasspath
 net.bytebuddy:byte-buddy:1.18.11=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
 org.apache.tomcat.embed:tomcat-embed-core:10.1.43=testCompileClasspath,testRuntimeClasspath
 org.apache.tomcat:tomcat-annotations-api:10.1.43=testCompileClasspath,testRuntimeClasspath

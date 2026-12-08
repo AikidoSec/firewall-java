@@ -1,5 +1,7 @@
 package dev.aikido.agent.wrappers.javalin;
 
+import static net.bytebuddy.matcher.ElementMatchers.*;
+
 import dev.aikido.agent.wrappers.Wrapper;
 import dev.aikido.agent_api.collectors.WebResponseCollector;
 import dev.aikido.agent_api.context.Context;
@@ -8,7 +10,6 @@ import net.bytebuddy.asm.Advice;
 import net.bytebuddy.description.method.MethodDescription;
 import net.bytebuddy.description.type.TypeDescription;
 import net.bytebuddy.matcher.ElementMatcher;
-import static net.bytebuddy.matcher.ElementMatchers.*;
 
 public class JavalinContextClearWrapper implements Wrapper {
 
@@ -24,7 +25,7 @@ public class JavalinContextClearWrapper implements Wrapper {
 
     @Override
     public ElementMatcher<? super TypeDescription> getTypeMatcher() {
-        return nameContains("io.javalin.jetty.JavalinJettyServlet");
+        return named("io.javalin.http.servlet.JavalinServlet");
     }
 
     public static class JavalinContextClearAdvice {
@@ -32,9 +33,14 @@ public class JavalinContextClearWrapper implements Wrapper {
         public static void before() {
             Context.reset();
         }
-        @Advice.OnMethodExit(suppress = Throwable.class)
+
+        @Advice.OnMethodExit(onThrowable = Throwable.class, suppress = Throwable.class)
         public static void after(@Advice.Argument(1) HttpServletResponse response) {
-            WebResponseCollector.report(response.getStatus());
+            try {
+                WebResponseCollector.report(response.getStatus());
+            } finally {
+                Context.reset();
+            }
         }
     }
 }
