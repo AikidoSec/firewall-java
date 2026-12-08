@@ -47,6 +47,7 @@ class ReplayStreamTest {
             }
         });
         original.listener.onAllDataRead();
+        original.listener.onAllDataRead();
         assertEquals("data complete", callbacks.toString());
     }
 

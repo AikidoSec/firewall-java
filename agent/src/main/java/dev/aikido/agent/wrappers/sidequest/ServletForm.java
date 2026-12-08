@@ -1,5 +1,7 @@
 package dev.aikido.agent.wrappers.sidequest;
 
+import dev.aikido.agent_api.context.SpringMVCContextObject;
+import dev.aikido.agent_api.helpers.logging.LogManager;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -17,11 +19,9 @@ import java.util.function.Supplier;
 public final class ServletForm {
     private final ByteArrayOutputStream prefix = new ByteArrayOutputStream();
     private byte[] fullBody;
-    private boolean started;
     private boolean complete;
 
     public byte[] read(InputStream stream, int length, long deadline) throws IOException {
-        started = true;
         byte[] buffer = new byte[Math.min(length, 4096)];
         while (prefix.size() < length && deadline - System.nanoTime() > 0) {
             // Servlet isReady() is only meaningful after a nonblocking ReadListener has been installed.
@@ -42,10 +42,6 @@ public final class ServletForm {
         return fullBody;
     }
 
-    public boolean started() {
-        return started;
-    }
-
     public boolean complete() {
         return complete;
     }
@@ -58,13 +54,34 @@ public final class ServletForm {
         if (!parseBody) {
             return containerParameters.get();
         }
+        Charset charset = charset(encoding);
         byte[] formBody = body.get();
         Map<String, List<String>> fields = new LinkedHashMap<>();
         // Keep the container's query decoding. The original stream has already been read, so add the replayed form.
         containerParameters.get().forEach((name, values) -> fields.put(name, new ArrayList<>(List.of(values))));
-        Charset charset = encoding == null ? StandardCharsets.ISO_8859_1 : Charset.forName(encoding);
         addParameters(fields, new String(formBody, charset), charset);
         return parameterMap(fields);
+    }
+
+    public static Charset charset(String encoding) {
+        return encoding == null ? StandardCharsets.ISO_8859_1 : Charset.forName(encoding);
+    }
+
+    public static void collectParameters(
+            SpringMVCContextObject context, String query, Supplier<Map<String, String[]>> parameters) {
+        if (parameters != null) {
+            try {
+                context.setRequestParameters(parameters.get());
+                return;
+            } catch (RuntimeException e) {
+                LogManager.getLogger(ServletForm.class).debug("Could not collect servlet form parameters: %s", e);
+            }
+        }
+        // Servlet has no query-only parameter API or connector charset accessor. Use best-effort UTF-8
+        // decoding for scanning when the form is unread or unavailable.
+        Map<String, List<String>> fields = new LinkedHashMap<>();
+        addParameters(fields, query, StandardCharsets.UTF_8);
+        context.setRequestParameters(parameterMap(fields));
     }
 
     public byte[] readRemaining(InputStream stream) throws IOException {

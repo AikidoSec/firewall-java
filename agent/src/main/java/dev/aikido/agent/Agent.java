@@ -8,14 +8,18 @@ import static dev.aikido.agent_api.vulnerabilities.sql_injection.WasmSQLInterfac
 
 import dev.aikido.agent.bootstrap.ForkJoinContextBridgeInstaller;
 import dev.aikido.agent.wrappers.*;
+import dev.aikido.agent.wrappers.sidequest.DecoyWriteResult;
+import dev.aikido.agent.wrappers.sidequest.ServletForm;
 import dev.aikido.agent_api.Config;
 import dev.aikido.agent_api.helpers.env.BlockingEnv;
 import dev.aikido.agent_api.helpers.env.BooleanEnv;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
+import dev.aikido.agent_api.sidequest.Sidequest;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import java.io.File;
 import java.lang.instrument.Instrumentation;
+import java.security.ProtectionDomain;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -23,6 +27,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.WeakHashMap;
 import net.bytebuddy.agent.builder.AgentBuilder;
+import net.bytebuddy.description.type.TypeDescription;
 import net.bytebuddy.dynamic.ClassFileLocator;
 import net.bytebuddy.dynamic.loading.ClassInjector;
 import net.bytebuddy.matcher.ElementMatcher;
@@ -105,25 +110,37 @@ public class Agent {
                         auxiliaryTypes.addAll(wrapper.getAuxiliaryTypes());
                     }
                 }
-                if (!auxiliaryTypes.isEmpty()
-                        && loader != null
-                        && loader != Agent.class.getClassLoader()
-                        && !failedAdapterLoaders.contains(loader)) {
-                    // Framework-specific adapters must link against the application's servlet or reactive API.
-                    try {
-                        new ClassInjector.UsingReflection(loader, domain)
-                                .injectRaw(
-                                        auxiliaryTypes,
-                                        ClassFileLocator.ForClassLoader.of(Agent.class.getClassLoader()));
-                    } catch (RuntimeException | LinkageError e) {
-                        if (failedAdapterLoaders.add(loader)) {
-                            logger.warn(
-                                    "Sidequest disabled for the classloader of %s: %s", type.getName(), e.toString());
-                        }
-                    }
+                if (!auxiliaryTypes.isEmpty() && loader != null && loader != Agent.class.getClassLoader()) {
+                    injectRequestAdapters(type, loader, domain, auxiliaryTypes);
                 }
                 return advice.transform(builder, type, loader, module, domain);
             };
+        }
+
+        private static void injectRequestAdapters(
+                TypeDescription type, ClassLoader loader, ProtectionDomain domain, Set<String> auxiliaryTypes) {
+            if (failedAdapterLoaders.contains(loader)) {
+                return;
+            }
+            try {
+                // The adapters link against the app's servlet API and share the agent's Sidequest state.
+                // A loader that cannot see those agent classes cannot use these adapters.
+                for (Class<?> dependency :
+                        List.of(Agent.class, Sidequest.class, ServletForm.class, DecoyWriteResult.class)) {
+                    if (Class.forName(dependency.getName(), false, loader) != dependency) {
+                        throw new IllegalStateException("Different class definition for " + dependency.getName());
+                    }
+                }
+                if (!ClassInjector.UsingReflection.isAvailable()) {
+                    throw new IllegalStateException("Byte Buddy reflection injection is unavailable");
+                }
+                new ClassInjector.UsingReflection(loader, domain)
+                        .injectRaw(auxiliaryTypes, ClassFileLocator.ForClassLoader.of(Agent.class.getClassLoader()));
+            } catch (ClassNotFoundException | RuntimeException | LinkageError e) {
+                if (failedAdapterLoaders.add(loader)) {
+                    logger.warn("Sidequest disabled for the classloader of %s: %s", type.getName(), e.toString());
+                }
+            }
         }
     }
 

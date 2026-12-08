@@ -2,15 +2,24 @@ package dev.aikido.agent.wrappers.sidequest;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.aikido.agent.wrappers.spring.SpringMVCJakartaWrapper;
 import dev.aikido.agent_api.background.cloud.api.ReportingApiHTTP;
+import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.SpringMVCContextObject;
 import dev.aikido.agent_api.sidequest.Sidequest;
 import dev.aikido.agent_api.storage.SidequestWatchlist.Settings;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletInputStream;
+import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponseWrapper;
 import java.io.IOException;
 import java.net.Socket;
 import java.net.URI;
@@ -21,26 +30,104 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import net.bytebuddy.ByteBuddy;
+import net.bytebuddy.asm.Advice;
+import net.bytebuddy.dynamic.loading.ClassLoadingStrategy;
+import net.bytebuddy.implementation.SuperMethodCall;
 import org.apache.catalina.startup.Tomcat;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-class JakartaSidequestRequestTest {
+class JakartaSidequestRequestTest extends SidequestFormTestSupport {
+    @Test
+    void reportsFailedDecoyTakeoverWithQueryParametersWithoutReadingTheBody(@TempDir Path directory) throws Exception {
+        Sidequest.useApi(new ReportingApiHTTP("", 1, null) {
+            @Override
+            public JsonObject fetchSidequestResponse(Object payload, long deadline) {
+                return JsonParser.parseString("""
+                        {"kind":"decoy","status":202,"bodyBase64":"ZGVjb3k="}
+                        """).getAsJsonObject();
+            }
+        });
+        var filter = instrumentedFilter();
+        var writes = new AtomicInteger();
+        var applicationCalls = new AtomicInteger();
+        var reportedStatus = new AtomicInteger();
+        var reportedQuery = new AtomicReference<List<String>>();
+        Tomcat tomcat = localTomcat(directory);
+        var context = tomcat.addContext("", directory.toString());
+        Tomcat.addServlet(context, "decoy", new HttpServlet() {
+            @Override
+            protected void doPost(HttpServletRequest request, HttpServletResponse response)
+                    throws IOException, ServletException {
+                var unreadForm = new HttpServletRequestWrapper(request) {
+                    @Override
+                    public ServletInputStream getInputStream() {
+                        return fail("Generic decoy tried to read the body");
+                    }
+
+                    @Override
+                    public Map<String, String[]> getParameterMap() {
+                        return fail("Generic decoy tried to parse the body");
+                    }
+                };
+                var failingResponse = new HttpServletResponseWrapper(response) {
+                    @Override
+                    public ServletOutputStream getOutputStream() throws IOException {
+                        writes.incrementAndGet();
+                        throw new IOException("Test write failure");
+                    }
+
+                    @Override
+                    public int getStatus() {
+                        int status = super.getStatus();
+                        reportedStatus.set(status);
+                        reportedQuery.set(Context.get().getQuery().get("source"));
+                        return status;
+                    }
+                };
+                filter.doFilterInternal(unreadForm, failingResponse, (req, res) -> applicationCalls.incrementAndGet());
+            }
+        });
+        context.addServletMappingDecoded("/decoy", "decoy");
+        try {
+            tomcat.start();
+            var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:"
+                            + tomcat.getConnector().getLocalPort() + "/decoy?source=caf%C3%A9&source=home"))
+                    .timeout(Duration.ofSeconds(5))
+                    .header("Content-Type", CONTENT_TYPE)
+                    .header("Content-Encoding", "gzip")
+                    .POST(HttpRequest.BodyPublishers.ofString(FORM))
+                    .build();
+            var response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+            assertEquals(500, response.statusCode());
+            assertEquals("", response.body());
+            assertEquals(1, writes.get());
+            assertEquals(0, applicationCalls.get());
+            assertEquals(500, reportedStatus.get());
+            assertEquals(List.of("café", "home"), reportedQuery.get());
+        } finally {
+            tomcat.stop();
+            tomcat.destroy();
+        }
+    }
+
     @Test
     void readsAndReplaysARealServletFormAndPreservesPreviouslyParsedParameters(@TempDir Path directory)
             throws Exception {
-        Tomcat tomcat = new Tomcat();
-        tomcat.setBaseDir(directory.toString());
-        tomcat.setPort(0);
-        tomcat.getConnector().setProperty("address", "127.0.0.1");
+        Tomcat tomcat = localTomcat(directory);
         tomcat.getConnector().setURIEncoding("ISO-8859-1");
         var context = tomcat.addContext("", directory.toString());
         var submitted = new AtomicInteger();
+        var submittedChallenge = new AtomicReference<String>();
         var lookupFinished = new CountDownLatch(1);
+        var filter = instrumentedFilter();
         Tomcat.addServlet(context, "form", new HttpServlet() {
             @Override
             protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
@@ -53,7 +140,16 @@ class JakartaSidequestRequestTest {
             }
 
             @Override
-            protected void doPost(HttpServletRequest request, HttpServletResponse response) throws IOException {
+            protected void doPost(HttpServletRequest request, HttpServletResponse response)
+                    throws IOException, ServletException {
+                if (request.getRequestURI().equals("/empty")) {
+                    filter.doFilterInternal(request, response, (req, res) -> {
+                        assertInstanceOf(JakartaSidequestRequest.class, req);
+                        assertEquals(-1, req.getReader().read());
+                        res.getWriter().write("empty");
+                    });
+                    return;
+                }
                 boolean parsedEarlier = request.getRequestURI().equals("/parsed");
                 if (parsedEarlier) {
                     request.getParameterMap();
@@ -72,7 +168,7 @@ class JakartaSidequestRequestTest {
                         && JakartaSidequestRequest.writeDecoy(response, decoy) != DecoyWriteResult.NOT_STARTED) {
                     return;
                 }
-                HttpServletRequest applicationRequest = replay.started() ? replay : request;
+                HttpServletRequest applicationRequest = replay.acquiredInputStream() ? replay : request;
                 if (request.getRequestURI().equals("/split")) {
                     lookupFinished.countDown();
                 }
@@ -98,6 +194,9 @@ class JakartaSidequestRequestTest {
             @Override
             public JsonObject submitSidequestForm(Object payload, long deadline) {
                 submitted.incrementAndGet();
+                var fields = new Gson().toJsonTree(payload).getAsJsonObject().getAsJsonObject("bodyFields");
+                submittedChallenge.set(
+                        fields.has("challenge") ? fields.get("challenge").getAsString() : null);
                 return null;
             }
         });
@@ -127,10 +226,44 @@ class JakartaSidequestRequestTest {
             assertEquals(1, submitted.get());
             assertSplitBodyReachesApp(port, body, lookupFinished);
             assertEquals(1, submitted.get());
+            String latin1Body = "challenge=caf%E9";
+            assertTrue(postFormTogether(port, latin1Body).endsWith("\r\n\r\ncafé\ncafé\n" + latin1Body + "\n"));
+            assertEquals("café", submittedChallenge.get());
+            assertEquals(2, submitted.get());
+            assertEquals("empty", postForm(client, url + "/empty", ""));
+            assertEquals(3, submitted.get());
         } finally {
             Sidequest.useApi(null);
             tomcat.stop();
             tomcat.destroy();
+        }
+    }
+
+    private static Tomcat localTomcat(Path directory) {
+        Tomcat tomcat = new Tomcat();
+        tomcat.setBaseDir(directory.toString());
+        tomcat.setPort(0);
+        tomcat.getConnector().setProperty("address", "127.0.0.1");
+        return tomcat;
+    }
+
+    private static JakartaFilterFixture instrumentedFilter() throws ReflectiveOperationException {
+        return new ByteBuddy()
+                .subclass(JakartaFilterFixture.class)
+                .method(new SpringMVCJakartaWrapper().getMatcher())
+                .intercept(
+                        Advice.to(SpringMVCJakartaWrapper.SpringMVCAdvice.class).wrap(SuperMethodCall.INSTANCE))
+                .make()
+                .load(JakartaFilterFixture.class.getClassLoader(), ClassLoadingStrategy.Default.WRAPPER)
+                .getLoaded()
+                .getConstructor()
+                .newInstance();
+    }
+
+    public static class JakartaFilterFixture {
+        public void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+                throws IOException, ServletException {
+            chain.doFilter(request, response);
         }
     }
 

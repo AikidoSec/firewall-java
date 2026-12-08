@@ -21,7 +21,6 @@ class ServletFormTest {
 
         var form = new ServletForm();
         assertNull(form.read(source, bytes.length, System.nanoTime() + TimeUnit.SECONDS.toNanos(5)));
-        assertTrue(form.started());
         assertFalse(form.complete());
         assertEquals(8, form.bufferedLength());
         assertArrayEquals(bytes, form.readRemaining(source));

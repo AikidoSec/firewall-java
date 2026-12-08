@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URLDecoder;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.HashMap;
@@ -22,6 +23,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 public final class Sidequest {
@@ -92,6 +94,15 @@ public final class Sidequest {
 
     public static Decoy tryRequest(
             SidequestWatchlist.Settings settings, ContextObject context, String path, FormBody formBody) {
+        return tryRequest(settings, context, path, formBody, () -> StandardCharsets.UTF_8);
+    }
+
+    public static Decoy tryRequest(
+            SidequestWatchlist.Settings settings,
+            ContextObject context,
+            String path,
+            FormBody formBody,
+            Supplier<Charset> formCharset) {
         int current;
         do {
             current = inflight.get();
@@ -117,11 +128,12 @@ public final class Sidequest {
                 if (continuationId == null || continuationId.isEmpty() || allowedFields == null) {
                     return null;
                 }
+                Charset charset = formCharset.get();
                 byte[] body = formBody.read(settings.maxBodySizeBytes(), deadline);
                 if (body == null || body.length > settings.maxBodySizeBytes() || expired(deadline)) {
                     return null;
                 }
-                Map<String, String> fields = extractFormFields(body, allowedFields);
+                Map<String, String> fields = extractFormFields(body, allowedFields, charset);
                 if (fields == null || expired(deadline)) {
                     return null;
                 }
@@ -165,19 +177,19 @@ public final class Sidequest {
         return fields;
     }
 
-    private static Map<String, String> extractFormFields(byte[] bytes, Set<String> allowed) {
+    private static Map<String, String> extractFormFields(byte[] bytes, Set<String> allowed, Charset charset) {
         Map<String, String> fields = new HashMap<>();
-        for (String pair : new String(bytes, StandardCharsets.UTF_8).split("&")) {
+        for (String pair : new String(bytes, charset).split("&")) {
             if (pair.isEmpty()) {
                 continue;
             }
             String[] parts = pair.split("=", 2);
-            String name = URLDecoder.decode(parts[0], StandardCharsets.UTF_8);
+            String name = URLDecoder.decode(parts[0], charset);
             if (allowed.contains(name)) {
                 if (fields.containsKey(name)) {
                     return null;
                 }
-                fields.put(name, parts.length == 2 ? URLDecoder.decode(parts[1], StandardCharsets.UTF_8) : "");
+                fields.put(name, parts.length == 2 ? URLDecoder.decode(parts[1], charset) : "");
             }
         }
         return fields;
