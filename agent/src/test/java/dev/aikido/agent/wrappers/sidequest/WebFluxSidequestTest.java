@@ -11,9 +11,11 @@ import dev.aikido.agent_api.sidequest.Sidequest;
 import dev.aikido.agent_api.storage.SidequestWatchlist.Settings;
 import java.net.InetSocketAddress;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
@@ -30,6 +32,74 @@ import reactor.core.publisher.Sinks;
 import reactor.core.scheduler.Schedulers;
 
 class WebFluxSidequestTest {
+    @Test
+    void usesTheConfiguredConcurrencyLimitInsteadOfAnEightWorkerCeiling() throws Exception {
+        int limit = 9;
+        var lookupsStarted = new CountDownLatch(limit);
+        var releaseLookups = new CountDownLatch(1);
+        var lookups = new AtomicInteger();
+        var appCalls = new AtomicInteger();
+        var settings = new Settings(10_000, 32768, limit);
+        var address = new InetSocketAddress("127.0.0.1", 1234);
+        var handler = new HttpWebHandlerAdapter(exchange -> {
+            appCalls.incrementAndGet();
+            return Mono.empty();
+        });
+        Sidequest.useApi(new ReportingApiHTTP("", 1, null) {
+            @Override
+            public JsonObject fetchSidequestResponse(Object payload, long deadline) {
+                lookups.incrementAndGet();
+                lookupsStarted.countDown();
+                try {
+                    assertTrue(releaseLookups.await(5, TimeUnit.SECONDS));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return null;
+                }
+                return JsonParser.parseString("{\"kind\":\"decoy\",\"status\":202}")
+                        .getAsJsonObject();
+            }
+        });
+        var pending = new ArrayList<CompletableFuture<Void>>();
+        try {
+            for (int i = 0; i < limit; i++) {
+                var context =
+                        new SpringWebfluxContextObject("GET", "/decoy", address, new HashMap<>(), Map.of(), Map.of());
+                pending.add(WebFluxSidequest.handle(
+                                handler,
+                                MockServerHttpRequest.get("/decoy").build(),
+                                new MockServerHttpResponse(),
+                                context,
+                                "/decoy",
+                                settings)
+                        .toFuture());
+            }
+            assertTrue(lookupsStarted.await(5, TimeUnit.SECONDS), "The ninth lookup never reached the API");
+
+            var context = new SpringWebfluxContextObject("GET", "/decoy", address, new HashMap<>(), Map.of(), Map.of());
+            var request = MockServerHttpRequest.get("/decoy").build();
+            WebFluxSidequest.handle(handler, request, new MockServerHttpResponse(), context, "/decoy", settings)
+                    .block(Duration.ofSeconds(2));
+            assertEquals(limit, lookups.get());
+            assertEquals(1, appCalls.get());
+
+            releaseLookups.countDown();
+            for (var result : pending) {
+                result.get(5, TimeUnit.SECONDS);
+            }
+            var response = new MockServerHttpResponse();
+            WebFluxSidequest.handle(handler, request, response, context, "/decoy", settings)
+                    .block(Duration.ofSeconds(2));
+            assertEquals(202, response.getRawStatusCode());
+            assertEquals(limit + 1, lookups.get());
+            assertEquals(1, appCalls.get());
+        } finally {
+            releaseLookups.countDown();
+            pending.forEach(result -> result.cancel(true));
+            Sidequest.useApi(null);
+        }
+    }
+
     @Test
     void sharedPublisherDoesNotInstallTheResumedRequestContextForOtherSubscribers() throws Exception {
         var address = new InetSocketAddress("127.0.0.1", 1234);

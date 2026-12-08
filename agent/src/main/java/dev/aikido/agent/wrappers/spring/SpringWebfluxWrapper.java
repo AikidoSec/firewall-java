@@ -57,7 +57,8 @@ public class SpringWebfluxWrapper implements Wrapper {
 
     @Override
     public List<String> getAuxiliaryTypes() {
-        return List.of("dev.aikido.agent.wrappers.sidequest.WebFluxSidequest");
+        String adapter = "dev.aikido.agent.wrappers.sidequest.WebFluxSidequest";
+        return List.of(adapter, adapter + "$BodyReplay");
     }
 
     public record SkipOnWrapper(Mono<Void> newReturnValue) {}
@@ -92,8 +93,9 @@ public class SpringWebfluxWrapper implements Wrapper {
             }
 
             // Create context object :
+            var method = req.getMethod();
             ContextObject context = new SpringWebfluxContextObject(
-                    req.getMethod().toString(),
+                    method == null ? req.getMethodValue() : method.toString(),
                     req.getURI().toString(),
                     Objects.requireNonNull(req.getRemoteAddress()),
                     cookieMap,
@@ -101,8 +103,9 @@ public class SpringWebfluxWrapper implements Wrapper {
                     headers);
 
             // If the request gets blocked (e.g. IP Blocking), write a response here :
-            WebRequestCollector.Res zenResponse = WebRequestCollector.report(context);
+            WebRequestCollector.Res zenResponse = WebRequestCollector.reportWithoutCounting(context);
             if (zenResponse != null && res != null) {
+                WebRequestCollector.countRequest(context);
                 // Write message :
                 DataBufferFactory dataBufferFactory = res.bufferFactory();
                 DataBuffer dataBuffer = dataBufferFactory.wrap(zenResponse.msg().getBytes(StandardCharsets.UTF_8));
@@ -119,6 +122,7 @@ public class SpringWebfluxWrapper implements Wrapper {
                 return new SkipOnWrapper(WebFluxSidequest.handle(adapter, req, res, context, path, settings));
             }
 
+            WebRequestCollector.countRequest(context);
             return res; // Return to analyze status code in OnMethodExit.
         }
 

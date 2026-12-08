@@ -8,6 +8,8 @@ import com.google.gson.JsonParser;
 import dev.aikido.agent.wrappers.spring.SpringWebfluxWrapper;
 import dev.aikido.agent_api.background.cloud.api.ReportingApiHTTP;
 import dev.aikido.agent_api.sidequest.Sidequest;
+import dev.aikido.agent_api.storage.statistics.StatisticsStore;
+import java.io.ByteArrayInputStream;
 import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -95,43 +97,90 @@ class WebFluxSidequestHttpTest extends SidequestFormTestSupport {
             return exchange.getResponse().setComplete();
         });
 
+        long hitsBefore = StatisticsStore.getStatsRecord().requests().total();
         var get = request("/decoy", "GET", HttpRequest.BodyPublishers.noBody());
         assertDecoy(get, "decoy");
         assertEquals("5", get.headers().firstValue("Content-Length").orElseThrow());
         assertDecoy(request("/decoy", "HEAD", HttpRequest.BodyPublishers.noBody()), "");
         assertDecoy(request("/form", "POST", HttpRequest.BodyPublishers.ofString(FORM)), "decoy");
         assertEquals(1, submissions.get());
+        assertEquals(hitsBefore, StatisticsStore.getStatsRecord().requests().total());
     }
 
     @Test
-    void leavesNonPostFormsForTheApp() throws Exception {
+    void submitsNonPostFormsAndReplaysThemOnAMiss() throws Exception {
         var lookups = new AtomicInteger();
         var submissions = new AtomicInteger();
+        var lookupMethod = new AtomicReference<String>();
         Sidequest.useApi(new ReportingApiHTTP("", 1, null) {
             @Override
             public JsonObject fetchSidequestResponse(Object payload, long deadline) {
                 lookups.incrementAndGet();
+                lookupMethod.set(new Gson()
+                        .toJsonTree(payload)
+                        .getAsJsonObject()
+                        .get("method")
+                        .getAsString());
                 return json(FORM_ACTION);
             }
 
             @Override
             public JsonObject submitSidequestForm(Object payload, long deadline) {
                 submissions.incrementAndGet();
-                return json(DECOY);
+                return null;
             }
         });
         startServer(exchange -> {
-            assertFalse(exchange.getRequest() instanceof WebFluxSidequest);
+            assertInstanceOf(WebFluxSidequest.class, exchange.getRequest());
             return exchange.getResponse().writeWith(exchange.getRequest().getBody());
         });
 
-        for (String method : List.of("PUT", "PATCH")) {
+        long hitsBefore = StatisticsStore.getStatsRecord().requests().total();
+        for (String method : List.of("PUT", "PATCH", "PROPFIND")) {
             var response = request("/form", method, HttpRequest.BodyPublishers.ofString(FORM));
             assertEquals(200, response.statusCode(), method);
             assertEquals(FORM, response.body(), method);
+            assertEquals(method, lookupMethod.get());
         }
-        assertEquals(2, lookups.get());
-        assertEquals(0, submissions.get());
+        assertEquals(3, lookups.get());
+        assertEquals(3, submissions.get());
+        assertEquals(hitsBefore + 3, StatisticsStore.getStatsRecord().requests().total());
+    }
+
+    @Test
+    void submitsBoundedChunkedJsonAndStreamsOversizedBodiesToTheApp() throws Exception {
+        var submitted = new AtomicReference<JsonObject>();
+        var submissions = new AtomicInteger();
+        Sidequest.useApi(new ReportingApiHTTP("", 1, null) {
+            @Override
+            public JsonObject fetchSidequestResponse(Object payload, long deadline) {
+                return json(FORM_ACTION);
+            }
+
+            @Override
+            public JsonObject submitSidequestForm(Object payload, long deadline) {
+                submitted.set(new Gson().toJsonTree(payload).getAsJsonObject().getAsJsonObject("bodyFields"));
+                submissions.incrementAndGet();
+                return null;
+            }
+        });
+        startServer(exchange ->
+                exchange.getResponse().writeWith(exchange.getRequest().getBody()));
+
+        String small = "{\"challenge\":true}";
+        String oversized = "{\"challenge\":\"" + "a".repeat(48 * 1024) + "\"}";
+        for (String body : List.of(small, oversized)) {
+            var response = request(
+                    "/form",
+                    "PATCH",
+                    "application/json",
+                    HttpRequest.BodyPublishers.ofInputStream(
+                            () -> new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8))));
+            assertEquals(200, response.statusCode());
+            assertEquals(body, response.body());
+        }
+        assertEquals(json(small), submitted.get());
+        assertEquals(1, submissions.get());
     }
 
     @Test
@@ -201,8 +250,13 @@ class WebFluxSidequestHttpTest extends SidequestFormTestSupport {
     }
 
     private HttpResponse<String> request(String path, String method, HttpRequest.BodyPublisher body) throws Exception {
+        return request(path, method, CONTENT_TYPE, body);
+    }
+
+    private HttpResponse<String> request(String path, String method, String contentType, HttpRequest.BodyPublisher body)
+            throws Exception {
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + path))
-                .header("Content-Type", CONTENT_TYPE)
+                .header("Content-Type", contentType)
                 .timeout(Duration.ofSeconds(5))
                 .method(method, body)
                 .build();

@@ -26,6 +26,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -125,21 +126,14 @@ public final class Sidequest {
             FormBody formBody,
             Supplier<Charset> formCharset) {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(settings.responseTimeoutMs());
-        return tryRequest(settings, context, path, method, contentType, formBody, formCharset, deadline);
+        try (var attempt = reserveAttempt(settings)) {
+            return attempt == null
+                    ? null
+                    : attempt.resolve(context, path, method, contentType, formBody, formCharset, deadline);
+        }
     }
 
-    public static Decoy tryRequest(
-            SidequestWatchlist.Settings settings,
-            ContextObject context,
-            String path,
-            String method,
-            String contentType,
-            FormBody formBody,
-            Supplier<Charset> formCharset,
-            long deadline) {
-        if (expired(deadline)) {
-            return null;
-        }
+    public static Attempt reserveAttempt(SidequestWatchlist.Settings settings) {
         int current;
         do {
             current = inflight.get();
@@ -147,7 +141,56 @@ public final class Sidequest {
                 return null;
             }
         } while (!inflight.compareAndSet(current, current + 1));
+        return new Attempt(settings);
+    }
 
+    public static final class Attempt implements AutoCloseable {
+        private final SidequestWatchlist.Settings settings;
+        private final AtomicBoolean claimed = new AtomicBoolean();
+
+        private Attempt(SidequestWatchlist.Settings settings) {
+            this.settings = settings;
+        }
+
+        public Decoy resolve(
+                ContextObject context,
+                String path,
+                String method,
+                String contentType,
+                FormBody formBody,
+                Supplier<Charset> formCharset,
+                long deadline) {
+            if (!claimed.compareAndSet(false, true)) {
+                return null;
+            }
+            try {
+                return resolveRequest(context, path, method, contentType, formBody, formCharset, settings, deadline);
+            } finally {
+                inflight.decrementAndGet();
+            }
+        }
+
+        @Override
+        public void close() {
+            // Once resolution starts, its finally block owns the slot even if the caller cancels.
+            if (claimed.compareAndSet(false, true)) {
+                inflight.decrementAndGet();
+            }
+        }
+    }
+
+    private static Decoy resolveRequest(
+            ContextObject context,
+            String path,
+            String method,
+            String contentType,
+            FormBody formBody,
+            Supplier<Charset> formCharset,
+            SidequestWatchlist.Settings settings,
+            long deadline) {
+        if (expired(deadline)) {
+            return null;
+        }
         Runnable restore = Context.openAsyncScope(null, false);
         try {
             String ip = context.getRemoteAddress();
@@ -185,7 +228,6 @@ public final class Sidequest {
             return null;
         } finally {
             restore.run();
-            inflight.decrementAndGet();
         }
     }
 

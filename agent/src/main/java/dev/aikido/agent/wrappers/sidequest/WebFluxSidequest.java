@@ -1,6 +1,6 @@
 package dev.aikido.agent.wrappers.sidequest;
 
-import dev.aikido.agent_api.collectors.WebResponseCollector;
+import dev.aikido.agent_api.collectors.WebRequestCollector;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.helpers.logging.LogManager;
@@ -12,20 +12,21 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.Executor;
-import java.util.concurrent.SynchronousQueue;
-import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import org.reactivestreams.Subscription;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.http.server.reactive.ServerHttpRequestDecorator;
 import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.web.server.adapter.HttpWebHandlerAdapter;
+import reactor.core.publisher.BaseSubscriber;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
 import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 import reactor.netty.http.server.HttpServerRequest;
@@ -33,15 +34,15 @@ import reactor.netty.http.server.HttpServerRequest;
 public final class WebFluxSidequest extends ServerHttpRequestDecorator {
     private static final Logger logger = LogManager.getLogger(WebFluxSidequest.class);
     private static final ThreadLocal<Boolean> RESUMING = new ThreadLocal<>();
-    private static final int MAX_LOOKUP_THREADS = 8;
-    private static final Scheduler LOOKUP_SCHEDULER = Schedulers.fromExecutor(
-            new ThreadPoolExecutor(0, MAX_LOOKUP_THREADS, 60, TimeUnit.SECONDS, new SynchronousQueue<>(), work -> {
+    private static final Scheduler LOOKUP_SCHEDULER =
+            Schedulers.fromExecutorService(Executors.newCachedThreadPool(work -> {
                 Thread thread = new Thread(null, work, "zen-sidequest-webflux", 0, false);
                 thread.setDaemon(true);
                 thread.setContextClassLoader(WebFluxSidequest.class.getClassLoader());
                 return thread;
             }));
-    private volatile Flux<byte[]> replay;
+    private volatile BodyReplay replay;
+    private volatile boolean finished;
 
     private WebFluxSidequest(ServerHttpRequest request) {
         super(request);
@@ -61,23 +62,38 @@ public final class WebFluxSidequest extends ServerHttpRequestDecorator {
             SidequestWatchlist.Settings settings) {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(settings.responseTimeoutMs());
         WebFluxSidequest decorated = new WebFluxSidequest(request);
-        Mono<Sidequest.Decoy> lookup = Mono.fromCallable(() -> Sidequest.tryRequest(
-                        settings,
-                        context,
-                        path,
-                        context.getMethod(),
-                        request.getHeaders().getFirst("Content-Type"),
-                        decorated::readForm,
-                        () -> StandardCharsets.UTF_8,
-                        deadline))
-                .subscribeOn(LOOKUP_SCHEDULER)
-                .onErrorResume(error -> Mono.empty());
+        Mono<Sidequest.Decoy> lookup = Mono.defer(() -> {
+                    var attempt = Sidequest.reserveAttempt(settings);
+                    if (attempt == null) {
+                        return Mono.empty();
+                    }
+                    return Mono.using(
+                            () -> attempt,
+                            reserved -> Mono.fromCallable(() -> reserved.resolve(
+                                            context,
+                                            path,
+                                            context.getMethod(),
+                                            request.getHeaders().getFirst("Content-Type"),
+                                            decorated::readForm,
+                                            () -> StandardCharsets.UTF_8,
+                                            deadline))
+                                    .subscribeOn(LOOKUP_SCHEDULER),
+                            Sidequest.Attempt::close);
+                })
+                .onErrorResume(error -> {
+                    logger.debug(
+                            "WebFlux Sidequest lookup failed: %s",
+                            error.getClass().getName());
+                    return Mono.empty();
+                });
         Executor eventLoop = nettyEventLoop(request);
         if (eventLoop != null) {
             lookup = lookup.publishOn(Schedulers.fromExecutor(eventLoop));
         }
-        return lookup.flatMap(decoy -> writeDecoy(response, decoy, context).thenReturn(true))
+        return lookup.filter(decoy -> deadline - System.nanoTime() > 0)
+                .flatMap(decoy -> writeDecoy(response, decoy).thenReturn(true))
                 .switchIfEmpty(decorated.resume(adapter, response, context).thenReturn(false))
+                .doFinally(signal -> decorated.finish())
                 .then();
     }
 
@@ -100,6 +116,7 @@ public final class WebFluxSidequest extends ServerHttpRequestDecorator {
         return Mono.fromDirect(subscriber -> {
             Runnable restore = Context.openAsyncScope(context, false);
             try {
+                WebRequestCollector.countRequest(context);
                 Mono<Void> result;
                 RESUMING.set(true);
                 try {
@@ -115,31 +132,38 @@ public final class WebFluxSidequest extends ServerHttpRequestDecorator {
     }
 
     private byte[] readForm(int limit, long deadline) {
-        if (!HttpMethod.POST.equals(getMethod())) {
-            return null;
-        }
         long length = getHeaders().getContentLength();
         if (!Sidequest.canReadForm(
                 getHeaders().getFirst("Content-Type"), getHeaders().getFirst("Content-Encoding"), length, limit)) {
             return null;
         }
-        // The server frames this stream using the known, bounded Content-Length. Cache bytes rather than pooled buffers
-        // so the application's subscription can replay them even after a timed-out continuation.
-        long remaining = deadline - System.nanoTime();
-        if (remaining <= 0) {
+        if (deadline - System.nanoTime() <= 0) {
             return null;
         }
-        replay = super.getBody().map(WebFluxSidequest::copyAndRelease).cache();
-        byte[] body = replay.collect(ByteArrayOutputStream::new, ByteArrayOutputStream::writeBytes)
-                .map(ByteArrayOutputStream::toByteArray)
-                .block(Duration.ofNanos(remaining));
-        return body != null && body.length == length ? body : null;
+        var bodyReplay = new BodyReplay(limit);
+        replay = bodyReplay;
+        if (finished) {
+            return null;
+        }
+        super.getBody().subscribe(bodyReplay);
+        byte[] body = bodyReplay.inspected.asMono().block(Duration.ofNanos(Math.max(1, deadline - System.nanoTime())));
+        return body != null && (length < 0 || body.length == length) ? body : null;
     }
 
     @Override
     public Flux<DataBuffer> getBody() {
-        Flux<byte[]> body = replay;
-        return body == null ? super.getBody() : body.map(DefaultDataBufferFactory.sharedInstance::wrap);
+        BodyReplay body = replay;
+        return body == null
+                ? super.getBody()
+                : body.forApplication().map(DefaultDataBufferFactory.sharedInstance::wrap);
+    }
+
+    private void finish() {
+        finished = true;
+        BodyReplay body = replay;
+        if (body != null) {
+            body.cancel();
+        }
     }
 
     private static byte[] copyAndRelease(DataBuffer buffer) {
@@ -152,7 +176,7 @@ public final class WebFluxSidequest extends ServerHttpRequestDecorator {
         }
     }
 
-    private static Mono<Void> writeDecoy(ServerHttpResponse response, Sidequest.Decoy decoy, ContextObject context) {
+    private static Mono<Void> writeDecoy(ServerHttpResponse response, Sidequest.Decoy decoy) {
         response.setRawStatusCode(decoy.status());
         var headers = response.getHeaders();
         List.copyOf(headers.keySet()).stream()
@@ -160,21 +184,64 @@ public final class WebFluxSidequest extends ServerHttpRequestDecorator {
                 .forEach(headers::remove);
         response.getCookies().clear();
         decoy.headers().forEach(response.getHeaders()::set);
-        Runnable restore = Context.openAsyncScope(context, false);
-        try {
-            WebResponseCollector.report(decoy.status());
-        } catch (RuntimeException | LinkageError error) {
-            logger.debug(
-                    "Failed to report WebFlux Sidequest decoy status: %s",
-                    error.getClass().getName());
-        } finally {
-            restore.run();
-        }
         if (decoy.body().length == 0) {
             return response.setComplete();
         }
         response.getHeaders().setContentLength(decoy.body().length);
         return response.writeWith(
                 Mono.fromSupplier(() -> response.bufferFactory().wrap(decoy.body())));
+    }
+
+    // Keep one upstream subscription. Inspect one buffer at a time, then let the app drive demand.
+    public static final class BodyReplay extends BaseSubscriber<DataBuffer> {
+        private final Sinks.One<byte[]> inspected = Sinks.one();
+        private final Sinks.Many<byte[]> tail = Sinks.many().unicast().onBackpressureBuffer();
+        private final ByteArrayOutputStream prefix = new ByteArrayOutputStream();
+        private final int limit;
+        private boolean handedOff;
+
+        public BodyReplay(int limit) {
+            this.limit = limit;
+        }
+
+        @Override
+        protected void hookOnSubscribe(Subscription subscription) {
+            request(1);
+        }
+
+        @Override
+        protected void hookOnNext(DataBuffer buffer) {
+            byte[] bytes = copyAndRelease(buffer);
+            synchronized (this) {
+                if (!handedOff && bytes.length <= limit - prefix.size()) {
+                    prefix.writeBytes(bytes);
+                    request(1);
+                    return;
+                }
+                tail.tryEmitNext(bytes);
+                inspected.tryEmitEmpty();
+            }
+        }
+
+        @Override
+        protected synchronized void hookOnComplete() {
+            inspected.tryEmitValue(prefix.toByteArray());
+            tail.tryEmitComplete();
+        }
+
+        @Override
+        protected synchronized void hookOnError(Throwable error) {
+            inspected.tryEmitEmpty();
+            tail.tryEmitError(error);
+        }
+
+        private synchronized Flux<byte[]> forApplication() {
+            handedOff = true;
+            byte[] buffered = prefix.toByteArray();
+            return Flux.concat(
+                            buffered.length == 0 ? Flux.empty() : Mono.just(buffered),
+                            tail.asFlux().doOnRequest(this::request))
+                    .doOnCancel(this::cancel);
+        }
     }
 }
