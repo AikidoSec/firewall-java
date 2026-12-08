@@ -55,7 +55,7 @@ class SidequestConfigTaskTest {
         sse.onEvent(event);
 
         var refresh = ArgumentCaptor.forClass(Runnable.class);
-        verify(scheduler).scheduleWithFixedDelay(task, 60L, 60L, TimeUnit.SECONDS);
+        verify(scheduler).scheduleAtFixedRate(task, 60L, 60L, TimeUnit.SECONDS);
         verify(scheduler).schedule(refresh.capture(), eq(TimeUnit.SECONDS.toNanos(4)), eq(TimeUnit.NANOSECONDS));
         verifyNoMoreInteractions(scheduler);
         verify(api).fetchSidequestConfig();
@@ -77,11 +77,13 @@ class SidequestConfigTaskTest {
     }
 
     @Test
-    void pollsWhenEnabledWithoutWaitingForBackoff() {
-        when(watchlist.isEnabled()).thenReturn(true);
+    void pollsWhenConfigIsDisabled() {
+        var config = JsonParser.parseString("{\"enabled\":false}").getAsJsonObject();
+        when(api.fetchSidequestConfig()).thenReturn(Optional.of(config));
         task.start();
         task.run();
         verify(api, times(2)).fetchSidequestConfig();
+        verify(watchlist, times(2)).applyConfig(config);
     }
 
     @Test
@@ -93,7 +95,7 @@ class SidequestConfigTaskTest {
         task.scheduleEventRefresh();
 
         var refresh = ArgumentCaptor.forClass(Runnable.class);
-        verify(scheduler).scheduleWithFixedDelay(task, 60L, 60L, TimeUnit.SECONDS);
+        verify(scheduler).scheduleAtFixedRate(task, 60L, 60L, TimeUnit.SECONDS);
         verify(scheduler).schedule(refresh.capture(), eq(TimeUnit.SECONDS.toNanos(4)), eq(TimeUnit.NANOSECONDS));
         verifyNoMoreInteractions(scheduler);
         verify(api).fetchSidequestConfig();
@@ -113,10 +115,8 @@ class SidequestConfigTaskTest {
                 .thenThrow(new IllegalStateException("test failure"))
                 .thenReturn(true);
         task.start();
-        nanoTime.set(TimeUnit.MINUTES.toNanos(10));
-
         var poll = ArgumentCaptor.forClass(Runnable.class);
-        verify(scheduler).scheduleWithFixedDelay(poll.capture(), eq(60L), eq(60L), eq(TimeUnit.SECONDS));
+        verify(scheduler).scheduleAtFixedRate(poll.capture(), eq(60L), eq(60L), eq(TimeUnit.SECONDS));
         poll.getValue().run();
         poll.getValue().run();
 
@@ -127,15 +127,15 @@ class SidequestConfigTaskTest {
     void schedulesPollingAfterAStartupRefreshFailure() {
         when(api.fetchSidequestConfig()).thenThrow(new IllegalStateException("test failure"));
         task.start();
-        verify(scheduler).scheduleWithFixedDelay(task, 60L, 60L, TimeUnit.SECONDS);
+        verify(scheduler).scheduleAtFixedRate(task, 60L, 60L, TimeUnit.SECONDS);
     }
 
     @Test
-    void backsOffWhenConfigIsUnavailable() {
+    void pollsWhenConfigIsUnavailable() {
         when(api.fetchSidequestConfig()).thenReturn(Optional.empty());
         task.start();
         task.run();
-        verify(api).fetchSidequestConfig();
+        verify(api, times(2)).fetchSidequestConfig();
     }
 
     @Test
@@ -152,7 +152,6 @@ class SidequestConfigTaskTest {
                 .thenReturn(Optional.of(olderConfig))
                 .thenReturn(Optional.of(currentConfig));
         when(watchlist.applyIpChanges(any())).thenReturn(IpChangeResult.MISSING_BASELINE);
-        when(watchlist.needsBaselineRefresh()).thenReturn(true, false);
         when(watchlist.applyConfig(currentConfig)).thenReturn(true);
         task.start();
         task.onIpsChanged(IP_DELTA);
@@ -165,9 +164,6 @@ class SidequestConfigTaskTest {
 
         nanoTime.set(TimeUnit.SECONDS.toNanos(60));
         task.run();
-        nanoTime.set(TimeUnit.SECONDS.toNanos(120));
-        task.run();
-
         verify(api, times(3)).fetchSidequestConfig();
         verify(watchlist).applyConfig(olderConfig);
         verify(watchlist).applyConfig(currentConfig);

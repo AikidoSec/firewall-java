@@ -12,7 +12,6 @@ import java.util.function.LongSupplier;
 final class SidequestConfigTask implements Runnable {
     private static final Logger logger = LogManager.getLogger(SidequestConfigTask.class);
     private static final long POLL_INTERVAL_SECONDS = 60;
-    private static final long UNAVAILABLE_POLL_INTERVAL_NANOS = TimeUnit.MINUTES.toNanos(10);
     private static final long EVENT_REFRESH_THROTTLE_NANOS = TimeUnit.SECONDS.toNanos(9);
 
     private final ReportingApiHTTP api;
@@ -22,7 +21,6 @@ final class SidequestConfigTask implements Runnable {
     private final Object eventRefreshLock = new Object();
     private long lastEventRefreshAt;
     private boolean eventRefreshPending;
-    private volatile long nextPollAt;
 
     SidequestConfigTask(ReportingApiHTTP api, ScheduledExecutorService scheduler, SidequestWatchlist watchlist) {
         this(api, scheduler, watchlist, System::nanoTime);
@@ -44,14 +42,12 @@ final class SidequestConfigTask implements Runnable {
             lastEventRefreshAt = nanoTime.getAsLong();
         }
         refresh();
-        scheduler.scheduleWithFixedDelay(this, POLL_INTERVAL_SECONDS, POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
+        scheduler.scheduleAtFixedRate(this, POLL_INTERVAL_SECONDS, POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
     }
 
     @Override
     public void run() {
-        if (watchlist.isEnabled() || watchlist.needsBaselineRefresh() || nanoTime.getAsLong() - nextPollAt >= 0) {
-            refresh();
-        }
+        refresh();
     }
 
     private synchronized void refresh() {
@@ -61,10 +57,8 @@ final class SidequestConfigTask implements Runnable {
                     logger.debug("Sidequest config updated");
                 }
             });
-            nextPollAt = nanoTime.getAsLong() + UNAVAILABLE_POLL_INTERVAL_NANOS;
         } catch (RuntimeException e) {
             logger.warn("Failed to refresh Sidequest config: %s", e.toString());
-            nextPollAt = nanoTime.getAsLong();
         }
     }
 

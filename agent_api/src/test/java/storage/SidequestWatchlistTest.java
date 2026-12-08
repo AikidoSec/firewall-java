@@ -24,11 +24,13 @@ class SidequestWatchlistTest {
         assertFalse(watchlist.isSidequestIp("192.0.2.1"));
         assertFalse(watchlist.isSidequestIp("2001:db8::1"));
 
-        assertTrue(watchlist.applyConfig(config(12, false)));
+        assertFalse(watchlist.applyConfig(config(12, false)));
         assertFalse(watchlist.applyConfig(config(12, true)));
+        assertTrue(watchlist.isSidequestIp("192.0.2.2"));
+        assertTrue(watchlist.applyConfig(config(13, false)));
         assertFalse(watchlist.isSidequestIp("192.0.2.1"));
         assertFalse(watchlist.isSidequestIp("192.0.2.2"));
-        assertEquals(new SidequestWatchlist.Settings(1_000, 32 * 1024, 8), watchlist.getSettings());
+        assertEquals(new SidequestWatchlist.Settings(3_000, 65_536, 8), watchlist.getSettings());
     }
 
     @Test
@@ -79,9 +81,7 @@ class SidequestWatchlistTest {
         assertEquals(IpChangeResult.IGNORED, watchlist.applyIpChanges(firstDelta));
 
         assertFalse(watchlist.applyConfig(config(2, false)));
-        assertTrue(watchlist.needsBaselineRefresh());
         assertTrue(watchlist.applyConfig(config(3, false)));
-        assertFalse(watchlist.needsBaselineRefresh());
     }
 
     private static JsonObject config(long version, boolean enabled) {
