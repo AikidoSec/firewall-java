@@ -69,15 +69,7 @@ public final class WebFluxSidequest extends ServerHttpRequestDecorator {
                     }
                     return Mono.using(
                             () -> attempt,
-                            reserved -> Mono.fromCallable(() -> reserved.resolve(
-                                            context,
-                                            path,
-                                            context.getMethod(),
-                                            request.getHeaders().getFirst("Content-Type"),
-                                            decorated::readForm,
-                                            () -> StandardCharsets.UTF_8,
-                                            deadline))
-                                    .subscribeOn(LOOKUP_SCHEDULER),
+                            reserved -> decorated.scheduleLookup(reserved, context, path, deadline),
                             Sidequest.Attempt::close);
                 })
                 .onErrorResume(error -> {
@@ -95,6 +87,19 @@ public final class WebFluxSidequest extends ServerHttpRequestDecorator {
                 .switchIfEmpty(decorated.resume(adapter, response, context).thenReturn(false))
                 .doFinally(signal -> decorated.finish())
                 .then();
+    }
+
+    private Mono<Sidequest.Decoy> scheduleLookup(
+            Sidequest.Attempt attempt, ContextObject context, String path, long deadline) {
+        return Mono.fromCallable(() -> attempt.resolve(
+                        context,
+                        path,
+                        context.getMethod(),
+                        getHeaders().getFirst("Content-Type"),
+                        this::readForm,
+                        () -> StandardCharsets.UTF_8,
+                        deadline))
+                .subscribeOn(LOOKUP_SCHEDULER);
     }
 
     private static Executor nettyEventLoop(ServerHttpRequest request) {
@@ -192,7 +197,8 @@ public final class WebFluxSidequest extends ServerHttpRequestDecorator {
                 Mono.fromSupplier(() -> response.bufferFactory().wrap(decoy.body())));
     }
 
-    // Keep one upstream subscription. Inspect one buffer at a time, then let the app drive demand.
+    // The request body can only be consumed once. On fallthrough, replay the inspected bytes so the app can
+    // read the full body, then let it consume the remaining bytes from the same upstream subscription.
     public static final class BodyReplay extends BaseSubscriber<DataBuffer> {
         private final Sinks.One<byte[]> inspected = Sinks.one();
         private final Sinks.Many<byte[]> tail = Sinks.many().unicast().onBackpressureBuffer();
