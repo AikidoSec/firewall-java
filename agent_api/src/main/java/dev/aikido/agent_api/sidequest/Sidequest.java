@@ -9,6 +9,8 @@ import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.storage.SidequestWatchlist;
 import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
@@ -27,7 +29,6 @@ public final class Sidequest {
     private static final Set<String> RESERVED_HEADERS = Set.of(
             "cache-control",
             "content-length",
-            "content-encoding",
             "transfer-encoding",
             "trailer",
             "connection",
@@ -225,13 +226,31 @@ public final class Sidequest {
                 if (!HEADER_NAME.matcher(name).matches() || value == null || !validHeaderValue(value)) {
                     return null;
                 }
-                if (!RESERVED_HEADERS.contains(name.toLowerCase(Locale.ROOT))) {
+                String normalizedName = name.toLowerCase(Locale.ROOT);
+                // Dropping Content-Encoding could leave the client with a body it cannot decode.
+                if ("content-encoding".equals(normalizedName)
+                        || ("location".equals(normalizedName) && !isRelativeLocation(value))) {
+                    return null;
+                }
+                if (!RESERVED_HEADERS.contains(normalizedName)) {
                     headers.put(name, value);
                 }
             }
         }
         headers.put("Cache-Control", "no-store");
         return headers;
+    }
+
+    private static boolean isRelativeLocation(String value) {
+        if (value.isEmpty() || value.startsWith("//") || value.indexOf('\\') >= 0) {
+            return false;
+        }
+        try {
+            URI target = new URI(value);
+            return !target.isAbsolute() && target.getRawAuthority() == null;
+        } catch (URISyntaxException e) {
+            return false;
+        }
     }
 
     private static boolean validHeaderValue(String value) {
