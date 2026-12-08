@@ -49,7 +49,7 @@ public class RealtimeSSETask extends Thread {
             return;
         }
         if (sidequest != null) {
-            sidequest.onConfigUpdated();
+            sidequest.scheduleEventRefresh();
         }
 
         long configUpdatedAt;

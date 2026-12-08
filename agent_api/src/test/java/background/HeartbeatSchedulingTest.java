@@ -69,13 +69,14 @@ class HeartbeatSchedulingTest {
             verify(scheduler)
                     .scheduleAtFixedRate(any(AttackQueueConsumerTask.class), eq(0L), eq(2L), eq(TimeUnit.SECONDS));
             verify(scheduler)
-                    .scheduleWithFixedDelay(any(SidequestConfigTask.class), eq(60L), eq(60L), eq(TimeUnit.SECONDS));
+                    .scheduleAtFixedRate(any(SidequestConfigTask.class), eq(60L), eq(60L), eq(TimeUnit.SECONDS));
             verifyNoMoreInteractions(scheduler);
             clearInvocations(scheduler);
 
             ReportingApiHTTP client = clients.constructed().get(0);
-            verify(client).report(any());
-            verify(client).fetchSidequestConfig();
+            var startup = inOrder(client);
+            startup.verify(client).fetchSidequestConfig();
+            startup.verify(client).report(any());
             initial.getValue().run();
             verify(client, times(2)).report(any());
             scheduledTask(120_000).run();

@@ -22,6 +22,7 @@ public final class DaemonStarter {
             }
             BackgroundProcess backgroundProcess = new BackgroundProcess("main-background-process", token);
             backgroundProcess.setDaemon(true);
+            Runtime.getRuntime().addShutdownHook(new Thread(backgroundProcess::shutdown, "zen-background-shutdown"));
             backgroundProcess.start();
         }
     }

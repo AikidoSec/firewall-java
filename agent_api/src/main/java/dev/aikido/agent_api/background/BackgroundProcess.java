@@ -43,6 +43,12 @@ public class BackgroundProcess extends Thread {
 
         ReportingApiHTTP api = new ReportingApiHTTP(getAikidoAPIEndpoint(token), API_TIMEOUT, token);
         RealtimeAPI realtimeApi = new RealtimeAPI(token);
+        SidequestConfigTask sidequest = null;
+        if (token != null) {
+            Sidequest.useApi(api);
+            sidequest = new SidequestConfigTask(api, scheduler, SidequestWatchlist.getInstance());
+            sidequest.start();
+        }
 
         // make api calls on start
         Optional<APIResponse> res = api.report(Started.get());
@@ -63,14 +69,13 @@ public class BackgroundProcess extends Thread {
         scheduler.schedule(
                 createHeartbeatTask(api, scheduler, true), FIRST_HEARTBEAT_INTERVAL_SECONDS, TimeUnit.SECONDS);
 
-        if (token != null) {
-            Sidequest.useApi(api);
-            SidequestConfigTask sidequest = new SidequestConfigTask(api, scheduler, SidequestWatchlist.getInstance());
-            sidequest.start();
-            if (FeatureFlags.AIKIDO_FEATURE_SSE.isEnabled() || ServiceConfigStore.isRealtimeUpdatesEnabled()) {
-                new RealtimeSSETask(new RealtimeSSEAPI(token), api, sidequest).start();
-            }
+        if (token != null && (FeatureFlags.AIKIDO_FEATURE_SSE.isEnabled() || ServiceConfigStore.isRealtimeUpdatesEnabled())) {
+            new RealtimeSSETask(new RealtimeSSEAPI(token), api, sidequest).start();
         }
+    }
+
+    public void shutdown() {
+        scheduler.shutdownNow();
     }
 
     static Runnable createHeartbeatTask(ReportingApiHTTP api, ScheduledExecutorService scheduler, boolean initial) {
