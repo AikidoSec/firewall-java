@@ -61,6 +61,35 @@ test {
     useJUnitPlatform()
 }
 
+testing {
+    suites {
+        // Exercise the Jakarta servlet adapter without Reactor Netty on the test classpath.
+        webFluxTomcatTest(JvmTestSuite) {
+            useJUnitJupiter('5.9.2')
+            dependencies {
+                implementation project()
+                implementation project(':agent_api')
+                implementation sourceSets.test.output
+                implementation 'net.bytebuddy:byte-buddy:1.18.11'
+                implementation 'net.bytebuddy:byte-buddy-agent:1.12.22'
+                implementation 'org.apache.tomcat.embed:tomcat-embed-core:10.1.43'
+                implementation 'org.springframework:spring-context:6.2.1'
+                implementation 'org.springframework:spring-web:6.2.1'
+                implementation 'io.projectreactor:reactor-core:3.8.7'
+                implementation 'com.google.code.gson:gson:2.11.0'
+            }
+        }
+    }
+}
+
+tasks.named('compileWebFluxTomcatTestJava', JavaCompile) {
+    options.release = 17
+}
+
+tasks.named('check') {
+    dependsOn testing.suites.webFluxTomcatTest
+}
+
 shadowJar {
     mergeServiceFiles()
     manifest {
