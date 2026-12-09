@@ -10,6 +10,7 @@ import static net.bytebuddy.matcher.ElementMatchers.takesArguments;
 import dev.aikido.agent.wrappers.Wrapper;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.SpringMVCContextObject;
+import dev.aikido.agent_api.context.SpringWebfluxContextObject;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import java.util.concurrent.CompletableFuture;
@@ -135,8 +136,8 @@ public final class SpringMVCForkJoinWrapper {
 
     public static class TaskContexts {
         private static final ReferenceQueue<ForkJoinTask<?>> collected = new ReferenceQueue<>();
-        private static final ConcurrentHashMap<TaskKey, SpringMVCContextSnapshot> snapshots = new ConcurrentHashMap<>();
-        private static final SpringMVCContextSnapshot NO_REQUEST = new SpringMVCContextSnapshot(null, false);
+        private static final ConcurrentHashMap<TaskKey, SpringRequestSnapshot> snapshots = new ConcurrentHashMap<>();
+        private static final SpringRequestSnapshot NO_REQUEST = new SpringRequestSnapshot(null, false);
 
         public static Runnable capture(ForkJoinTask<?> task) {
             expungeCollectedTasks();
@@ -145,10 +146,10 @@ public final class SpringMVCForkJoinWrapper {
             }
             // Root CompletableFuture computations are scoped separately. Dependent stages are out of scope:
             // the thread that dispatches them may be completing a future for another request.
-            SpringMVCContextSnapshot captured = task instanceof CompletableFuture.AsynchronousCompletionTask
+            SpringRequestSnapshot captured = task instanceof CompletableFuture.AsynchronousCompletionTask
                     ? null
-                    : SpringMVCContextSnapshot.capture();
-            SpringMVCContextSnapshot snapshot = captured != null ? captured : NO_REQUEST;
+                    : SpringRequestSnapshot.capture();
+            SpringRequestSnapshot snapshot = captured != null ? captured : NO_REQUEST;
             // ForkJoinTask requires that a task is not forked again until it completes and is reinitialized.
             // Publish before the queue entry can be stolen. No replacement of task identity is necessary.
             TaskKey key = new TaskKey(task, collected);
@@ -167,13 +168,17 @@ public final class SpringMVCForkJoinWrapper {
             if (snapshots.isEmpty()) {
                 return null;
             }
-            SpringMVCContextSnapshot snapshot = snapshots.remove(new TaskKey(task, null));
+            SpringRequestSnapshot snapshot = snapshots.remove(new TaskKey(task, null));
             if (snapshot == null || task.isDone()) {
                 return null;
             }
             // A joining worker can help execute queued tasks. Unrelated queued work must not
-            // inherit that worker's MVC context, while a direct invoke (no entry) stays inline.
-            if (snapshot == NO_REQUEST && !(Context.get() instanceof SpringMVCContextObject) && !Context.isBypassed()) {
+            // inherit that worker's request context, while a direct invoke (no entry) stays inline.
+            var current = Context.get();
+            if (snapshot == NO_REQUEST
+                    && !(current instanceof SpringMVCContextObject)
+                    && !(current instanceof SpringWebfluxContextObject)
+                    && !Context.isBypassed()) {
                 return null;
             }
             return snapshot.open();

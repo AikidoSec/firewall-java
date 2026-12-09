@@ -4,15 +4,9 @@ import static dev.aikido.agent_api.helpers.net.ProxyForwardedParser.getIpFromReq
 import static dev.aikido.agent_api.helpers.net.ProxyForwardedParser.isTrustedProxyRequest;
 import static dev.aikido.agent_api.helpers.url.BuildRouteFromUrl.buildRouteFromUrl;
 
-import dev.aikido.agent_api.helpers.extraction.StringExtractor;
-import dev.aikido.agent_api.helpers.logging.LogManager;
-import dev.aikido.agent_api.helpers.logging.Logger;
-import dev.aikido.agent_api.storage.RedirectNode;
 import java.util.*;
 
 public class SpringMVCContextObject extends SpringContextObject {
-    private static final Logger logger = LogManager.getLogger(SpringMVCContextObject.class);
-
     public SpringMVCContextObject(
             String method,
             StringBuffer url,
@@ -47,47 +41,8 @@ public class SpringMVCContextObject extends SpringContextObject {
     }
 
     private SpringMVCContextObject(SpringMVCContextObject request) {
-        method = request.method;
-        source = request.source;
-        url = request.url;
-        route = request.route;
-        remoteAddress = request.remoteAddress;
-        isBehindTrustedProxy = request.isBehindTrustedProxy;
-        headers = copyValues(request.headers);
-        query = copyValues(request.query);
-        cookies = copyValues(request.cookies);
-        params = new HashMap<>(request.params);
-        user = request.user;
-        rateLimitGroup = request.rateLimitGroup;
-        executedMiddleware = request.executedMiddleware;
-        forcedProtectionOff = request.forcedProtectionOff;
-        trackedEventCount = request.trackedEventCount;
         redirectStartNodes = new ArrayList<>(request.redirectStartNodes.size());
-        for (RedirectNode start : request.redirectStartNodes) {
-            redirectStartNodes.add(start.copyChain());
-        }
-
-        // Keep extracted strings and paths rather than sharing the request's body object.
-        try {
-            Map<String, String> bodyStrings = request.cache.get("body");
-            if (bodyStrings != null) {
-                // An existing async snapshot may only have the extracted strings.
-                cache.put("body", new HashMap<>(bodyStrings));
-            } else if (request.body != null || !request.bodyMap.isEmpty()) {
-                cache.put("body", StringExtractor.extractStringsFromObject(request.getBody()));
-            } else {
-                // Cache the empty result so the scanner skips body extraction when it reads this snapshot.
-                cache.put("body", Map.of());
-            }
-        } catch (Throwable e) {
-            logger.debug(e);
-        }
-    }
-
-    private static HashMap<String, List<String>> copyValues(HashMap<String, List<String>> values) {
-        HashMap<String, List<String>> copy = new HashMap<>();
-        values.forEach((key, value) -> copy.put(key, new ArrayList<>(value)));
-        return copy;
+        copyAsyncStateFrom(request);
     }
 
     private HashMap<String, List<String>> extractHeaders(HashMap<String, Enumeration<String>> headers) {

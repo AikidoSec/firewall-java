@@ -1,9 +1,10 @@
-# Setting up Spring Webflux
+# Setting up Spring WebFlux
 
-> [!WARNING]  
-> Due to the way that Spring Webflux hops between multiple threads, the support for it is still a **work in progress.**
+Follow the normal installation instructions for the Java agent. Zen carries request context through the WebFlux response pipeline, including Reactor scheduler hops such as `subscribeOn`, `publishOn`, and `delayElement`. Existing Java and Spring executor instrumentation also carries a snapshot when the application submits work from the pipeline. No Micrometer context-propagation dependency or application hook configuration is required.
 
-To setup with Spring Webflux you just have to follow the normal installation instructions for the Java Agent.
+Use `SetUser.setUser`, `ShouldBlockRequest.shouldBlockRequest`, and `Track.track` within the request pipeline. Keep request work attached to the response publisher. Independently subscribed publishers, work upstream of a publisher shared across requests, custom async handoffs without a supported executor or Reactor Context, and Kotlin coroutines are outside this coverage. Controller body collection covers decoded `@RequestBody` arguments; it does not consume streaming request body publishers.
+
+Context propagation applies to sinks the agent already instruments (for example, JDBC and blocking HTTP clients). It does not add instrumentation for R2DBC, reactive MongoDB, or the Reactor Netty transport used by `WebClient`.
 
 ## Rate-limiting
 

@@ -85,14 +85,21 @@ public class TrackTest {
     }
 
     @Test
-    public void testTrackDoesNotQueueEventForWebfluxRequest() {
+    public void testTrackQueuesEventForWebfluxRequest() throws InterruptedException {
         Context.set(new SpringWebfluxContextObject(
-                "POST", "http://localhost/login", new InetSocketAddress("1.2.3.4", 443),
-                new HashMap<>(), Map.of(), Map.of()));
+                "POST",
+                "http://localhost/login",
+                new InetSocketAddress("1.2.3.4", 443),
+                new HashMap<>(),
+                Map.of(),
+                Map.of()));
 
         Track.track("my-custom-event");
 
-        assertEquals(0, AttackQueue.getSize());
+        assertEquals(1, AttackQueue.getSize());
+        var event = assertInstanceOf(CustomEvent.CustomEventEvent.class, AttackQueue.get());
+        assertEquals("my-custom-event", event.name());
+        assertEquals("/login", event.request().route());
     }
 
     @Test

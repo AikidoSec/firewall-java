@@ -4,16 +4,15 @@ import java.net.URL;
 
 public class RedirectNode {
     private final RedirectNode origin;
-    private RedirectNode child;
+    private volatile RedirectNode child;
     private final URL url;
 
     public RedirectNode(RedirectNode origin, URL destination) {
         this.origin = origin;
+        this.url = destination;
         if (origin != null) {
             origin.setChild(this);
         }
-        this.url = destination;
-        this.child = null;
     }
 
     public RedirectNode(URL destination) {
