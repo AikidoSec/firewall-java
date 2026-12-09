@@ -27,8 +27,12 @@ public final class ReactorRequestPropagation {
         Schedulers.onScheduleHook(KEY, ReactorRequestPropagation::schedule);
         Hooks.onEachOperator(
                 KEY,
-                Operators.lift(
-                        operator -> !(operator instanceof Fuseable.ScalarCallable<?>),
+                Operators.liftPublisher(
+                        // Keep MonoCallable visible to Reactor's flatMap and subscribeOn fast paths.
+                        // ReactorSourceWrapper scopes request and poll when it is subscribed normally.
+                        operator -> !(operator instanceof Fuseable.ScalarCallable<?>)
+                                && !ReactorSourceWrapper.MONO_CALLABLE.equals(
+                                        operator.getClass().getName()),
                         (operator, actual) -> scopeSubscriber(actual)));
         return new InstalledHooks(
                 pipeline -> new RequestMono<>(
@@ -36,7 +40,8 @@ public final class ReactorRequestPropagation {
                         pipeline.request()),
                 subscriber -> subscriber instanceof ScopeSubscriber<?>
                         ? subscriber
-                        : scopeSubscriber((CoreSubscriber<?>) subscriber));
+                        : scopeSubscriber((CoreSubscriber<?>) subscriber),
+                subscriber -> open(requestOf((CoreSubscriber<?>) subscriber)));
     }
 
     private static <T> CoreSubscriber<? super T> scopeSubscriber(CoreSubscriber<? super T> actual) {
@@ -86,8 +91,8 @@ public final class ReactorRequestPropagation {
 
     private static Runnable open(Request request) {
         Request previous = activeRequest.get();
-        if (previous == request && Context.get() == request.context() && Context.isBypassed() == request.bypassed()
-                || request == NO_REQUEST && !hasActiveRequest()) {
+        if ((previous == request && Context.get() == request.context() && Context.isBypassed() == request.bypassed())
+                || (request == NO_REQUEST && !hasActiveRequest())) {
             return NOOP;
         }
         Runnable restore = request.open();

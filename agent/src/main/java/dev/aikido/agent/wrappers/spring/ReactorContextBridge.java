@@ -37,7 +37,15 @@ public final class ReactorContextBridge {
         return hooks == null ? subscriber : hooks.scopeSourceSubscriber().apply(subscriber);
     }
 
-    public record InstalledHooks(Function<Pipeline, Object> bind, UnaryOperator<Object> scopeSourceSubscriber) {}
+    public static Runnable openSubscriberScope(Class<?> mono, Object subscriber) {
+        var hooks = installations.get(mono).hooks;
+        return hooks == null ? null : hooks.openSubscriberScope().apply(subscriber);
+    }
+
+    public record InstalledHooks(
+            Function<Pipeline, Object> bind,
+            UnaryOperator<Object> scopeSourceSubscriber,
+            Function<Object, Runnable> openSubscriberScope) {}
 
     public record Pipeline(Object publisher, Request request, Supplier<Integer> status) {
         public void reportResponse() {

@@ -24,6 +24,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -61,6 +62,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.reactive.config.EnableWebFlux;
 import org.springframework.web.server.adapter.WebHttpHandlerBuilder;
+import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Hooks;
 import reactor.core.publisher.Mono;
@@ -77,6 +79,32 @@ class SpringWebfluxReactorContextTest {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Scheduler fromExecutor = Schedulers.fromExecutorService(executor);
     private final Scheduler worker = Schedulers.newSingle("request-worker");
+    private final CompletableFuture<Void> customSchedulerRestored = new CompletableFuture<>();
+    private final Scheduler withoutScheduleHook = new Scheduler() {
+        @Override
+        public Disposable schedule(Runnable task) {
+            var submitted = executor.submit(() -> {
+                var foreign = new ContextObject();
+                Runnable restore = Context.openAsyncScope(foreign, true);
+                try {
+                    task.run();
+                    assertSame(foreign, Context.get());
+                    assertTrue(Context.isBypassed());
+                    customSchedulerRestored.complete(null);
+                } catch (Throwable failure) {
+                    customSchedulerRestored.completeExceptionally(failure);
+                } finally {
+                    restore.run();
+                }
+            });
+            return () -> submitted.cancel(false);
+        }
+
+        @Override
+        public Worker createWorker() {
+            throw new AssertionError("expected Reactor's callable subscribeOn fast path");
+        }
+    };
     private final LoopResources loops = LoopResources.create("request-loop", 1, true);
     private final AtomicReference<Thread> eventLoop = new AtomicReference<>();
     private final AtomicInteger hookCalls = new AtomicInteger();
@@ -103,10 +131,14 @@ class SpringWebfluxReactorContextTest {
     };
     private final Flux<String> adaptedFlux = Hooks.convertToFluxBypassingHooks(externalSource);
     private final Mono<String> adaptedMono = Hooks.convertToMonoBypassingHooks(externalSource, true);
-    // Assembled before the first request installs Zen's hook. Reactor uses the scalar
-    // subscribeOn fast path here, which calls the computation before its first signal.
-    private final Mono<ContextObject> preassembled =
-            Mono.fromCallable(Context::get).subscribeOn(Schedulers.boundedElastic());
+    // Assembled before the first request installs Zen's hook. Reactor's callable
+    // subscribeOn fast path runs the computation before emitting a value.
+    private final Mono<ContextObject> preassembledCallable = Mono.fromCallable(Context::get);
+    private final Mono<ContextObject> preassembled = preassembledCallable.subscribeOn(Schedulers.boundedElastic());
+    private final Mono<ContextObject> preassembledWithoutScheduleHook =
+            preassembledCallable.subscribeOn(withoutScheduleHook);
+    private final Mono<ContextObject> inlineCallable =
+            adaptedFlux.flatMap(ignored -> preassembledCallable).next();
     private AnnotationConfigApplicationContext spring;
     private DisposableServer server;
     private WebTestClient client;
@@ -249,7 +281,7 @@ class SpringWebfluxReactorContextTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"sink", "flux-adapter", "mono-adapter"})
+    @ValueSource(strings = {"sink", "flux-adapter", "mono-adapter", "callable"})
     void scopesTheFirstCallbackAfterAnInlineSource(String source) throws Exception {
         var response = CompletableFuture.supplyAsync(() -> post("/inline/" + source, "receiver")
                 .expectStatus()
@@ -278,6 +310,22 @@ class SpringWebfluxReactorContextTest {
             restore.run();
         }
         assertEquals("receiver", response.get(WAIT.toMillis(), TimeUnit.MILLISECONDS));
+        assertCleanThreads();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"flat-map", "subscribe-on", "custom-scheduler", "preassembled-custom-scheduler"})
+    void keepsNativeCallableFastPaths(String mode) throws Exception {
+        client.get()
+                .uri("/callable/" + mode)
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody(String.class)
+                .isEqualTo("request");
+        if (mode.endsWith("custom-scheduler")) {
+            customSchedulerRestored.get(WAIT.toMillis(), TimeUnit.MILLISECONDS);
+        }
         assertCleanThreads();
     }
 
@@ -513,7 +561,40 @@ class SpringWebfluxReactorContextTest {
             return switch (source) {
                 case "sink" -> inlineSink.asMono().map(check).doOnRequest(demand -> inlineSubscribed.countDown());
                 case "flux-adapter" -> adaptedFlux.map(check).next();
+                case "callable" ->
+                    inlineCallable.map(observed -> {
+                        assertSame(receiver, observed);
+                        return check.apply("go");
+                    });
                 default -> adaptedMono.map(check);
+            };
+        }
+
+        @GetMapping("/callable/{mode}")
+        Mono<String> callable(@PathVariable("mode") String mode) {
+            var request = Context.get();
+            Thread caller = Thread.currentThread();
+            Mono<String> computation = Mono.fromCallable(() -> {
+                assertSame(request, Context.get());
+                assertFalse(Context.isBypassed());
+                assertNotSame(caller, Thread.currentThread());
+                return "request";
+            });
+            assertInstanceOf(Callable.class, computation);
+            return switch (mode) {
+                case "flat-map" ->
+                    Flux.range(1, 2)
+                            .publishOn(worker)
+                            .flatMap(ignored -> computation)
+                            .last();
+                case "custom-scheduler" -> computation.subscribeOn(withoutScheduleHook);
+                case "preassembled-custom-scheduler" ->
+                    preassembledWithoutScheduleHook.map(observed -> {
+                        assertSame(request, observed);
+                        assertFalse(Context.isBypassed());
+                        return "request";
+                    });
+                default -> computation.subscribeOn(worker);
             };
         }
 

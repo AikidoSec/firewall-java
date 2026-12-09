@@ -16,6 +16,8 @@ import reactor.core.publisher.Mono;
 
 /** Scope signals from sources that can bypass the assembly hook, including preassembled adapters. */
 public final class ReactorSourceWrapper implements Wrapper {
+    static final String MONO_CALLABLE = "reactor.core.publisher.MonoCallable";
+
     @Override
     public String getName() {
         return SourceAdvice.class.getName();
@@ -32,6 +34,7 @@ public final class ReactorSourceWrapper implements Wrapper {
     @Override
     public ElementMatcher<? super TypeDescription> getTypeMatcher() {
         return namedOneOf(
+                MONO_CALLABLE,
                 "reactor.core.publisher.SinkEmptyMulticast",
                 "reactor.core.publisher.SinkOneMulticast",
                 "reactor.core.publisher.SinkManyBestEffort",
@@ -51,6 +54,40 @@ public final class ReactorSourceWrapper implements Wrapper {
         @Advice.OnMethodEnter(suppress = Throwable.class)
         public static void onEnter(@Advice.Argument(value = 0, readOnly = false, typing = DYNAMIC) Object subscriber) {
             subscriber = ReactorContextBridge.scopeSourceSubscriber(Mono.class, subscriber);
+        }
+    }
+
+    /** Scope the native subscribeOn callable even on schedulers that don't use Reactor's schedule hook. */
+    public static final class ScheduledCallable implements Wrapper {
+        @Override
+        public String getName() {
+            return ScheduledCallableAdvice.class.getName();
+        }
+
+        @Override
+        public ElementMatcher<? super MethodDescription> getMatcher() {
+            return isDeclaredBy(getTypeMatcher())
+                    .and(namedOneOf("run", "emitValue"))
+                    .and(takesArguments(0));
+        }
+
+        @Override
+        public ElementMatcher<? super TypeDescription> getTypeMatcher() {
+            return named("reactor.core.publisher.FluxSubscribeOnCallable$CallableSubscribeOnSubscription");
+        }
+
+        public static class ScheduledCallableAdvice {
+            @Advice.OnMethodEnter(suppress = Throwable.class)
+            public static Runnable onEnter(@Advice.FieldValue("actual") Object subscriber) {
+                return ReactorContextBridge.openSubscriberScope(Mono.class, subscriber);
+            }
+
+            @Advice.OnMethodExit(onThrowable = Throwable.class, suppress = Throwable.class)
+            public static void onExit(@Advice.Enter Runnable restore) {
+                if (restore != null) {
+                    restore.run();
+                }
+            }
         }
     }
 }

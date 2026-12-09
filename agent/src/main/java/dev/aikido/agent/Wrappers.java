@@ -39,6 +39,7 @@ public final class Wrappers {
             new SpringMVCSpringTaskExecutorWrapper.PoolExecution(),
             new SpringWebfluxWrapper(),
             new ReactorSourceWrapper(),
+            new ReactorSourceWrapper.ScheduledCallable(),
             new SpringControllerWrapper(),
             new FileConstructorSingleArgumentWrapper(),
             new FileConstructorMultiArgumentWrapper(),
