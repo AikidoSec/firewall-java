@@ -18,8 +18,11 @@ dependencies {
     compileOnly platform('io.netty:netty-bom:4.2.19.Final')
 
     testImplementation 'org.junit.jupiter:junit-jupiter:5.9.2'
+    testImplementation 'net.bytebuddy:byte-buddy-agent:1.12.22'
     testImplementation 'org.apache.tomcat.embed:tomcat-embed-core:10.1.43'
     testImplementation 'javax.servlet:javax.servlet-api:4.0.1'
+    testImplementation 'io.javalin:javalin:6.4.0'
+    testImplementation platform('org.jetbrains.kotlin:kotlin-bom:2.1.0') // Javalin
     testImplementation 'org.springframework:spring-test:5.3.39'
     testImplementation 'org.springframework:spring-web:5.3.39'
     testImplementation 'org.springframework:spring-context:5.3.39'

@@ -16,11 +16,13 @@ import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.io.UnsupportedEncodingException;
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 // Keep replay and parameter handling in sync with JavaxSidequestRequest.
 public final class JakartaSidequestRequest extends HttpServletRequestWrapper {
@@ -37,6 +39,16 @@ public final class JakartaSidequestRequest extends HttpServletRequestWrapper {
 
     public Sidequest.Decoy tryDecoy(SidequestWatchlist.Settings settings, ContextObject context, String path) {
         return Sidequest.tryRequest(settings, context, path, getContentType(), this::readForm, this::formCharset);
+    }
+
+    public Sidequest.Decoy tryDecoy(
+            SidequestWatchlist.Settings settings, ContextObject context, String path, Supplier<String> formEncoding) {
+        Supplier<Charset> formCharset = () -> {
+            String encoding = formEncoding.get();
+            return encoding == null ? StandardCharsets.UTF_8 : Charset.forName(encoding);
+        };
+        return Sidequest.tryRequest(
+                settings, context, path, getMethod(), getContentType(), this::readForm, formCharset);
     }
 
     public static DecoyWriteResult writeDecoy(HttpServletResponse response, Sidequest.Decoy decoy) {
@@ -92,10 +104,6 @@ public final class JakartaSidequestRequest extends HttpServletRequestWrapper {
 
     public boolean acquiredInputStream() {
         return original != null;
-    }
-
-    public boolean hasCompleteForm() {
-        return form != null && form.complete();
     }
 
     private Charset formCharset() {
