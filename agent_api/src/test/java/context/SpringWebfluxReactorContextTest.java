@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -35,6 +36,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -170,16 +172,24 @@ class SpringWebfluxReactorContextTest {
     private final Sinks.One<String> shared = Sinks.one();
     private final CountDownLatch sharedSubscribers = new CountDownLatch(2);
     private final Sinks.One<String> startupSource = Sinks.one();
-    private final Map<String, Publisher<String>> startupPipelines = assembleStartupPipelines(startupSource.asMono());
+    private final CompletableFuture<String> startupFuture = new CompletableFuture<>();
+    private final ConcurrentLinkedQueue<Consumer<String>> startupListeners = new ConcurrentLinkedQueue<>();
+    private final Map<String, Publisher<String>> startupPipelines = assembleStartupPipelines();
     private final CountDownLatch startupSubscribers = new CountDownLatch(2);
 
-    private static Map<String, Publisher<String>> assembleStartupPipelines(Mono<String> source) {
+    private Map<String, Publisher<String>> assembleStartupPipelines() {
+        var source = startupSource.asMono();
         var flux = withoutLift(source.flux());
         return Map.of(
                 "cache", withoutLift(source.cache()),
                 "share", withoutLift(source.share()),
                 "replay", withoutLift(withoutLift(flux.replay(1)).autoConnect()),
-                "publish", withoutLift(withoutLift(flux.publish()).refCount()));
+                "publish", withoutLift(withoutLift(flux.publish()).refCount()),
+                "future", withoutLift(Mono.fromFuture(startupFuture)),
+                "completion-stage", withoutLift(Mono.fromCompletionStage(startupFuture)),
+                "mono-create", withoutLift(Mono.<String>create(sink -> startupListeners.add(sink::success))),
+                "flux-create", withoutLift(Flux.<String>create(sink -> startupListeners.add(sink::next))),
+                "flux-push", withoutLift(Flux.<String>push(sink -> startupListeners.add(sink::next))));
     }
 
     @SuppressWarnings("unchecked")
@@ -360,7 +370,18 @@ class SpringWebfluxReactorContextTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"cache", "share", "replay", "publish"})
+    @ValueSource(
+            strings = {
+                "cache",
+                "share",
+                "replay",
+                "publish",
+                "future",
+                "completion-stage",
+                "mono-create",
+                "flux-create",
+                "flux-push"
+            })
     void startupPipelineDeliversInlineUnderEachWaitingRequestsContext(String pipeline) throws Exception {
         var first = CompletableFuture.runAsync(() -> post("/startup/" + pipeline + "/first", "first")
                 .expectStatus()
@@ -379,7 +400,14 @@ class SpringWebfluxReactorContextTest {
         Runnable restore = Context.openAsyncScope(emitter, true);
         try {
             PendingHostnamesStore.add("test.invalid", 80);
-            assertEquals(Sinks.EmitResult.OK, startupSource.tryEmitValue("go"));
+            switch (pipeline) {
+                case "future", "completion-stage" -> assertTrue(startupFuture.complete("go"));
+                case "mono-create", "flux-create", "flux-push" -> {
+                    assertEquals(2, startupListeners.size());
+                    startupListeners.forEach(listener -> listener.accept("go"));
+                }
+                default -> assertEquals(Sinks.EmitResult.OK, startupSource.tryEmitValue("go"));
+            }
             assertSame(emitter, Context.get());
             assertTrue(Context.isBypassed());
             assertEquals(Set.of(80), PendingHostnamesStore.getPorts("test.invalid"));

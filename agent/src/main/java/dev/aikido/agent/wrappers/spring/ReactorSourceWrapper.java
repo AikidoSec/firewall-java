@@ -35,6 +35,9 @@ public final class ReactorSourceWrapper implements Wrapper {
     public ElementMatcher<? super TypeDescription> getTypeMatcher() {
         return namedOneOf(
                 MONO_CALLABLE,
+                "reactor.core.publisher.MonoCompletionStage",
+                "reactor.core.publisher.MonoCreate",
+                "reactor.core.publisher.FluxCreate", // Both Flux.create() and Flux.push().
                 "reactor.core.publisher.SinkEmptyMulticast",
                 "reactor.core.publisher.SinkOneMulticast",
                 "reactor.core.publisher.SinkManyBestEffort",
