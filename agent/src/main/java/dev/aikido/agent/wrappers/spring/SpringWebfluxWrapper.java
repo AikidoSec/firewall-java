@@ -13,9 +13,11 @@ import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.context.SpringWebfluxContextObject;
 import dev.aikido.agent_api.sidequest.Sidequest;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
+import java.util.function.Supplier;
 import net.bytebuddy.asm.Advice;
 import net.bytebuddy.description.method.MethodDescription;
 import net.bytebuddy.description.type.TypeDescription;
@@ -27,6 +29,7 @@ import org.springframework.web.server.adapter.HttpWebHandlerAdapter;
 import reactor.core.publisher.Mono;
 
 public class SpringWebfluxWrapper implements Wrapper {
+
     @Override
     public String getName() {
         return SpringWebfluxAdvice.class.getName();
@@ -86,13 +89,15 @@ public class SpringWebfluxWrapper implements Wrapper {
                         entry.getKey(),
                         entry.getValue().stream().map(HttpCookie::getValue).toList());
             }
+            var headers = new HashMap<String, List<String>>();
+            req.getHeaders().forEach(headers::put);
             var request = new SpringWebfluxContextObject(
                     req.getMethod().toString(),
                     req.getURI().toString(),
                     req.getRemoteAddress(),
                     cookies,
                     req.getQueryParams(),
-                    req.getHeaders());
+                    headers);
 
             restoreRequestScope = Context.openAsyncScope(null, false);
             WebRequestCollector.Res blocked = WebRequestCollector.reportWithoutCounting(request);
@@ -135,7 +140,11 @@ public class SpringWebfluxWrapper implements Wrapper {
                     result = blockedResponse;
                 } else if (result != null) {
                     result = ReactorContextBridge.bind(
-                            Mono.class, result, requestContext, bypassed, response::getRawStatusCode);
+                            Mono.class,
+                            result,
+                            requestContext,
+                            bypassed,
+                            responseStatus(ServerHttpResponse.class, response));
                 }
             } finally {
                 if (restoreRequestScope != null) {
@@ -143,5 +152,39 @@ public class SpringWebfluxWrapper implements Wrapper {
                 }
             }
         }
+    }
+
+    private record StatusReader(Method getter, Method value) {
+        Integer read(Object response) {
+            try {
+                Object status = getter.invoke(response);
+                return status == null || value == null ? (Integer) status : (Integer) value.invoke(status);
+            } catch (ReflectiveOperationException failure) {
+                throw new IllegalStateException("Could not read the WebFlux response status", failure);
+            }
+        }
+    }
+
+    // Resolve against the application's interface: Spring 7 removed the raw getter,
+    // and getStatusCode() has a different return type in Spring 5 than in Spring 6+.
+    private static final ClassValue<StatusReader> statusReaders = new ClassValue<>() {
+        @Override
+        protected StatusReader computeValue(Class<?> responseType) {
+            try {
+                try {
+                    return new StatusReader(responseType.getMethod("getRawStatusCode"), null);
+                } catch (NoSuchMethodException removedInSpring7) {
+                    var statusGetter = responseType.getMethod("getStatusCode");
+                    return new StatusReader(
+                            statusGetter, statusGetter.getReturnType().getMethod("value"));
+                }
+            } catch (NoSuchMethodException failure) {
+                throw new IllegalStateException("Could not resolve the WebFlux response status API", failure);
+            }
+        }
+    };
+
+    public static Supplier<Integer> responseStatus(Class<?> responseType, Object response) {
+        return () -> statusReaders.get(responseType).read(response);
     }
 }

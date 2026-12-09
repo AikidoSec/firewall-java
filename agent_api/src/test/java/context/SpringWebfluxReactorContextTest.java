@@ -57,6 +57,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.reactive.config.EnableWebFlux;
 import org.springframework.web.server.adapter.WebHttpHandlerBuilder;
+import java.util.function.Function;
+import org.reactivestreams.Publisher;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Hooks;
 import reactor.core.publisher.Mono;
@@ -81,6 +83,11 @@ class SpringWebfluxReactorContextTest {
     private final CompletableFuture<String> cancelled = new CompletableFuture<>();
     private final Sinks.One<String> shared = Sinks.one();
     private final CountDownLatch sharedSubscribers = new CountDownLatch(2);
+    private final Sinks.One<String> inlineSink = Sinks.one();
+    private final CountDownLatch inlineSubscribed = new CountDownLatch(1);
+    // Assemble this adapter before Zen's operator hook is installed, as libraries can do at startup.
+    private final Flux<String> adaptedSource = Flux.from((Publisher<String>) subscriber ->
+            inlineSink.asMono().subscribe(subscriber));
     // Assembled before the first request installs Zen's hook. Reactor uses the scalar
     // subscribeOn fast path here, which calls the computation before its first signal.
     private final Mono<ContextObject> preassembled =
@@ -224,6 +231,31 @@ class SpringWebfluxReactorContextTest {
                     .isEqualTo(signal);
             assertCleanThreads();
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"sink", "adapter"})
+    void scopesTheFirstCallbackAfterAnInlineSource(String source) throws Exception {
+        var response = CompletableFuture.supplyAsync(() -> post("/inline/" + source, "receiver")
+                .expectStatus()
+                .isOk()
+                .expectBody(String.class)
+                .returnResult()
+                .getResponseBody());
+        assertTrue(inlineSubscribed.await(WAIT.toMillis(), TimeUnit.MILLISECONDS));
+        var emitter = new ContextObject();
+        Runnable restore = Context.openAsyncScope(emitter, true);
+        try {
+            PendingHostnamesStore.add("test.invalid", 80);
+            assertEquals(Sinks.EmitResult.OK, inlineSink.tryEmitValue("go"));
+            assertSame(emitter, Context.get());
+            assertTrue(Context.isBypassed());
+            assertEquals(Set.of(80), PendingHostnamesStore.getPorts("test.invalid"));
+        } finally {
+            restore.run();
+        }
+        assertEquals("receiver", response.get(WAIT.toMillis(), TimeUnit.MILLISECONDS));
+        assertCleanThreads();
     }
 
     @Test
@@ -446,6 +478,17 @@ class SpringWebfluxReactorContextTest {
                         assertNotNull(bodySource(body.get("value")));
                         return body.get("value");
                     });
+        }
+
+        @PostMapping("/inline/{source}")
+        Mono<String> inline(@PathVariable("source") String source, @RequestBody Map<String, String> body) {
+            var receiver = Context.get();
+            Function<String, String> check = ignored -> Context.get() == receiver && !Context.isBypassed()
+                    && bodySource(body.get("value")) != null ? body.get("value") : "wrong context";
+            Mono<String> mapped = source.equals("sink")
+                    ? inlineSink.asMono().map(check)
+                    : adaptedSource.map(check).next();
+            return mapped.doOnSubscribe(subscription -> inlineSubscribed.countDown());
         }
 
         @GetMapping("/probe/{signal}")
