@@ -18,7 +18,6 @@ import reactor.core.publisher.Mono;
 import reactor.core.publisher.Operators;
 import reactor.core.scheduler.Schedulers;
 
-/** Loaded next to the application's Reactor. There is no Micrometer dependency. */
 public final class ReactorRequestPropagation {
     private static final String KEY = "dev.aikido.zen.requestContext";
     private static final Request NO_REQUEST = new Request(null, false);
