@@ -8,22 +8,39 @@ import static dev.aikido.agent_api.vulnerabilities.sql_injection.WasmSQLInterfac
 
 import dev.aikido.agent.bootstrap.ForkJoinContextBridgeInstaller;
 import dev.aikido.agent.wrappers.*;
+import dev.aikido.agent.wrappers.sidequest.DecoyWriteResult;
+import dev.aikido.agent.wrappers.sidequest.ServletForm;
 import dev.aikido.agent_api.Config;
 import dev.aikido.agent_api.helpers.env.BlockingEnv;
 import dev.aikido.agent_api.helpers.env.BooleanEnv;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
+import dev.aikido.agent_api.sidequest.Sidequest;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import java.io.File;
 import java.lang.instrument.Instrumentation;
+import java.security.ProtectionDomain;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.WeakHashMap;
 import net.bytebuddy.agent.builder.AgentBuilder;
+import net.bytebuddy.description.type.TypeDescription;
+import net.bytebuddy.dynamic.ClassFileLocator;
+import net.bytebuddy.dynamic.loading.ClassInjector;
 import net.bytebuddy.matcher.ElementMatcher;
 import net.bytebuddy.matcher.ElementMatchers;
 
 public class Agent {
     private static final Logger logger = LogManager.getLogger(Agent.class);
+    private static final Set<ClassLoader> failedAdapterLoaders =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
+
+    public static boolean canLoadRequestAdapters(Class<?> instrumentedType) {
+        return !failedAdapterLoaders.contains(instrumentedType.getClassLoader());
+    }
 
     public static void premain(String agentArgs, Instrumentation inst) {
         // Check for 'AIKIDO_DISABLE' :
@@ -75,11 +92,55 @@ public class Agent {
     private static class AikidoTransformer {
         public static AgentBuilder.Transformer get(List<Wrapper> wrappers) {
             var adviceAgentBuilder = new AgentBuilder.Transformer.ForAdvice().include(Agent.class.getClassLoader());
+            var auxiliaryWrappers = wrappers.stream()
+                    .filter(wrapper -> !wrapper.getAuxiliaryTypes().isEmpty())
+                    .toList();
             for (Wrapper wrapper : wrappers) {
                 // Add wrapper as advice :
                 adviceAgentBuilder = adviceAgentBuilder.advice(wrapper.getMatcher(), wrapper.getName());
             }
-            return adviceAgentBuilder;
+            var advice = adviceAgentBuilder;
+            return (builder, type, loader, module, domain) -> {
+                var auxiliaryTypes = new LinkedHashSet<String>();
+                for (Wrapper wrapper : auxiliaryWrappers) {
+                    if (wrapper.getTypeMatcher().matches(type)
+                            && !type.getDeclaredMethods()
+                                    .filter(wrapper.getMatcher())
+                                    .isEmpty()) {
+                        auxiliaryTypes.addAll(wrapper.getAuxiliaryTypes());
+                    }
+                }
+                if (!auxiliaryTypes.isEmpty() && loader != null && loader != Agent.class.getClassLoader()) {
+                    injectRequestAdapters(type, loader, domain, auxiliaryTypes);
+                }
+                return advice.transform(builder, type, loader, module, domain);
+            };
+        }
+
+        private static void injectRequestAdapters(
+                TypeDescription type, ClassLoader loader, ProtectionDomain domain, Set<String> auxiliaryTypes) {
+            if (failedAdapterLoaders.contains(loader)) {
+                return;
+            }
+            try {
+                // The adapters link against the app's servlet API and share the agent's Sidequest state.
+                // A loader that cannot see those agent classes cannot use these adapters.
+                for (Class<?> dependency :
+                        List.of(Agent.class, Sidequest.class, ServletForm.class, DecoyWriteResult.class)) {
+                    if (Class.forName(dependency.getName(), false, loader) != dependency) {
+                        throw new IllegalStateException("Different class definition for " + dependency.getName());
+                    }
+                }
+                if (!ClassInjector.UsingReflection.isAvailable()) {
+                    throw new IllegalStateException("Byte Buddy reflection injection is unavailable");
+                }
+                new ClassInjector.UsingReflection(loader, domain)
+                        .injectRaw(auxiliaryTypes, ClassFileLocator.ForClassLoader.of(Agent.class.getClassLoader()));
+            } catch (ClassNotFoundException | RuntimeException | LinkageError e) {
+                if (failedAdapterLoaders.add(loader)) {
+                    logger.warn("Sidequest disabled for the classloader of %s: %s", type.getName(), e.toString());
+                }
+            }
         }
     }
 

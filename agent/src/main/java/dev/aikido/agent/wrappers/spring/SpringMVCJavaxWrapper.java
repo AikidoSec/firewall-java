@@ -4,19 +4,24 @@ import static net.bytebuddy.implementation.bytecode.assign.Assigner.Typing.DYNAM
 import static net.bytebuddy.matcher.ElementMatchers.nameContains;
 import static net.bytebuddy.matcher.ElementMatchers.takesArgument;
 
+import dev.aikido.agent.Agent;
 import dev.aikido.agent.wrappers.Wrapper;
+import dev.aikido.agent.wrappers.sidequest.DecoyWriteResult;
+import dev.aikido.agent.wrappers.sidequest.JavaxSidequestRequest;
+import dev.aikido.agent.wrappers.sidequest.ServletForm;
 import dev.aikido.agent_api.collectors.WebRequestCollector;
 import dev.aikido.agent_api.collectors.WebResponseCollector;
 import dev.aikido.agent_api.context.Context;
-import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.context.SpringMVCContextObject;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
-import java.lang.reflect.Executable;
+import dev.aikido.agent_api.sidequest.Sidequest;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import javax.servlet.DispatcherType;
 import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -51,18 +56,23 @@ public class SpringMVCJavaxWrapper implements Wrapper {
         return nameContains("org.springframework.web.filter.RequestContextFilter");
     }
 
+    @Override
+    public List<String> getAuxiliaryTypes() {
+        String adapter = "dev.aikido.agent.wrappers.sidequest.JavaxSidequestRequest";
+        return List.of(adapter, adapter + "$ReplayStream", adapter + "$ReplayReadListener");
+    }
+
     public static class SpringMVCAdvice {
-        // Wrapper to skip if it's inside this wrapper (i.e. our own response : )
-        public record SkipOnWrapper(HttpServletResponse response) {}
+        // Avoid linking this agent-loaded marker against the application's servlet API.
+        public record SkipOnWrapper() {}
 
         /**
-         * @return the first value of Object is used as a boolean, if it's true code will
-         * not execute (skip execution). The second value is the servlet request.
+         * @return a skip marker for an agent response, or the response to report on exit
          */
         @Advice.OnMethodEnter(skipOn = SkipOnWrapper.class, suppress = Throwable.class)
         public static Object interceptOnEnter(
-                @Advice.Origin Executable method,
-                @Advice.Argument(value = 0, typing = DYNAMIC, optional = true) HttpServletRequest request,
+                @Advice.Origin Class<?> instrumentedType,
+                @Advice.Argument(value = 0, typing = DYNAMIC, readOnly = false) HttpServletRequest request,
                 @Advice.Argument(value = 1, typing = DYNAMIC, optional = true) HttpServletResponse response,
                 @Advice.Local("restoreRequestScope") Runnable restoreRequestScope)
                 throws Throwable {
@@ -91,24 +101,53 @@ public class SpringMVCJavaxWrapper implements Wrapper {
                 }
             }
 
-            ContextObject contextObject = new SpringMVCContextObject(
+            // A container may consume URL-encoded bodies while resolving servlet parameters.
+            boolean deferParameters = Sidequest.isUrlEncodedForm(request.getContentType());
+            String queryString = request.getQueryString();
+            SpringMVCContextObject contextObject = new SpringMVCContextObject(
                     request.getMethod(),
                     request.getRequestURL(),
                     request.getRemoteAddr(),
-                    request.getParameterMap(),
+                    deferParameters ? Map.of() : request.getParameterMap(),
                     cookiesMap,
                     headersMap,
-                    request.getQueryString());
+                    queryString);
 
             // Keep the request state within this filter invocation.
             restoreRequestScope = Context.openAsyncScope(null, false);
-            WebRequestCollector.Res res = WebRequestCollector.report(contextObject);
+            // The collector's entry checks use metadata; form parameters are filled in after the lookup.
+            WebRequestCollector.Res res = WebRequestCollector.reportWithoutCounting(contextObject);
             if (res != null) {
+                WebRequestCollector.countRequest(contextObject);
                 logger.trace("Writing a new response");
                 response.setStatus(res.status());
                 response.setContentType("text/plain");
                 response.getWriter().write(res.msg());
-                return new SkipOnWrapper(response);
+                return new SkipOnWrapper();
+            }
+            String path = request.getRequestURI();
+            var settings = response != null
+                            && !response.isCommitted()
+                            && request.getDispatcherType() == DispatcherType.REQUEST
+                            && Agent.canLoadRequestAdapters(instrumentedType)
+                    ? Sidequest.settingsFor(contextObject, path)
+                    : null;
+            if (settings != null) {
+                var replay = new JavaxSidequestRequest(request);
+                var decoy = replay.tryDecoy(settings, contextObject, path);
+                if (replay.acquiredInputStream()) {
+                    request = replay;
+                }
+                if (decoy != null) {
+                    var result = JavaxSidequestRequest.writeDecoy(response, decoy);
+                    if (result != DecoyWriteResult.NOT_STARTED) {
+                        return new SkipOnWrapper();
+                    }
+                }
+            }
+            WebRequestCollector.countRequest(contextObject);
+            if (deferParameters) {
+                ServletForm.collectParameters(contextObject, queryString, request::getParameterMap);
             }
             return response;
         }
