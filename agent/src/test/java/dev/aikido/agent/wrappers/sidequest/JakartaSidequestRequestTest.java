@@ -61,7 +61,7 @@ class JakartaSidequestRequestTest extends SidequestFormTestSupport {
                 return JsonParser.parseString("""
                         {"kind":"decoy","status":202,"bodyBase64":"%s",
                          "headers":{"Content-Encoding":"gzip","Set-Cookie":"session=decoy; Path=/",
-                                    "Content-Length":"999","Cache-Control":"public"}}
+                                    "Content-Length":"999","Cache-Control":"public","rEfReSh":"0"}}
                         """.formatted(Base64.getEncoder().encodeToString(encoded)))
                         .getAsJsonObject();
             }
@@ -76,6 +76,7 @@ class JakartaSidequestRequestTest extends SidequestFormTestSupport {
                     throws IOException, ServletException {
                 response.setHeader("Set-Cookie", "session=upstream");
                 response.setHeader("Content-Encoding", "br");
+                response.setHeader("Refresh", "5");
                 response.setHeader("X-Content-Type-Options", "nosniff");
                 filter.doFilterInternal(request, response, (req, res) -> fail("Application ran after decoy takeover"));
             }
@@ -96,6 +97,7 @@ class JakartaSidequestRequestTest extends SidequestFormTestSupport {
             assertEquals(List.of("gzip"), response.headers().allValues("Content-Encoding"));
             assertEquals(List.of("session=decoy; Path=/"), response.headers().allValues("Set-Cookie"));
             assertEquals(List.of("no-store"), response.headers().allValues("Cache-Control"));
+            assertTrue(response.headers().allValues("Refresh").isEmpty());
             assertEquals(List.of("nosniff"), response.headers().allValues("X-Content-Type-Options"));
         } finally {
             tomcat.stop();

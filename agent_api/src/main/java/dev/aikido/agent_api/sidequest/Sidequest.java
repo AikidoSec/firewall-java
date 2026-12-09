@@ -43,6 +43,7 @@ public final class Sidequest {
             "connection",
             "upgrade",
             "keep-alive",
+            "refresh", // This browser navigation header has no same-origin validation.
             "set-cookie2");
     private static final Set<String> REPLACED_RESPONSE_HEADERS = Set.of(
             "accept-ranges",
@@ -57,6 +58,7 @@ public final class Sidequest {
             "etag",
             "last-modified",
             "location",
+            "refresh",
             "set-cookie",
             "set-cookie2",
             "trailer",
