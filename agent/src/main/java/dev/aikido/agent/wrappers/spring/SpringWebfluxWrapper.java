@@ -18,6 +18,7 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.bytebuddy.asm.Advice;
@@ -29,6 +30,7 @@ import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.web.server.adapter.HttpWebHandlerAdapter;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.SignalType;
 
 public class SpringWebfluxWrapper implements Wrapper {
 
@@ -142,13 +144,16 @@ public class SpringWebfluxWrapper implements Wrapper {
                     result = blockedResponse;
                 } else if (result != null) {
                     var request = new Request(requestContext, bypassed);
-                    var status = responseStatus(ServerHttpResponse.class, response);
-                    Object bound = ReactorContextBridge.bind(Mono.class, result, request, status);
-                    if (bound != null) {
-                        result = bound;
-                    } else if (requestContext != null) {
-                        result = ((Mono<?>) result).doOnSuccess(fallbackResponseReporter(request, status));
+                    if (requestContext != null) {
+                        // Reporting is independent of propagation, including when helper installation fails.
+                        result = ((Mono<?>) result)
+                                .doFinally(responseReporter(
+                                        request,
+                                        responseStatus(ServerHttpResponse.class, response),
+                                        response::isCommitted,
+                                        SignalType.ON_COMPLETE));
                     }
+                    result = ReactorContextBridge.bind(Mono.class, result, request);
                 }
             } finally {
                 if (restoreRequestScope != null) {
@@ -192,8 +197,13 @@ public class SpringWebfluxWrapper implements Wrapper {
         return () -> statusReaders.get(responseType).read(response);
     }
 
-    public static Consumer<Object> fallbackResponseReporter(Request request, Supplier<Integer> status) {
-        return ignored -> {
+    public static <T> Consumer<T> responseReporter(
+            Request request, Supplier<Integer> status, BooleanSupplier committed, T completeSignal) {
+        return signal -> {
+            // On error or cancellation, only report if Spring committed a response.
+            if (signal != completeSignal && !committed.getAsBoolean()) {
+                return;
+            }
             Runnable restore = request.open();
             try {
                 ReactorContextBridge.reportResponse(status);

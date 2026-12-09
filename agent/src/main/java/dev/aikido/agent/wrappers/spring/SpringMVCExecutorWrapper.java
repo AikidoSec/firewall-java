@@ -170,13 +170,16 @@ public class SpringMVCExecutorWrapper implements Wrapper {
         }
 
         static boolean canWrap(Object task) {
-            return task != null
-                    && !(task instanceof ScopedTask)
-                    && !(task instanceof CompletableFuture.AsynchronousCompletionTask)
-                    // Reactor decorates the runnable before these adapters submit it. Copying at
-                    // this outer boundary is redundant and can attach the dispatcher's request.
-                    && !(task.getClass().getName().startsWith("reactor.core.scheduler.")
-                            && Context.get() instanceof SpringWebfluxContextObject);
+            if (task == null
+                    || task instanceof ScopedTask
+                    || task instanceof CompletableFuture.AsynchronousCompletionTask) {
+                return false;
+            }
+
+            // Reactor decorates the runnable before these adapters submit it. Copying at
+            // this outer boundary is redundant and can attach the dispatcher's request.
+            return !(task.getClass().getName().startsWith("reactor.core.scheduler.")
+                    && Context.get() instanceof SpringWebfluxContextObject);
         }
 
         private static class ScopedRunnable implements Runnable, ScopedTask {

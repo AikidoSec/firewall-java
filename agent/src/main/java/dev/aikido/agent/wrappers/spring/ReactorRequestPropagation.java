@@ -35,9 +35,7 @@ public final class ReactorRequestPropagation {
                                         operator.getClass().getName()),
                         (operator, actual) -> scopeSubscriber(actual)));
         return new InstalledHooks(
-                pipeline -> new RequestMono<>(
-                        ((Mono<?>) pipeline.publisher()).doOnSuccess(ignored -> pipeline.reportResponse()),
-                        pipeline.request()),
+                pipeline -> new RequestMono<>((Mono<?>) pipeline.publisher(), pipeline.request()),
                 subscriber -> subscriber instanceof ScopeSubscriber<?>
                         ? subscriber
                         : scopeSubscriber((CoreSubscriber<?>) subscriber),
@@ -91,8 +89,10 @@ public final class ReactorRequestPropagation {
 
     private static Runnable open(Request request) {
         Request previous = activeRequest.get();
-        if ((previous == request && Context.get() == request.context() && Context.isBypassed() == request.bypassed())
-                || (request == NO_REQUEST && !hasActiveRequest())) {
+        if (previous == request && Context.get() == request.context() && Context.isBypassed() == request.bypassed()) {
+            return NOOP;
+        }
+        if (request == NO_REQUEST && !hasActiveRequest()) {
             return NOOP;
         }
         Runnable restore = request.open();

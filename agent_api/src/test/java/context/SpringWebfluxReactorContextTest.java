@@ -14,10 +14,12 @@ import dev.aikido.agent_api.background.cloud.api.events.DetectedAttack;
 import dev.aikido.agent_api.collectors.SQLCollector;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
+import dev.aikido.agent_api.context.RouteMetadata;
 import dev.aikido.agent_api.context.SpringWebfluxContextObject;
 import dev.aikido.agent_api.storage.AttackQueue;
 import dev.aikido.agent_api.storage.PendingHostnamesStore;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
+import dev.aikido.agent_api.storage.routes.RoutesStore;
 import dev.aikido.agent_api.vulnerabilities.StringsFromContext;
 import dev.aikido.agent_api.vulnerabilities.sql_injection.SQLInjectionException;
 import java.time.Duration;
@@ -50,6 +52,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.server.reactive.ReactorHttpHandlerAdapter;
+import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
+import org.springframework.mock.http.server.reactive.MockServerHttpResponse;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
@@ -61,6 +65,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.reactive.config.EnableWebFlux;
+import org.springframework.web.server.adapter.HttpWebHandlerAdapter;
 import org.springframework.web.server.adapter.WebHttpHandlerBuilder;
 import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
@@ -74,6 +79,56 @@ import reactor.netty.http.server.HttpServer;
 import reactor.netty.resources.LoopResources;
 
 class SpringWebfluxReactorContextTest {
+    @ParameterizedTest
+    @ValueSource(strings = {"handled-error", "committed-error", "committed-cancel", "uncommitted-cancel"})
+    void reportsOnlyCommittedResponsesWhenHandlingEndsEarly(String outcome) {
+        var failure = new IllegalStateException("Test response failure");
+        var request = MockServerHttpRequest.get("/response-report-" + outcome).build();
+        var response = new MockServerHttpResponse();
+        var adapter = new HttpWebHandlerAdapter(exchange -> Mono.defer(() -> {
+            if (outcome.equals("handled-error")) {
+                return Mono.error(failure);
+            }
+            response.setStatusCode(HttpStatus.ACCEPTED);
+            return switch (outcome) {
+                case "committed-error" -> response.setComplete().then(Mono.error(failure));
+                case "committed-cancel" -> response.setComplete().then(Mono.never());
+                default -> Mono.never();
+            };
+        }));
+
+        int routeCountBefore = RoutesStore.getRoutesAsList().length;
+        var previous = new ContextObject();
+        Runnable restore = Context.openAsyncScope(previous, true);
+        try {
+            PendingHostnamesStore.add("test.invalid", 80);
+            var completion = adapter.handle(request, response);
+            switch (outcome) {
+                case "handled-error" -> {
+                    completion.block(WAIT);
+                    assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, response.getStatusCode());
+                }
+                case "committed-error" ->
+                    assertSame(failure, assertThrows(IllegalStateException.class, () -> completion.block(WAIT)));
+                default -> completion.subscribe().dispose();
+            }
+
+            assertEquals(!outcome.equals("uncommitted-cancel"), response.isCommitted());
+            if (outcome.startsWith("committed")) {
+                var route = new RouteMetadata(
+                        request.getURI().getPath(), request.getURI().toString(), "GET");
+                assertEquals(1, RoutesStore.getRouteHits(route));
+            } else {
+                assertEquals(routeCountBefore, RoutesStore.getRoutesAsList().length);
+            }
+            assertSame(previous, Context.get());
+            assertTrue(Context.isBypassed());
+            assertEquals(Set.of(80), PendingHostnamesStore.getPorts("test.invalid"));
+        } finally {
+            restore.run();
+        }
+    }
+
     private static final Duration WAIT = Duration.ofSeconds(5);
     private static final String USER_HOOK = "test.userHook";
     private final ExecutorService executor = Executors.newSingleThreadExecutor();

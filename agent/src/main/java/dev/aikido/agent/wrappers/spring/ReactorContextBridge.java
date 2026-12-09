@@ -26,10 +26,10 @@ public final class ReactorContextBridge {
         installations.get(mono).install(mono);
     }
 
-    /** Returns null if the propagation helper is unavailable. */
-    public static Object bind(Class<?> mono, Object publisher, Request request, Supplier<Integer> status) {
+    /** Leaves the publisher unchanged if the propagation helper is unavailable. */
+    public static Object bind(Class<?> mono, Object publisher, Request request) {
         var hooks = installations.get(mono).hooks;
-        return hooks == null ? null : hooks.bind().apply(new Pipeline(publisher, request, status));
+        return hooks == null ? publisher : hooks.bind().apply(new Pipeline(publisher, request));
     }
 
     public static Object scopeSourceSubscriber(Class<?> mono, Object subscriber) {
@@ -47,11 +47,7 @@ public final class ReactorContextBridge {
             UnaryOperator<Object> scopeSourceSubscriber,
             Function<Object, Runnable> openSubscriberScope) {}
 
-    public record Pipeline(Object publisher, Request request, Supplier<Integer> status) {
-        public void reportResponse() {
-            ReactorContextBridge.reportResponse(status);
-        }
-    }
+    public record Pipeline(Object publisher, Request request) {}
 
     static void reportResponse(Supplier<Integer> statusReader) {
         try {
