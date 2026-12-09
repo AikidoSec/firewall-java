@@ -1,5 +1,6 @@
 package dev.aikido.agent.wrappers.spring;
 
+import dev.aikido.agent_api.collectors.WebResponseCollector;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.helpers.logging.LogManager;
@@ -25,12 +26,10 @@ public final class ReactorContextBridge {
         installations.get(mono).install(mono);
     }
 
-    public static Object bind(
-            Class<?> mono, Object publisher, ContextObject context, boolean bypassed, Supplier<Integer> status) {
+    /** Returns null if the propagation helper is unavailable. */
+    public static Object bind(Class<?> mono, Object publisher, Request request, Supplier<Integer> status) {
         var hooks = installations.get(mono).hooks;
-        return hooks == null
-                ? publisher
-                : hooks.bind().apply(new Pipeline(publisher, new Request(context, bypassed), status));
+        return hooks == null ? null : hooks.bind().apply(new Pipeline(publisher, request, status));
     }
 
     public static Object scopeSourceSubscriber(Class<?> mono, Object subscriber) {
@@ -40,7 +39,20 @@ public final class ReactorContextBridge {
 
     public record InstalledHooks(Function<Pipeline, Object> bind, UnaryOperator<Object> scopeSourceSubscriber) {}
 
-    public record Pipeline(Object publisher, Request request, Supplier<Integer> status) {}
+    public record Pipeline(Object publisher, Request request, Supplier<Integer> status) {
+        public void reportResponse() {
+            ReactorContextBridge.reportResponse(status);
+        }
+    }
+
+    static void reportResponse(Supplier<Integer> statusReader) {
+        try {
+            Integer status = statusReader.get();
+            WebResponseCollector.report(status != null ? status : 200);
+        } catch (RuntimeException failure) {
+            LogManager.getLogger(ReactorContextBridge.class).debug(failure);
+        }
+    }
 
     public record Request(ContextObject context, boolean bypassed) {
         public Runnable open() {

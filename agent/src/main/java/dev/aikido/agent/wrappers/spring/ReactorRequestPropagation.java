@@ -2,10 +2,8 @@ package dev.aikido.agent.wrappers.spring;
 
 import dev.aikido.agent.wrappers.spring.ReactorContextBridge.InstalledHooks;
 import dev.aikido.agent.wrappers.spring.ReactorContextBridge.Request;
-import dev.aikido.agent_api.collectors.WebResponseCollector;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.SpringWebfluxContextObject;
-import dev.aikido.agent_api.helpers.logging.LogManager;
 import org.reactivestreams.Subscription;
 import reactor.core.CoreSubscriber;
 import reactor.core.Fuseable;
@@ -34,15 +32,7 @@ public final class ReactorRequestPropagation {
                         (operator, actual) -> scopeSubscriber(actual)));
         return new InstalledHooks(
                 pipeline -> new RequestMono<>(
-                        ((Mono<?>) pipeline.publisher()).doOnSuccess(ignored -> {
-                            try {
-                                Integer status = pipeline.status().get();
-                                WebResponseCollector.report(status != null ? status : 200);
-                            } catch (RuntimeException failure) {
-                                LogManager.getLogger(ReactorRequestPropagation.class)
-                                        .debug(failure);
-                            }
-                        }),
+                        ((Mono<?>) pipeline.publisher()).doOnSuccess(ignored -> pipeline.reportResponse()),
                         pipeline.request()),
                 subscriber -> subscriber instanceof ScopeSubscriber<?>
                         ? subscriber

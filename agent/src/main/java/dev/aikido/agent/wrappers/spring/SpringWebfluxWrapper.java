@@ -8,6 +8,7 @@ import static net.bytebuddy.matcher.ElementMatchers.takesArgument;
 import dev.aikido.agent.Agent;
 import dev.aikido.agent.wrappers.Wrapper;
 import dev.aikido.agent.wrappers.sidequest.WebFluxSidequest;
+import dev.aikido.agent.wrappers.spring.ReactorContextBridge.Request;
 import dev.aikido.agent_api.collectors.WebRequestCollector;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
@@ -17,6 +18,7 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.bytebuddy.asm.Advice;
 import net.bytebuddy.description.method.MethodDescription;
@@ -139,12 +141,14 @@ public class SpringWebfluxWrapper implements Wrapper {
                 if (blockedResponse != null) {
                     result = blockedResponse;
                 } else if (result != null) {
-                    result = ReactorContextBridge.bind(
-                            Mono.class,
-                            result,
-                            requestContext,
-                            bypassed,
-                            responseStatus(ServerHttpResponse.class, response));
+                    var request = new Request(requestContext, bypassed);
+                    var status = responseStatus(ServerHttpResponse.class, response);
+                    Object bound = ReactorContextBridge.bind(Mono.class, result, request, status);
+                    if (bound != null) {
+                        result = bound;
+                    } else if (requestContext != null) {
+                        result = ((Mono<?>) result).doOnSuccess(fallbackResponseReporter(request, status));
+                    }
                 }
             } finally {
                 if (restoreRequestScope != null) {
@@ -186,5 +190,16 @@ public class SpringWebfluxWrapper implements Wrapper {
 
     public static Supplier<Integer> responseStatus(Class<?> responseType, Object response) {
         return () -> statusReaders.get(responseType).read(response);
+    }
+
+    public static Consumer<Object> fallbackResponseReporter(Request request, Supplier<Integer> status) {
+        return ignored -> {
+            Runnable restore = request.open();
+            try {
+                ReactorContextBridge.reportResponse(status);
+            } finally {
+                restore.run();
+            }
+        };
     }
 }
