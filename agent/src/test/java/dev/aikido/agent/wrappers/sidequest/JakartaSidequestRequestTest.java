@@ -20,6 +20,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpServletResponseWrapper;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.Socket;
 import java.net.URI;
@@ -29,12 +30,15 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.zip.GZIPOutputStream;
 import net.bytebuddy.ByteBuddy;
 import net.bytebuddy.asm.Advice;
 import net.bytebuddy.dynamic.loading.ClassLoadingStrategy;
@@ -44,6 +48,61 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class JakartaSidequestRequestTest extends SidequestFormTestSupport {
+    @Test
+    void servesEncodedDecoyBytesAndOnlyTheDecoyCookie(@TempDir Path directory) throws Exception {
+        var buffer = new ByteArrayOutputStream();
+        try (var gzip = new GZIPOutputStream(buffer)) {
+            gzip.write("decoy".getBytes(StandardCharsets.UTF_8));
+        }
+        byte[] encoded = buffer.toByteArray();
+        Sidequest.useApi(new ReportingApiHTTP("", 1, null) {
+            @Override
+            public JsonObject fetchSidequestResponse(Object payload, long deadline) {
+                return JsonParser.parseString("""
+                        {"kind":"decoy","status":202,"bodyBase64":"%s",
+                         "headers":{"Content-Encoding":"gzip","Set-Cookie":"session=decoy; Path=/",
+                                    "Content-Length":"999","Cache-Control":"public"}}
+                        """.formatted(Base64.getEncoder().encodeToString(encoded)))
+                        .getAsJsonObject();
+            }
+        });
+
+        var filter = instrumentedFilter();
+        Tomcat tomcat = localTomcat(directory);
+        var context = tomcat.addContext("", directory.toString());
+        Tomcat.addServlet(context, "decoy", new HttpServlet() {
+            @Override
+            protected void doGet(HttpServletRequest request, HttpServletResponse response)
+                    throws IOException, ServletException {
+                response.setHeader("Set-Cookie", "session=upstream");
+                response.setHeader("Content-Encoding", "br");
+                response.setHeader("X-Content-Type-Options", "nosniff");
+                filter.doFilterInternal(request, response, (req, res) -> fail("Application ran after decoy takeover"));
+            }
+        });
+        context.addServletMappingDecoded("/decoy", "decoy");
+        try {
+            tomcat.start();
+            var request = HttpRequest.newBuilder(URI.create(
+                            "http://127.0.0.1:" + tomcat.getConnector().getLocalPort() + "/decoy"))
+                    .timeout(Duration.ofSeconds(5))
+                    .build();
+            var response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofByteArray());
+            assertEquals(202, response.statusCode());
+            assertArrayEquals(encoded, response.body());
+            assertEquals(
+                    encoded.length,
+                    response.headers().firstValueAsLong("Content-Length").orElseThrow());
+            assertEquals(List.of("gzip"), response.headers().allValues("Content-Encoding"));
+            assertEquals(List.of("session=decoy; Path=/"), response.headers().allValues("Set-Cookie"));
+            assertEquals(List.of("no-store"), response.headers().allValues("Cache-Control"));
+            assertEquals(List.of("nosniff"), response.headers().allValues("X-Content-Type-Options"));
+        } finally {
+            tomcat.stop();
+            tomcat.destroy();
+        }
+    }
+
     @Test
     void failedDecoyTakeoverSkipsAppAndResponseReportingWithoutReadingTheBody(@TempDir Path directory)
             throws Exception {

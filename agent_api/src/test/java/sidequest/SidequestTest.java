@@ -53,11 +53,12 @@ class SidequestTest {
         respond("""
                 {"kind":"decoy","status":200,"bodyBase64":"YQ==",
                  "headers":{"content-length":"100","Transfer-Encoding":"chunked","X-Test":"decoy",
-                            "Set-Cookie":"session=decoy"}}
+                            "cache-control":"public","Set-Cookie":"session=decoy"}}
                 """);
         when(context.getMethod()).thenReturn("HEAD");
         var decoy = Sidequest.tryRequest(settings, context, "/", (limit, deadline) -> fail("Unexpected form read"));
-        assertEquals(Map.of("X-Test", "decoy", "Cache-Control", "no-store"), decoy.headers());
+        assertEquals(
+                Map.of("X-Test", "decoy", "Cache-Control", "no-store", "Set-Cookie", "session=decoy"), decoy.headers());
         assertEquals(0, decoy.body().length);
     }
 
@@ -78,15 +79,6 @@ class SidequestTest {
         respond("""
                 {"kind":"decoy","status":302,"headers":{"lOcAtIoN":"%s"}}
                 """.formatted(location));
-
-        assertNull(Sidequest.tryRequest(settings, context, "/", null));
-    }
-
-    @Test
-    void rejectsDecoysThatSpecifyContentEncoding() {
-        respond("""
-                {"kind":"decoy","status":200,"bodyBase64":"YQ==","headers":{"CONTENT-ENCODING":"gzip"}}
-                """);
 
         assertNull(Sidequest.tryRequest(settings, context, "/", null));
     }
