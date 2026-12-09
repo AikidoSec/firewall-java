@@ -43,7 +43,7 @@ public final class Sidequest {
             "connection",
             "upgrade",
             "keep-alive",
-            "set-cookie",
+            "refresh", // This browser navigation header has no same-origin validation.
             "set-cookie2");
     private static final Set<String> REPLACED_RESPONSE_HEADERS = Set.of(
             "accept-ranges",
@@ -58,6 +58,7 @@ public final class Sidequest {
             "etag",
             "last-modified",
             "location",
+            "refresh",
             "set-cookie",
             "set-cookie2",
             "trailer",
@@ -299,9 +300,7 @@ public final class Sidequest {
                     return null;
                 }
                 String normalizedName = name.toLowerCase(Locale.ROOT);
-                // Dropping Content-Encoding could leave the client with a body it cannot decode.
-                if ("content-encoding".equals(normalizedName)
-                        || ("location".equals(normalizedName) && !isRelativeLocation(value))) {
+                if ("location".equals(normalizedName) && !isRelativeLocation(value)) {
                     return null;
                 }
                 if (!RESERVED_HEADERS.contains(normalizedName)) {

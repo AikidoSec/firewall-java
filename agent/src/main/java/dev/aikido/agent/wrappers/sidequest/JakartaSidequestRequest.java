@@ -93,7 +93,8 @@ public final class JakartaSidequestRequest extends HttpServletRequestWrapper {
 
     public byte[] readForm(int limit, long deadline) throws IOException {
         long length = getContentLengthLong();
-        if (!Sidequest.canReadForm(getContentType(), getHeader("Content-Encoding"), length, limit)) {
+        if (!Sidequest.canReadForm(getContentType(), getHeader("Content-Encoding"), length, limit)
+                || ServletForm.leaveUnknownLengthPostToContainer(length, getMethod(), getContentType())) {
             return null;
         }
         form = new ServletForm();

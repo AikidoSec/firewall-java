@@ -2,6 +2,7 @@ package dev.aikido.agent.wrappers.sidequest;
 
 import dev.aikido.agent_api.context.SpringMVCContextObject;
 import dev.aikido.agent_api.helpers.logging.LogManager;
+import dev.aikido.agent_api.sidequest.Sidequest;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -21,6 +22,11 @@ public final class ServletForm {
     private final ByteArrayOutputStream prefix = new ByteArrayOutputStream();
     private byte[] fullBody;
     private boolean complete;
+
+    static boolean leaveUnknownLengthPostToContainer(long length, String method, String contentType) {
+        // After a partial read, rebuilding servlet POST parameters would drain the rest without a size limit.
+        return length < 0 && "POST".equals(method) && Sidequest.isUrlEncodedForm(contentType);
+    }
 
     public byte[] read(InputStream stream, long length, int limit, long deadline, BooleanSupplier finished)
             throws IOException {

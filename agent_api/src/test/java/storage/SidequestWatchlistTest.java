@@ -13,23 +13,23 @@ class SidequestWatchlistTest {
     @Test
     void delayedPollCannotOverwriteNewerSseUpdate() {
         assertTrue(watchlist.applyConfig(config(10, true)));
-        assertTrue(watchlist.isSidequestIp("::ffff:192.0.2.1"));
-        assertTrue(watchlist.isSidequestIp("2001:db8::1"));
+        assertNotNull(watchlist.settingsForIp("::ffff:192.0.2.1"));
+        assertNotNull(watchlist.settingsForIp("2001:db8::1"));
 
         assertEquals(IpChangeResult.APPLIED, watchlist.applyIpChanges(json("""
                 {"updatedAt": 12, "added": ["192.0.2.2"], "removed": ["2001:db8::1", "192.0.2.1"]}
                 """)));
         assertFalse(watchlist.applyConfig(config(11, true)));
-        assertTrue(watchlist.isSidequestIp("192.0.2.2"));
-        assertFalse(watchlist.isSidequestIp("192.0.2.1"));
-        assertFalse(watchlist.isSidequestIp("2001:db8::1"));
+        assertNotNull(watchlist.settingsForIp("192.0.2.2"));
+        assertNull(watchlist.settingsForIp("192.0.2.1"));
+        assertNull(watchlist.settingsForIp("2001:db8::1"));
 
         assertFalse(watchlist.applyConfig(config(12, false)));
         assertFalse(watchlist.applyConfig(config(12, true)));
-        assertTrue(watchlist.isSidequestIp("192.0.2.2"));
+        assertNotNull(watchlist.settingsForIp("192.0.2.2"));
         assertTrue(watchlist.applyConfig(config(13, false)));
-        assertFalse(watchlist.isSidequestIp("192.0.2.1"));
-        assertFalse(watchlist.isSidequestIp("192.0.2.2"));
+        assertNull(watchlist.settingsForIp("192.0.2.1"));
+        assertNull(watchlist.settingsForIp("192.0.2.2"));
         assertEquals(new SidequestWatchlist.Settings(3_000, 65_536, 8), watchlist.getSettings());
     }
 
@@ -47,8 +47,8 @@ class SidequestWatchlistTest {
         assertEquals(IpChangeResult.IGNORED, watchlist.applyIpChanges(json("""
                 {"updatedAt": 11, "added": ["192.0.2.2", "192.0.2.0/24"], "removed": ["192.0.2.1"]}
                 """)));
-        assertTrue(watchlist.isSidequestIp("192.0.2.1"));
-        assertFalse(watchlist.isSidequestIp("192.0.2.2"));
+        assertNotNull(watchlist.settingsForIp("192.0.2.1"));
+        assertNull(watchlist.settingsForIp("192.0.2.2"));
         assertTrue(watchlist.applyConfig(config(11, false)));
     }
 
@@ -65,7 +65,7 @@ class SidequestWatchlistTest {
 
         assertTrue(watchlist.applyConfig(config(2, true)));
         assertEquals(IpChangeResult.IGNORED, watchlist.applyIpChanges(delta));
-        assertFalse(watchlist.isSidequestIp("192.0.2.2"));
+        assertNull(watchlist.settingsForIp("192.0.2.2"));
     }
 
     @Test
