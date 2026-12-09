@@ -14,7 +14,7 @@ import net.bytebuddy.description.type.TypeDescription;
 import net.bytebuddy.matcher.ElementMatcher;
 import reactor.core.publisher.Mono;
 
-/** Scope signals from sources that can bypass the assembly hook, including preassembled adapters. */
+/** Scope signals at source and fan-out boundaries that can bypass the assembly hook. */
 public final class ReactorSourceWrapper implements Wrapper {
     static final String MONO_CALLABLE = "reactor.core.publisher.MonoCallable";
 
@@ -47,6 +47,14 @@ public final class ReactorSourceWrapper implements Wrapper {
                 "reactor.core.publisher.MonoFromPublisher",
                 "reactor.core.publisher.MonoSource",
                 "reactor.core.publisher.MonoSourceFuseable",
+                // Wrap each subscriber before the cache or multicaster stores it.
+                "reactor.core.publisher.MonoCacheTime",
+                "reactor.core.publisher.MonoCacheInvalidateIf",
+                "reactor.core.publisher.MonoCacheInvalidateWhen",
+                "reactor.core.publisher.FluxReplay",
+                "reactor.core.publisher.FluxPublish",
+                "reactor.core.publisher.MonoPublishMulticast$MonoPublishMulticaster",
+                "reactor.core.publisher.FluxPublishMulticast$FluxPublishMulticaster",
                 "reactor.netty.channel.FluxReceive");
     }
 

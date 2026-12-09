@@ -200,7 +200,7 @@ public class SpringWebfluxWrapper implements Wrapper {
     public static <T> Consumer<T> responseReporter(
             Request request, Supplier<Integer> status, BooleanSupplier committed, T completeSignal) {
         return signal -> {
-            // On error or cancellation, only report if Spring committed a response.
+            // Before commit, the status may still change or never be sent. Reporting here could count a false 200.
             if (signal != completeSignal && !committed.getAsBoolean()) {
                 return;
             }

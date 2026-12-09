@@ -68,6 +68,7 @@ import org.springframework.web.reactive.config.EnableWebFlux;
 import org.springframework.web.server.adapter.HttpWebHandlerAdapter;
 import org.springframework.web.server.adapter.WebHttpHandlerBuilder;
 import reactor.core.Disposable;
+import reactor.core.Scannable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Hooks;
 import reactor.core.publisher.Mono;
@@ -168,6 +169,22 @@ class SpringWebfluxReactorContextTest {
     private final CompletableFuture<String> cancelled = new CompletableFuture<>();
     private final Sinks.One<String> shared = Sinks.one();
     private final CountDownLatch sharedSubscribers = new CountDownLatch(2);
+    private final Sinks.One<String> cachedSource = Sinks.one();
+    private final Mono<String> startupCache = assembleStartupCache(cachedSource.asMono());
+    private final CountDownLatch cacheSubscribers = new CountDownLatch(2);
+
+    @SuppressWarnings("unchecked")
+    private static Mono<String> assembleStartupCache(Mono<String> source) {
+        Mono<String> cache = source.cache();
+        // Other tests can already have installed Zen's hook in this JVM. Use the raw cache
+        // operator in that case, as a bean assembled before hook installation would have.
+        if (!cache.getClass().getSimpleName().equals("MonoCacheTime")) {
+            cache = (Mono<String>) Scannable.from(cache).scan(Scannable.Attr.PARENT);
+        }
+        assertEquals("MonoCacheTime", cache.getClass().getSimpleName());
+        return cache;
+    }
+
     private final Sinks.One<String> inlineSink = Sinks.one();
     private final CountDownLatch inlineSubscribed = new CountDownLatch(1);
     private final AtomicReference<Subscriber<? super String>> externalSubscriber = new AtomicReference<>();
@@ -333,6 +350,36 @@ class SpringWebfluxReactorContextTest {
                     .isEqualTo(signal);
             assertCleanThreads();
         }
+    }
+
+    @Test
+    void startupCacheDeliversInlineUnderEachWaitingRequestsContext() throws Exception {
+        var first = CompletableFuture.runAsync(() -> post("/startup-cache/first", "first")
+                .expectStatus()
+                .isOk()
+                .expectBody(String.class)
+                .isEqualTo("first"));
+        var second = CompletableFuture.runAsync(() -> post("/startup-cache/second", "second")
+                .expectStatus()
+                .isOk()
+                .expectBody(String.class)
+                .isEqualTo("second"));
+        assertTrue(cacheSubscribers.await(WAIT.toMillis(), TimeUnit.MILLISECONDS));
+        server.channel().eventLoop().submit(() -> {}).get(WAIT.toMillis(), TimeUnit.MILLISECONDS);
+
+        var emitter = new ContextObject();
+        Runnable restore = Context.openAsyncScope(emitter, true);
+        try {
+            PendingHostnamesStore.add("test.invalid", 80);
+            assertEquals(Sinks.EmitResult.OK, cachedSource.tryEmitValue("go"));
+            assertSame(emitter, Context.get());
+            assertTrue(Context.isBypassed());
+            assertEquals(Set.of(80), PendingHostnamesStore.getPorts("test.invalid"));
+        } finally {
+            restore.run();
+        }
+        CompletableFuture.allOf(first, second).get(WAIT.toMillis(), TimeUnit.MILLISECONDS);
+        assertCleanThreads();
     }
 
     @ParameterizedTest
@@ -604,6 +651,19 @@ class SpringWebfluxReactorContextTest {
                         assertNotNull(bodySource(body.get("value")));
                         return body.get("value");
                     });
+        }
+
+        @PostMapping("/startup-cache/{id}")
+        Mono<String> startupCache(@RequestBody Map<String, String> body) {
+            var receiver = Context.get();
+            return startupCache
+                    .map(ignored -> {
+                        String value = body.get("value");
+                        return Context.get() == receiver && !Context.isBypassed() && bodySource(value) != null
+                                ? value
+                                : "wrong request context";
+                    })
+                    .doOnRequest(demand -> cacheSubscribers.countDown());
         }
 
         @PostMapping("/inline/{source}")
