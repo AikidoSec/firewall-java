@@ -1,0 +1,56 @@
+package dev.aikido.agent.wrappers.spring;
+
+import static net.bytebuddy.implementation.bytecode.assign.Assigner.Typing.DYNAMIC;
+import static net.bytebuddy.matcher.ElementMatchers.isDeclaredBy;
+import static net.bytebuddy.matcher.ElementMatchers.named;
+import static net.bytebuddy.matcher.ElementMatchers.namedOneOf;
+import static net.bytebuddy.matcher.ElementMatchers.takesArgument;
+import static net.bytebuddy.matcher.ElementMatchers.takesArguments;
+
+import dev.aikido.agent.wrappers.Wrapper;
+import net.bytebuddy.asm.Advice;
+import net.bytebuddy.description.method.MethodDescription;
+import net.bytebuddy.description.type.TypeDescription;
+import net.bytebuddy.matcher.ElementMatcher;
+import reactor.core.publisher.Mono;
+
+/** Scope signals from sources that can bypass the assembly hook, including preassembled adapters. */
+public final class ReactorSourceWrapper implements Wrapper {
+    @Override
+    public String getName() {
+        return SourceAdvice.class.getName();
+    }
+
+    @Override
+    public ElementMatcher<? super MethodDescription> getMatcher() {
+        return isDeclaredBy(getTypeMatcher())
+                .and(namedOneOf("subscribe", "subscribeOrReturn"))
+                .and(takesArguments(1))
+                .and(takesArgument(0, named("reactor.core.CoreSubscriber")));
+    }
+
+    @Override
+    public ElementMatcher<? super TypeDescription> getTypeMatcher() {
+        return namedOneOf(
+                "reactor.core.publisher.SinkEmptyMulticast",
+                "reactor.core.publisher.SinkOneMulticast",
+                "reactor.core.publisher.SinkManyBestEffort",
+                "reactor.core.publisher.SinkManyEmitterProcessor",
+                "reactor.core.publisher.SinkManyReplayProcessor",
+                "reactor.core.publisher.SinkManyUnicast",
+                "reactor.core.publisher.SinkManyUnicastNoBackpressure",
+                "reactor.core.publisher.FluxSource",
+                "reactor.core.publisher.FluxSourceFuseable",
+                "reactor.core.publisher.MonoFromPublisher",
+                "reactor.core.publisher.MonoSource",
+                "reactor.core.publisher.MonoSourceFuseable",
+                "reactor.netty.channel.FluxReceive");
+    }
+
+    public static class SourceAdvice {
+        @Advice.OnMethodEnter(suppress = Throwable.class)
+        public static void onEnter(@Advice.Argument(value = 0, readOnly = false, typing = DYNAMIC) Object subscriber) {
+            subscriber = ReactorContextBridge.scopeSourceSubscriber(Mono.class, subscriber);
+        }
+    }
+}

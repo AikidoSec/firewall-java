@@ -1,12 +1,11 @@
 package dev.aikido.agent.wrappers.spring;
 
-import dev.aikido.agent.wrappers.spring.ReactorContextBridge.Pipeline;
+import dev.aikido.agent.wrappers.spring.ReactorContextBridge.InstalledHooks;
 import dev.aikido.agent.wrappers.spring.ReactorContextBridge.Request;
 import dev.aikido.agent_api.collectors.WebResponseCollector;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.SpringWebfluxContextObject;
 import dev.aikido.agent_api.helpers.logging.LogManager;
-import java.util.function.Function;
 import org.reactivestreams.Subscription;
 import reactor.core.CoreSubscriber;
 import reactor.core.Fuseable;
@@ -26,26 +25,33 @@ public final class ReactorRequestPropagation {
 
     private ReactorRequestPropagation() {}
 
-    public static Function<Pipeline, Object> install() {
+    public static InstalledHooks install() {
         Schedulers.onScheduleHook(KEY, ReactorRequestPropagation::schedule);
         Hooks.onEachOperator(
                 KEY,
-                Operators.lift(operator -> !(operator instanceof Fuseable.ScalarCallable<?>), (operator, actual) -> {
-                    Request request = requestOf(actual);
-                    return request == NO_REQUEST && !hasActiveRequest()
-                            ? actual
-                            : new ScopeSubscriber<>(actual, request);
-                }));
-        return pipeline -> new RequestMono<>(
-                ((Mono<?>) pipeline.publisher()).doOnSuccess(ignored -> {
-                    try {
-                        Integer status = pipeline.status().get();
-                        WebResponseCollector.report(status != null ? status : 200);
-                    } catch (RuntimeException failure) {
-                        LogManager.getLogger(ReactorRequestPropagation.class).debug(failure);
-                    }
-                }),
-                pipeline.request());
+                Operators.lift(
+                        operator -> !(operator instanceof Fuseable.ScalarCallable<?>),
+                        (operator, actual) -> scopeSubscriber(actual)));
+        return new InstalledHooks(
+                pipeline -> new RequestMono<>(
+                        ((Mono<?>) pipeline.publisher()).doOnSuccess(ignored -> {
+                            try {
+                                Integer status = pipeline.status().get();
+                                WebResponseCollector.report(status != null ? status : 200);
+                            } catch (RuntimeException failure) {
+                                LogManager.getLogger(ReactorRequestPropagation.class)
+                                        .debug(failure);
+                            }
+                        }),
+                        pipeline.request()),
+                subscriber -> subscriber instanceof ScopeSubscriber<?>
+                        ? subscriber
+                        : scopeSubscriber((CoreSubscriber<?>) subscriber));
+    }
+
+    private static <T> CoreSubscriber<? super T> scopeSubscriber(CoreSubscriber<? super T> actual) {
+        Request request = requestOf(actual);
+        return request == NO_REQUEST && !hasActiveRequest() ? actual : new ScopeSubscriber<>(actual, request);
     }
 
     private static Request requestOf(CoreSubscriber<?> subscriber) {

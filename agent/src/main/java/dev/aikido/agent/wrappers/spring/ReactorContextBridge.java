@@ -6,6 +6,7 @@ import dev.aikido.agent_api.helpers.logging.LogManager;
 import java.io.IOException;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
 /** Loader-neutral entry point for the helper that links to the application's Reactor classes. */
 public final class ReactorContextBridge {
@@ -26,11 +27,18 @@ public final class ReactorContextBridge {
 
     public static Object bind(
             Class<?> mono, Object publisher, ContextObject context, boolean bypassed, Supplier<Integer> status) {
-        var binder = installations.get(mono).binder;
-        return binder == null
+        var hooks = installations.get(mono).hooks;
+        return hooks == null
                 ? publisher
-                : binder.apply(new Pipeline(publisher, new Request(context, bypassed), status));
+                : hooks.bind().apply(new Pipeline(publisher, new Request(context, bypassed), status));
     }
+
+    public static Object scopeSourceSubscriber(Class<?> mono, Object subscriber) {
+        var hooks = installations.get(mono).hooks;
+        return hooks == null ? subscriber : hooks.scopeSourceSubscriber().apply(subscriber);
+    }
+
+    public record InstalledHooks(Function<Pipeline, Object> bind, UnaryOperator<Object> scopeSourceSubscriber) {}
 
     public record Pipeline(Object publisher, Request request, Supplier<Integer> status) {}
 
@@ -42,9 +50,8 @@ public final class ReactorContextBridge {
 
     private static final class Installation {
         private volatile boolean attempted;
-        private Function<Pipeline, Object> binder;
+        private volatile InstalledHooks hooks;
 
-        @SuppressWarnings("unchecked")
         void install(Class<?> mono) {
             if (attempted) {
                 return;
@@ -53,8 +60,7 @@ public final class ReactorContextBridge {
                 if (!attempted) {
                     try {
                         Class<?> helper = new HelperLoader(mono.getClassLoader()).loadClass(HELPER);
-                        binder = (Function<Pipeline, Object>)
-                                helper.getMethod("install").invoke(null);
+                        hooks = (InstalledHooks) helper.getMethod("install").invoke(null);
                     } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
                         LogManager.getLogger(ReactorContextBridge.class)
                                 .warn("Could not install Reactor context propagation: %s", failure);
