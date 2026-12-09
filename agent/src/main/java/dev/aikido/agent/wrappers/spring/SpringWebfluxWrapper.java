@@ -68,7 +68,7 @@ public class SpringWebfluxWrapper implements Wrapper {
                 @Advice.Local("restoreRequestScope") Runnable restoreRequestScope,
                 @Advice.Local("requestContext") ContextObject requestContext,
                 @Advice.Local("bypassed") boolean bypassed,
-                @Advice.Local("blockedResponse") Object blockedResponse) {
+                @Advice.Local("replacementResponse") Object replacementResponse) {
             if (req == null) {
                 return false;
             }
@@ -95,8 +95,9 @@ public class SpringWebfluxWrapper implements Wrapper {
             }
             var headers = new HashMap<String, List<String>>();
             req.getHeaders().forEach(headers::put);
+            var method = req.getMethod();
             var request = new SpringWebfluxContextObject(
-                    req.getMethod().toString(),
+                    method == null ? req.getMethodValue() : method.toString(),
                     req.getURI().toString(),
                     req.getRemoteAddress(),
                     cookies,
@@ -111,14 +112,14 @@ public class SpringWebfluxWrapper implements Wrapper {
                 WebRequestCollector.countRequest(request);
                 res.setRawStatusCode(blocked.status());
                 var buffer = res.bufferFactory().wrap(blocked.msg().getBytes(StandardCharsets.UTF_8));
-                blockedResponse = res.writeWith(Mono.just(buffer));
+                replacementResponse = res.writeWith(Mono.just(buffer));
                 return true;
             }
 
             String path = req.getURI().getRawPath();
             var settings = sidequestAvailable && !res.isCommitted() ? Sidequest.settingsFor(request, path) : null;
             if (settings != null) {
-                blockedResponse = WebFluxSidequest.handle(adapter, req, res, request, path, settings);
+                replacementResponse = WebFluxSidequest.handle(adapter, req, res, request, path, settings);
                 return true;
             }
 
@@ -134,14 +135,14 @@ public class SpringWebfluxWrapper implements Wrapper {
                 @Advice.Local("restoreRequestScope") Runnable restoreRequestScope,
                 @Advice.Local("requestContext") ContextObject requestContext,
                 @Advice.Local("bypassed") boolean bypassed,
-                @Advice.Local("blockedResponse") Object blockedResponse,
+                @Advice.Local("replacementResponse") Object replacementResponse,
                 @Advice.Return(readOnly = false, typing = DYNAMIC) Object result) {
             if (restoreRequestScope == null && requestContext == null) {
                 return;
             }
             try {
-                if (blockedResponse != null) {
-                    result = blockedResponse;
+                if (replacementResponse != null) {
+                    result = replacementResponse;
                 } else if (result != null) {
                     var request = new Request(requestContext, bypassed);
                     if (requestContext != null) {
