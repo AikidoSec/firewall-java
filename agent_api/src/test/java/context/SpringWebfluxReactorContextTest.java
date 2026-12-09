@@ -169,20 +169,27 @@ class SpringWebfluxReactorContextTest {
     private final CompletableFuture<String> cancelled = new CompletableFuture<>();
     private final Sinks.One<String> shared = Sinks.one();
     private final CountDownLatch sharedSubscribers = new CountDownLatch(2);
-    private final Sinks.One<String> cachedSource = Sinks.one();
-    private final Mono<String> startupCache = assembleStartupCache(cachedSource.asMono());
-    private final CountDownLatch cacheSubscribers = new CountDownLatch(2);
+    private final Sinks.One<String> startupSource = Sinks.one();
+    private final Map<String, Publisher<String>> startupPipelines = assembleStartupPipelines(startupSource.asMono());
+    private final CountDownLatch startupSubscribers = new CountDownLatch(2);
+
+    private static Map<String, Publisher<String>> assembleStartupPipelines(Mono<String> source) {
+        var flux = withoutLift(source.flux());
+        return Map.of(
+                "cache", withoutLift(source.cache()),
+                "share", withoutLift(source.share()),
+                "replay", withoutLift(withoutLift(flux.replay(1)).autoConnect()),
+                "publish", withoutLift(withoutLift(flux.publish()).refCount()));
+    }
 
     @SuppressWarnings("unchecked")
-    private static Mono<String> assembleStartupCache(Mono<String> source) {
-        Mono<String> cache = source.cache();
-        // Other tests can already have installed Zen's hook in this JVM. Use the raw cache
-        // operator in that case, as a bean assembled before hook installation would have.
-        if (!cache.getClass().getSimpleName().equals("MonoCacheTime")) {
-            cache = (Mono<String>) Scannable.from(cache).scan(Scannable.Attr.PARENT);
+    private static <P extends Publisher<String>> P withoutLift(P publisher) {
+        // Other tests can have installed the hook already. Keep the same operator chain
+        // a startup bean would have had, by stripping the lift at each assembly step.
+        if (publisher.getClass().getSimpleName().contains("Lift")) {
+            return (P) Scannable.from(publisher).scan(Scannable.Attr.PARENT);
         }
-        assertEquals("MonoCacheTime", cache.getClass().getSimpleName());
-        return cache;
+        return publisher;
     }
 
     private final Sinks.One<String> inlineSink = Sinks.one();
@@ -352,26 +359,27 @@ class SpringWebfluxReactorContextTest {
         }
     }
 
-    @Test
-    void startupCacheDeliversInlineUnderEachWaitingRequestsContext() throws Exception {
-        var first = CompletableFuture.runAsync(() -> post("/startup-cache/first", "first")
+    @ParameterizedTest
+    @ValueSource(strings = {"cache", "share", "replay", "publish"})
+    void startupPipelineDeliversInlineUnderEachWaitingRequestsContext(String pipeline) throws Exception {
+        var first = CompletableFuture.runAsync(() -> post("/startup/" + pipeline + "/first", "first")
                 .expectStatus()
                 .isOk()
                 .expectBody(String.class)
                 .isEqualTo("first"));
-        var second = CompletableFuture.runAsync(() -> post("/startup-cache/second", "second")
+        var second = CompletableFuture.runAsync(() -> post("/startup/" + pipeline + "/second", "second")
                 .expectStatus()
                 .isOk()
                 .expectBody(String.class)
                 .isEqualTo("second"));
-        assertTrue(cacheSubscribers.await(WAIT.toMillis(), TimeUnit.MILLISECONDS));
+        assertTrue(startupSubscribers.await(WAIT.toMillis(), TimeUnit.MILLISECONDS));
         server.channel().eventLoop().submit(() -> {}).get(WAIT.toMillis(), TimeUnit.MILLISECONDS);
 
         var emitter = new ContextObject();
         Runnable restore = Context.openAsyncScope(emitter, true);
         try {
             PendingHostnamesStore.add("test.invalid", 80);
-            assertEquals(Sinks.EmitResult.OK, cachedSource.tryEmitValue("go"));
+            assertEquals(Sinks.EmitResult.OK, startupSource.tryEmitValue("go"));
             assertSame(emitter, Context.get());
             assertTrue(Context.isBypassed());
             assertEquals(Set.of(80), PendingHostnamesStore.getPorts("test.invalid"));
@@ -653,17 +661,20 @@ class SpringWebfluxReactorContextTest {
                     });
         }
 
-        @PostMapping("/startup-cache/{id}")
-        Mono<String> startupCache(@RequestBody Map<String, String> body) {
+        @PostMapping("/startup/{pipeline}/{id}")
+        Mono<String> startupPipeline(@PathVariable("pipeline") String pipeline, @RequestBody Map<String, String> body) {
             var receiver = Context.get();
-            return startupCache
-                    .map(ignored -> {
-                        String value = body.get("value");
-                        return Context.get() == receiver && !Context.isBypassed() && bodySource(value) != null
-                                ? value
-                                : "wrong request context";
-                    })
-                    .doOnRequest(demand -> cacheSubscribers.countDown());
+            Function<String, String> check = ignored -> {
+                String value = body.get("value");
+                return Context.get() == receiver && !Context.isBypassed() && bodySource(value) != null
+                        ? value
+                        : "wrong request context";
+            };
+            Publisher<String> source = startupPipelines.get(pipeline);
+            Mono<String> result = source instanceof Mono<String> mono
+                    ? mono.map(check)
+                    : Flux.from(source).map(check).next();
+            return result.doOnRequest(demand -> startupSubscribers.countDown());
         }
 
         @PostMapping("/inline/{source}")

@@ -47,7 +47,13 @@ public final class ReactorSourceWrapper implements Wrapper {
                 "reactor.core.publisher.MonoFromPublisher",
                 "reactor.core.publisher.MonoSource",
                 "reactor.core.publisher.MonoSourceFuseable",
-                // Wrap each subscriber before the cache or multicaster stores it.
+                // Fan-out can deliver to several requests on one thread. Scope each subscriber
+                // separately so a waiter cannot inherit the request that connected the source.
+                "reactor.core.publisher.NextProcessor", // Mono.share() bypasses the assembly hook.
+                "reactor.core.publisher.EmitterProcessor",
+                "reactor.core.publisher.ReplayProcessor",
+                "reactor.core.publisher.DirectProcessor",
+                "reactor.core.publisher.UnicastProcessor",
                 "reactor.core.publisher.MonoCacheTime",
                 "reactor.core.publisher.MonoCacheInvalidateIf",
                 "reactor.core.publisher.MonoCacheInvalidateWhen",
