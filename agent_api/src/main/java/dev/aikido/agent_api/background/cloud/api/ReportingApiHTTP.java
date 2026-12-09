@@ -1,12 +1,14 @@
 package dev.aikido.agent_api.background.cloud.api;
 
+import static dev.aikido.agent_api.background.cloud.SSLContextHelper.createDefaultSSLContext;
+
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import dev.aikido.agent_api.background.cloud.AgentHeaders;
 import dev.aikido.agent_api.background.cloud.api.events.APIEvent;
 import dev.aikido.agent_api.helpers.env.Token;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
-
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
@@ -16,16 +18,20 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.zip.GZIPInputStream;
 
-import static dev.aikido.agent_api.background.cloud.SSLContextHelper.createDefaultSSLContext;
-
 public class ReportingApiHTTP extends ReportingApi {
+    private static final int SIDEQUEST_CONFIG_TIMEOUT_SECONDS = 3;
     private final Logger logger = LogManager.getLogger(ReportingApiHTTP.class);
     private final String reportingUrl;
     private final Token token;
     private final Gson gson = new Gson();
     private HttpClient httpClient;
+
     public ReportingApiHTTP(String reportingUrl, int timeoutInSec, Token token) {
         // Reporting URL should end with trailing slash for now.
         super(timeoutInSec);
@@ -56,6 +62,59 @@ public class ReportingApiHTTP extends ReportingApi {
             logger.debug("Error while fetching new config from cloud: %s", e.getMessage());
         }
         return Optional.empty();
+    }
+
+    public Optional<JsonObject> fetchSidequestConfig() {
+        if (token == null) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.ofNullable(sendSidequestConfigRequest(
+                    System.nanoTime() + TimeUnit.SECONDS.toNanos(SIDEQUEST_CONFIG_TIMEOUT_SECONDS)));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException e) {
+            logger.debug("Failed to fetch Sidequest config: %s", e.getCause());
+        } catch (TimeoutException e) {
+            logger.debug("Sidequest config request timed out");
+        } catch (Exception e) {
+            logger.debug("Failed to fetch Sidequest config: %s", e.getMessage());
+        }
+        return Optional.empty();
+    }
+
+    private JsonObject sendSidequestConfigRequest(long deadline) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder()
+                .uri(URI.create(reportingUrl + "api/runtime/sidequest/config"))
+                .header("Authorization", token.get());
+        AgentHeaders.get().forEach(request::header);
+        HttpClient client = getHttpClient();
+        long remainingNanos = deadline - System.nanoTime();
+        if (remainingNanos <= 0) {
+            return null;
+        }
+        HttpRequest configRequest =
+                request.timeout(Duration.ofNanos(remainingNanos)).build();
+        var pending = client.sendAsync(configRequest, HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> response = awaitResponse(pending, deadline);
+        if (response.statusCode() == HttpURLConnection.HTTP_OK) {
+            return gson.fromJson(response.body(), JsonObject.class);
+        }
+        if (response.statusCode() != HttpURLConnection.HTTP_NO_CONTENT) {
+            logger.debug("Sidequest config request returned status %s", response.statusCode());
+        }
+        return null;
+    }
+
+    private static HttpResponse<String> awaitResponse(CompletableFuture<HttpResponse<String>> pending, long deadline)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        try {
+            // The deadline also covers reading the response body after the headers arrive.
+            return pending.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+        } catch (TimeoutException | InterruptedException e) {
+            pending.cancel(true);
+            throw e;
+        }
     }
 
     @Override
@@ -90,13 +149,18 @@ public class ReportingApiHTTP extends ReportingApi {
             HttpRequest request = requestBuilder.build();
 
             // Send the request and get the response
-            HttpResponse<InputStream> httpResponse = getHttpClient().send(request, HttpResponse.BodyHandlers.ofInputStream());
+            HttpResponse<InputStream> httpResponse =
+                    getHttpClient().send(request, HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream body = httpResponse.body()) {
                 if (httpResponse.statusCode() != HttpURLConnection.HTTP_OK) {
                     return Optional.empty();
                 }
 
-                boolean gzipped = "gzip".equalsIgnoreCase(httpResponse.headers().firstValue("Content-Encoding").orElse(""));
+                boolean gzipped = "gzip"
+                        .equalsIgnoreCase(httpResponse
+                                .headers()
+                                .firstValue("Content-Encoding")
+                                .orElse(""));
                 try (InputStream inputStream = gzipped ? new GZIPInputStream(body) : body) {
                     return Optional.of(gson.fromJson(new InputStreamReader(inputStream), APIListsResponse.class));
                 }
@@ -124,27 +188,39 @@ public class ReportingApiHTTP extends ReportingApi {
         }
         return getUnsuccessfulAPIResponse("unknown_error");
     }
+
     private HttpRequest createHttpRequest(Optional<APIEvent> event, URI uri) {
         HttpRequest.Builder requestBuilder = HttpRequest.newBuilder()
-            .uri(uri) // Change to your target URL
-            .timeout(Duration.ofSeconds(timeoutInSec))
-            .header("Content-Type", "application/json") // Set Content-Type header
-            .header("Authorization", token.get()); // Set Authorization header
+                .uri(uri) // Change to your target URL
+                .timeout(Duration.ofSeconds(timeoutInSec))
+                .header("Content-Type", "application/json") // Set Content-Type header
+                .header("Authorization", token.get()); // Set Authorization header
         AgentHeaders.get().forEach(requestBuilder::header);
         if (event.isPresent()) {
             Gson gson = new Gson();
             String requestPayload = gson.toJson(event.get());
             logger.trace("New request payload: %s", requestPayload);
-            return requestBuilder.POST(HttpRequest.BodyPublishers.ofString(requestPayload)) // Set the request body
-                .build();
+            return requestBuilder
+                    .POST(HttpRequest.BodyPublishers.ofString(requestPayload)) // Set the request body
+                    .build();
         }
         return requestBuilder.build();
     }
+
     private static APIResponse getUnsuccessfulAPIResponse(String error) {
         return new APIResponse(
                 false, // Success
                 error,
-                0, null, null, null, false, null, false, false, null, 0 // Unimportant values.
-        );
+                0,
+                null,
+                null,
+                null,
+                false,
+                null,
+                false,
+                false,
+                null,
+                0 // Unimportant values.
+                );
     }
 }
