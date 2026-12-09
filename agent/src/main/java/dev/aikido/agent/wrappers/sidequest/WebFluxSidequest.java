@@ -119,19 +119,29 @@ public final class WebFluxSidequest extends ServerHttpRequestDecorator {
     private Mono<Void> resume(HttpWebHandlerAdapter adapter, ServerHttpResponse response, ContextObject context) {
         // Re-enter the adapter with the original request or its replayable body and skip the already-run advice.
         return Mono.fromDirect(subscriber -> {
-            Runnable restore = Context.openAsyncScope(context, false);
+            Runnable restore = null;
             try {
-                WebRequestCollector.countRequest(context);
                 Mono<Void> result;
-                RESUMING.set(true);
                 try {
-                    result = adapter.handle(replay == null ? getDelegate() : this, response);
-                } finally {
-                    RESUMING.remove();
+                    restore = Context.openAsyncScope(context, false);
+                    WebRequestCollector.countRequest(context);
+                    RESUMING.set(true);
+                    try {
+                        result = adapter.handle(replay == null ? getDelegate() : this, response);
+                    } finally {
+                        RESUMING.remove();
+                    }
+                } catch (RuntimeException error) {
+                    result = Mono.error(error);
+                } catch (LinkageError error) {
+                    // Reactor treats LinkageError as fatal; wrap it so the request receives an error signal.
+                    result = Mono.error(new IllegalStateException("WebFlux Sidequest could not resume the app", error));
                 }
                 result.subscribe(subscriber);
             } finally {
-                restore.run();
+                if (restore != null) {
+                    restore.run();
+                }
             }
         });
     }

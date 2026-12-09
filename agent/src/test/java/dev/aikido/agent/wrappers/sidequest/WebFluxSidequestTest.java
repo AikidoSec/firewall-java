@@ -16,9 +16,13 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.server.reactive.ServerHttpRequest;
@@ -258,6 +262,47 @@ class WebFluxSidequestTest {
                         """).getAsJsonObject();
             }
         });
+    }
+
+    @ParameterizedTest
+    @MethodSource("synchronousAppFailures")
+    void signalsSynchronousAppFailureWhenResumingAfterALookupMiss(Throwable failure) throws Exception {
+        var lookups = new AtomicInteger();
+        var adapter = new HttpWebHandlerAdapter(exchange -> Mono.empty()) {
+            @Override
+            public Mono<Void> handle(ServerHttpRequest req, ServerHttpResponse res) {
+                if (failure instanceof LinkageError linkageError) {
+                    throw linkageError;
+                }
+                throw (RuntimeException) failure;
+            }
+        };
+        Sidequest.useApi(new ReportingApiHTTP("", 1, null) {
+            @Override
+            public JsonObject fetchSidequestResponse(Object payload, long deadline) {
+                lookups.incrementAndGet();
+                return null;
+            }
+        });
+        try {
+            var result = handleDecoy(adapter, new MockServerHttpResponse()).toFuture();
+            var signal = assertThrows(ExecutionException.class, () -> result.get(5, TimeUnit.SECONDS));
+            if (failure instanceof LinkageError) {
+                var wrapped = assertInstanceOf(IllegalStateException.class, signal.getCause());
+                assertSame(failure, wrapped.getCause());
+            } else {
+                assertSame(failure, signal.getCause());
+            }
+            assertEquals(1, lookups.get());
+        } finally {
+            Sidequest.useApi(null);
+        }
+    }
+
+    private static Stream<Throwable> synchronousAppFailures() {
+        return Stream.of(
+                new IllegalStateException("App handler failed before returning a publisher"),
+                new NoSuchMethodError("App handler could not link a method"));
     }
 
     @Test
