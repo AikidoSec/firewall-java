@@ -20,6 +20,9 @@ import net.bytebuddy.matcher.ElementMatcher;
 
 public final class CoroutineContextWrapper implements Wrapper {
     private static final String COROUTINE_CONTEXT = "kotlin.coroutines.CoroutineContext";
+    private static final String COROUTINE_CONTEXT_KT = "kotlinx.coroutines.CoroutineContextKt";
+    private static final String FLOW_SUBSCRIPTION = "kotlinx.coroutines.reactive.FlowSubscription";
+    private static final String COROUTINE_SCOPE = "kotlinx.coroutines.CoroutineScope";
 
     @Override
     public String getName() {
@@ -30,16 +33,43 @@ public final class CoroutineContextWrapper implements Wrapper {
     public ElementMatcher<? super MethodDescription> getMatcher() {
         // Scope overload: launch, async, produce, actor, runBlocking, mono/flux and Rx builders.
         // Context overload: withContext and flowOn's undispatched path (1.6.1+).
-        return isDeclaredBy(getTypeMatcher())
-                .and(named("newCoroutineContext"))
-                .and(takesArguments(2))
-                .and(takesArgument(1, named(COROUTINE_CONTEXT)))
-                .and(returns(named(COROUTINE_CONTEXT)));
+        return newContextMatcher(COROUTINE_SCOPE).or(newContextMatcher(COROUTINE_CONTEXT));
     }
 
     @Override
     public ElementMatcher<? super TypeDescription> getTypeMatcher() {
-        return named("kotlinx.coroutines.CoroutineContextKt");
+        return named(COROUTINE_CONTEXT_KT);
+    }
+
+    private static ElementMatcher.Junction<MethodDescription> newContextMatcher(String firstArgument) {
+        return isDeclaredBy(named(COROUTINE_CONTEXT_KT))
+                .and(named("newCoroutineContext"))
+                .and(takesArguments(2))
+                .and(takesArgument(0, named(firstArgument)))
+                .and(takesArgument(1, named(COROUTINE_CONTEXT)))
+                .and(returns(named(COROUTINE_CONTEXT)));
+    }
+
+    public static void warnIfUnsupported(TypeDescription type) {
+        String missingSignature;
+        if (type.getName().equals(COROUTINE_CONTEXT_KT)
+                && type.getDeclaredMethods()
+                        .filter(newContextMatcher(COROUTINE_SCOPE))
+                        .isEmpty()) {
+            // The CoroutineContext overload is optional: kotlinx.coroutines 1.6.0 has only the scope overload.
+            missingSignature = "newCoroutineContext(CoroutineScope, CoroutineContext)";
+        } else if (type.getName().equals(FLOW_SUBSCRIPTION)
+                && type.getDeclaredMethods()
+                        .filter(FlowSubscription.constructorMatcher())
+                        .isEmpty()) {
+            missingSignature = "FlowSubscription(Flow, Subscriber, CoroutineContext)";
+        } else {
+            return;
+        }
+        LogManager.getLogger(CoroutineContextWrapper.class)
+                .warn(
+                        "Could not instrument %s for Zen request context propagation: expected %s",
+                        type.getName(), missingSignature);
     }
 
     public static class NewContextAdvice {
@@ -58,16 +88,21 @@ public final class CoroutineContextWrapper implements Wrapper {
 
         @Override
         public ElementMatcher<? super MethodDescription> getMatcher() {
-            return isDeclaredBy(getTypeMatcher())
+            return constructorMatcher();
+        }
+
+        private static ElementMatcher.Junction<MethodDescription> constructorMatcher() {
+            return isDeclaredBy(named(FLOW_SUBSCRIPTION))
                     .and(isConstructor())
                     .and(takesArguments(3))
+                    .and(takesArgument(0, named("kotlinx.coroutines.flow.Flow")))
                     .and(takesArgument(1, named("org.reactivestreams.Subscriber")))
                     .and(takesArgument(2, named(COROUTINE_CONTEXT)));
         }
 
         @Override
         public ElementMatcher<? super TypeDescription> getTypeMatcher() {
-            return named("kotlinx.coroutines.reactive.FlowSubscription");
+            return named(FLOW_SUBSCRIPTION);
         }
     }
 

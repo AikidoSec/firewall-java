@@ -11,6 +11,7 @@ import dev.aikido.agent.bootstrap.ForkJoinContextBridgeInstaller;
 import dev.aikido.agent.wrappers.*;
 import dev.aikido.agent.wrappers.sidequest.DecoyWriteResult;
 import dev.aikido.agent.wrappers.sidequest.ServletForm;
+import dev.aikido.agent.wrappers.spring.CoroutineContextWrapper;
 import dev.aikido.agent_api.Config;
 import dev.aikido.agent_api.helpers.env.BlockingEnv;
 import dev.aikido.agent_api.helpers.env.BooleanEnv;
@@ -115,6 +116,7 @@ public class Agent {
             }
             var advice = adviceAgentBuilder;
             return (builder, type, loader, module, domain) -> {
+                CoroutineContextWrapper.warnIfUnsupported(type);
                 var auxiliaryTypes = new LinkedHashSet<String>();
                 for (Wrapper wrapper : auxiliaryWrappers) {
                     if (wrapper.getTypeMatcher().matches(type)
