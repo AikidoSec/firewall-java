@@ -89,10 +89,13 @@ public class ReportingApiHTTP extends ReportingApi {
                 .header("Authorization", token.get());
         AgentHeaders.get().forEach(request::header);
         HttpClient client = getHttpClient();
-        if (deadline - System.nanoTime() <= 0) {
+        long remainingNanos = deadline - System.nanoTime();
+        if (remainingNanos <= 0) {
             return null;
         }
-        var pending = client.sendAsync(request.build(), HttpResponse.BodyHandlers.ofString());
+        HttpRequest configRequest =
+                request.timeout(Duration.ofNanos(remainingNanos)).build();
+        var pending = client.sendAsync(configRequest, HttpResponse.BodyHandlers.ofString());
         HttpResponse<String> response = awaitResponse(pending, deadline);
         if (response.statusCode() == HttpURLConnection.HTTP_OK) {
             return gson.fromJson(response.body(), JsonObject.class);

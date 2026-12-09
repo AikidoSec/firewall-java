@@ -31,10 +31,6 @@ public final class SidequestWatchlist {
         return INSTANCE;
     }
 
-    public boolean isSidequestIp(String ip) {
-        return settingsForIp(ip) != null;
-    }
-
     public boolean isEnabled() {
         return snapshot.enabled();
     }
