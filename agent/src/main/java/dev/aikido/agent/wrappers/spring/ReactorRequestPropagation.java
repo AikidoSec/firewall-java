@@ -1,5 +1,7 @@
 package dev.aikido.agent.wrappers.spring;
 
+import static dev.aikido.agent.wrappers.spring.ReactorContextBridge.REQUEST_KEY;
+
 import dev.aikido.agent.wrappers.spring.ReactorContextBridge.InstalledHooks;
 import dev.aikido.agent.wrappers.spring.ReactorContextBridge.Request;
 import dev.aikido.agent_api.context.Context;
@@ -16,7 +18,6 @@ import reactor.core.publisher.Operators;
 import reactor.core.scheduler.Schedulers;
 
 public final class ReactorRequestPropagation {
-    private static final String KEY = "dev.aikido.zen.requestContext";
     private static final Request NO_REQUEST = new Request(null, false);
     private static final Runnable NOOP = () -> {};
     private static final ThreadLocal<Request> activeRequest = new ThreadLocal<>();
@@ -24,9 +25,9 @@ public final class ReactorRequestPropagation {
     private ReactorRequestPropagation() {}
 
     public static InstalledHooks install() {
-        Schedulers.onScheduleHook(KEY, ReactorRequestPropagation::schedule);
+        Schedulers.onScheduleHook(REQUEST_KEY, ReactorRequestPropagation::schedule);
         Hooks.onEachOperator(
-                KEY,
+                REQUEST_KEY,
                 Operators.liftPublisher(
                         // Keep MonoCallable visible to Reactor's flatMap and subscribeOn fast paths.
                         // ReactorSourceWrapper scopes request and poll when it is subscribed normally.
@@ -48,7 +49,7 @@ public final class ReactorRequestPropagation {
     }
 
     private static Request requestOf(CoreSubscriber<?> subscriber) {
-        Object value = subscriber.currentContext().getOrDefault(KEY, null);
+        Object value = subscriber.currentContext().getOrDefault(REQUEST_KEY, null);
         return value instanceof Request request ? request : NO_REQUEST;
     }
 
@@ -120,7 +121,7 @@ public final class ReactorRequestPropagation {
         public void subscribe(CoreSubscriber<? super T> actual) {
             // Like contextWrite, expose the key upstream only. Also scope the initial subscribe:
             // defer and scalar sources can run application code before sending onSubscribe.
-            var context = actual.currentContext().put(KEY, request);
+            var context = actual.currentContext().put(REQUEST_KEY, request);
             var subscriber = new ScopeSubscriber<T>(actual, request) {
                 @Override
                 public reactor.util.context.Context currentContext() {

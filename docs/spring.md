@@ -1,7 +1,8 @@
 # Setting up Spring
 > If you are looking for **Spring Webflux** [click here](./spring_webflux.md)
 
-To setup with Spring you just have to follow the normal installation instructions for the Java Agent.
+Follow the normal installation instructions for the Java agent. Kotlin suspend controllers work with the standard Java agent setup.
+
 ## Rate-limiting
 Adding rate-limiting and user blocking capabilities to your Spring app requires you to run `ShouldBlockRequest.shouldBlockRequest()`.
 

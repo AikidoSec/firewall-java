@@ -13,6 +13,7 @@ dependencies {
     compileOnly 'io.javalin:javalin:6.4.0'
     compileOnly platform('org.jetbrains.kotlin:kotlin-bom:2.1.0') // Javalin
     compileOnly 'org.springframework:spring-web:5.3.39'
+    compileOnly 'org.jetbrains.kotlinx:kotlinx-coroutines-reactor:1.10.2'
 
     // Keep all of Reactor Netty's transitive Netty modules on the patched release.
     compileOnly platform('io.netty:netty-bom:4.2.19.Final')

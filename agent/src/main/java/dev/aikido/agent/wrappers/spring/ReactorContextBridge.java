@@ -1,16 +1,17 @@
 package dev.aikido.agent.wrappers.spring;
 
+import dev.aikido.agent.bootstrap.ApplicationHelperLoader;
 import dev.aikido.agent_api.collectors.WebResponseCollector;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.helpers.logging.LogManager;
-import java.io.IOException;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 /** Loader-neutral entry point for the helper that links to the application's Reactor classes. */
 public final class ReactorContextBridge {
+    static final String REQUEST_KEY = "dev.aikido.zen.requestContext";
     private static final String HELPER = "dev.aikido.agent.wrappers.spring.ReactorRequestPropagation";
 
     private ReactorContextBridge() {}
@@ -75,7 +76,7 @@ public final class ReactorContextBridge {
             synchronized (this) {
                 if (!attempted) {
                     try {
-                        Class<?> helper = new HelperLoader(mono.getClassLoader()).loadClass(HELPER);
+                        Class<?> helper = new ApplicationHelperLoader(mono.getClassLoader(), HELPER).loadClass(HELPER);
                         hooks = (InstalledHooks) helper.getMethod("install").invoke(null);
                     } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
                         LogManager.getLogger(ReactorContextBridge.class)
@@ -85,36 +86,6 @@ public final class ReactorContextBridge {
                     }
                 }
             }
-        }
-    }
-
-    private static final class HelperLoader extends ClassLoader {
-        HelperLoader(ClassLoader reactorLoader) {
-            super(reactorLoader);
-        }
-
-        @Override
-        protected synchronized Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-            if (!name.equals(HELPER) && !name.startsWith(HELPER + "$")) {
-                return super.loadClass(name, resolve);
-            }
-            Class<?> helper = findLoadedClass(name);
-            if (helper == null) {
-                String resource = "/" + name.replace('.', '/') + ".class";
-                try (var stream = ReactorContextBridge.class.getResourceAsStream(resource)) {
-                    if (stream == null) {
-                        throw new ClassNotFoundException(name);
-                    }
-                    byte[] bytes = stream.readAllBytes();
-                    helper = defineClass(name, bytes, 0, bytes.length);
-                } catch (IOException failure) {
-                    throw new ClassNotFoundException(name, failure);
-                }
-            }
-            if (resolve) {
-                resolveClass(helper);
-            }
-            return helper;
         }
     }
 }

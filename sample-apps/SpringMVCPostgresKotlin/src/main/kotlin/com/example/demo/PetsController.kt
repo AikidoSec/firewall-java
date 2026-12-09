@@ -2,6 +2,8 @@ package com.example.demo
 
 import com.example.demo.models.Pet
 import com.example.demo.utils.DatabaseHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.springframework.http.MediaType
 import org.springframework.web.bind.annotation.*
 
@@ -17,6 +19,19 @@ class PetsController {
     @GetMapping("/{id}")
     fun pet(@PathVariable("id") id: Int): Pet {
         return DatabaseHelper.getPetById(id)
+    }
+
+    @GetMapping("/async/{id}")
+    suspend fun petAsync(@PathVariable("id") id: Int): Pet = withContext(Dispatchers.IO) {
+        DatabaseHelper.getPetById(id)
+    }
+
+    data class QueryCheck(val fragment: String)
+
+    @PostMapping("/async/query-check", consumes = [MediaType.APPLICATION_JSON_VALUE])
+    suspend fun checkQueryAsync(@RequestBody body: QueryCheck): String = withContext(Dispatchers.IO) {
+        DatabaseHelper.prepareQueryForCoroutineCheck()
+        "ok"
     }
 
     data class PetCreate(val name: String)

@@ -86,7 +86,7 @@ public class Agent {
                     @Override
                     public void onError(
                             String typeName, ClassLoader loader, JavaModule module, boolean loaded, Throwable failure) {
-                        if (typeName.startsWith("org.springframework.")) {
+                        if (typeName.startsWith("org.springframework.") || typeName.startsWith("kotlinx.coroutines.")) {
                             logger.debug("Could not instrument %s: %s", typeName, failure);
                         }
                     }
