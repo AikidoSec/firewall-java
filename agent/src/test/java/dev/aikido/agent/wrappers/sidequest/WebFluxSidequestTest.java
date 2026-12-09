@@ -23,8 +23,10 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.http.server.reactive.ServerHttpResponse;
+import org.springframework.http.server.reactive.ServerHttpResponseDecorator;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.http.server.reactive.MockServerHttpResponse;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.server.adapter.HttpWebHandlerAdapter;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -152,26 +154,15 @@ class WebFluxSidequestTest {
 
     @Test
     void emptyDecoyDropsStaleHeadersAndCookies() {
-        var request = MockServerHttpRequest.get("/decoy").build();
         var response = new MockServerHttpResponse();
         response.getHeaders().setContentLength(100);
         response.getHeaders().set("Content-Encoding", "gzip");
         response.getHeaders().set("X-Content-Type-Options", "nosniff");
         response.addCookie(ResponseCookie.from("session", "upstream").build());
-        var context = new SpringWebfluxContextObject(
-                "GET", "/decoy", new InetSocketAddress("127.0.0.1", 1234), new HashMap<>(), Map.of(), Map.of());
         var adapter = new HttpWebHandlerAdapter(exchange -> Mono.error(new AssertionError("App handler ran")));
-        Sidequest.useApi(new ReportingApiHTTP("", 1, null) {
-            @Override
-            public JsonObject fetchSidequestResponse(Object payload, long deadline) {
-                return JsonParser.parseString("""
-                        {"kind":"decoy","status":202}
-                        """).getAsJsonObject();
-            }
-        });
+        serveEmptyDecoy();
         try {
-            WebFluxSidequest.handle(adapter, request, response, context, "/decoy", new Settings(1000, 32768, 1))
-                    .block(Duration.ofSeconds(5));
+            handleDecoy(adapter, response).block(Duration.ofSeconds(5));
             assertEquals(202, response.getRawStatusCode());
             assertEquals("", response.getBodyAsString().block(Duration.ofSeconds(5)));
             assertFalse(response.getHeaders().containsKey("Content-Length"));
@@ -181,6 +172,92 @@ class WebFluxSidequestTest {
         } finally {
             Sidequest.useApi(null);
         }
+    }
+
+    @Test
+    void resumesWithTheOriginalResponseWhenDecoyPreparationFails() {
+        var response = new MockServerHttpResponse();
+        response.setRawStatusCode(201);
+        response.getHeaders().set("Content-Encoding", "gzip");
+        var cookie = ResponseCookie.from("session", "upstream").build();
+        response.addCookie(cookie);
+        var preparationCalls = new AtomicInteger();
+        var appCalls = new AtomicInteger();
+        var decorated = new ServerHttpResponseDecorator(response) {
+            @Override
+            public MultiValueMap<String, ResponseCookie> getCookies() {
+                preparationCalls.incrementAndGet();
+                throw new NoSuchMethodError("Decoy preparation linkage failure");
+            }
+        };
+        var adapter = new HttpWebHandlerAdapter(exchange -> Mono.empty()) {
+            @Override
+            public Mono<Void> handle(ServerHttpRequest req, ServerHttpResponse res) {
+                appCalls.incrementAndGet();
+                return res.setComplete();
+            }
+        };
+
+        serveEmptyDecoy();
+        try {
+            handleDecoy(adapter, decorated).block(Duration.ofSeconds(5));
+            assertEquals(1, preparationCalls.get());
+            assertEquals(1, appCalls.get());
+            assertEquals(201, response.getRawStatusCode());
+            assertEquals("gzip", response.getHeaders().getFirst("Content-Encoding"));
+            assertEquals(cookie, response.getCookies().getFirst("session"));
+        } finally {
+            Sidequest.useApi(null);
+        }
+    }
+
+    @Test
+    void doesNotResumeWhenDecoyWriteFailsAfterChangingTheResponse() {
+        var response = new MockServerHttpResponse();
+        var failure = new IllegalStateException("Decoy write failed");
+        var decorated = new ServerHttpResponseDecorator(response) {
+            @Override
+            public Mono<Void> setComplete() {
+                return Mono.error(failure);
+            }
+        };
+        var appCalls = new AtomicInteger();
+        var adapter = new HttpWebHandlerAdapter(exchange -> {
+            appCalls.incrementAndGet();
+            return Mono.empty();
+        });
+
+        serveEmptyDecoy();
+        try {
+            assertSame(
+                    failure,
+                    assertThrows(
+                            IllegalStateException.class,
+                            () -> handleDecoy(adapter, decorated).block(Duration.ofSeconds(5))));
+            assertFalse(response.isCommitted());
+            assertEquals(202, response.getRawStatusCode());
+            assertEquals(0, appCalls.get());
+        } finally {
+            Sidequest.useApi(null);
+        }
+    }
+
+    private static Mono<Void> handleDecoy(HttpWebHandlerAdapter adapter, ServerHttpResponse response) {
+        var request = MockServerHttpRequest.get("/decoy").build();
+        var context = new SpringWebfluxContextObject(
+                "GET", "/decoy", new InetSocketAddress("127.0.0.1", 1234), new HashMap<>(), Map.of(), Map.of());
+        return WebFluxSidequest.handle(adapter, request, response, context, "/decoy", new Settings(1000, 32768, 1));
+    }
+
+    private static void serveEmptyDecoy() {
+        Sidequest.useApi(new ReportingApiHTTP("", 1, null) {
+            @Override
+            public JsonObject fetchSidequestResponse(Object payload, long deadline) {
+                return JsonParser.parseString("""
+                        {"kind":"decoy","status":202}
+                        """).getAsJsonObject();
+            }
+        });
     }
 
     @Test

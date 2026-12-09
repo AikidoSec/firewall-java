@@ -10,11 +10,11 @@ import dev.aikido.agent_api.storage.SidequestWatchlist;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.List;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import org.reactivestreams.Subscription;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferUtils;
@@ -83,7 +83,7 @@ public final class WebFluxSidequest extends ServerHttpRequestDecorator {
             lookup = lookup.publishOn(Schedulers.fromExecutor(eventLoop));
         }
         return lookup.filter(decoy -> deadline - System.nanoTime() > 0)
-                .flatMap(decoy -> writeDecoy(response, decoy).thenReturn(true))
+                .flatMap(decoy -> tryWriteDecoy(response, decoy))
                 .switchIfEmpty(decorated.resume(adapter, response, context).thenReturn(false))
                 .doFinally(signal -> decorated.finish())
                 .then();
@@ -181,20 +181,42 @@ public final class WebFluxSidequest extends ServerHttpRequestDecorator {
         }
     }
 
-    private static Mono<Void> writeDecoy(ServerHttpResponse response, Sidequest.Decoy decoy) {
-        response.setRawStatusCode(decoy.status());
-        var headers = response.getHeaders();
-        List.copyOf(headers.keySet()).stream()
-                .filter(name -> !Sidequest.keepOriginalResponseHeader(name))
-                .forEach(headers::remove);
-        response.getCookies().clear();
-        decoy.headers().forEach(response.getHeaders()::set);
-        if (decoy.body().length == 0) {
-            return response.setComplete();
+    private static Mono<Boolean> tryWriteDecoy(ServerHttpResponse response, Sidequest.Decoy decoy) {
+        Supplier<Mono<Void>> write;
+        try {
+            write = prepareDecoy(response, decoy);
+        } catch (RuntimeException | LinkageError error) {
+            logger.debug("WebFlux Sidequest could not prepare decoy response: %s", error.toString());
+            return Mono.empty();
         }
-        response.getHeaders().setContentLength(decoy.body().length);
-        return response.writeWith(
-                Mono.fromSupplier(() -> response.bufferFactory().wrap(decoy.body())));
+
+        // Once the response starts changing, even an uncommitted response may contain decoy state.
+        try {
+            return write.get().thenReturn(true);
+        } catch (LinkageError error) {
+            return Mono.error(new IllegalStateException("WebFlux Sidequest could not write decoy response", error));
+        }
+    }
+
+    private static Supplier<Mono<Void>> prepareDecoy(ServerHttpResponse response, Sidequest.Decoy decoy) {
+        var headers = response.getHeaders();
+        var headersToRemove = headers.keySet().stream()
+                .filter(name -> !Sidequest.keepOriginalResponseHeader(name))
+                .toList();
+        var cookies = response.getCookies();
+        byte[] body = decoy.body();
+        var bufferFactory = body.length == 0 ? null : response.bufferFactory();
+        return () -> {
+            response.setRawStatusCode(decoy.status());
+            headersToRemove.forEach(headers::remove);
+            cookies.clear();
+            decoy.headers().forEach(headers::set);
+            if (body.length == 0) {
+                return response.setComplete();
+            }
+            headers.setContentLength(body.length);
+            return response.writeWith(Mono.fromSupplier(() -> bufferFactory.wrap(body)));
+        };
     }
 
     // The request body can only be consumed once. On fallthrough, replay the inspected bytes so the app can
