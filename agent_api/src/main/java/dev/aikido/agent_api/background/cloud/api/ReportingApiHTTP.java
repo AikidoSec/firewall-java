@@ -25,7 +25,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.zip.GZIPInputStream;
 
 public class ReportingApiHTTP extends ReportingApi {
-    private static final int SIDEQUEST_CONFIG_TIMEOUT_SECONDS = 3;
+    private static final int SIDEQUEST_CONFIG_TIMEOUT_SECONDS = 10;
     private final Logger logger = LogManager.getLogger(ReportingApiHTTP.class);
     private final String reportingUrl;
     private final Token token;

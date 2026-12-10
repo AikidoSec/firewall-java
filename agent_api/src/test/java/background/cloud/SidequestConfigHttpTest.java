@@ -103,7 +103,7 @@ class SidequestConfigHttpTest {
         try {
             var fetch = executor.submit(api::fetchSidequestConfig);
             assertTrue(bodyStarted.await(5, TimeUnit.SECONDS));
-            assertTrue(fetch.get(5, TimeUnit.SECONDS).isEmpty());
+            assertTrue(fetch.get(15, TimeUnit.SECONDS).isEmpty());
         } finally {
             finishBody.countDown();
             executor.shutdownNow();
