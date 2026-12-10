@@ -165,15 +165,19 @@ public final class JarPackageScanner {
 
             Path outerJar = toPath(value.substring(0, outerEnd + 4));
             int nestedStart = outerEnd + 6;
+            if (nestedStart >= value.length()) {
+                return new JarLocation(outerJar, null);
+            }
             int nestedEnd = lowerCaseValue.indexOf(".jar!/", nestedStart);
             if (nestedEnd < 0 && lowerCaseValue.endsWith(".jar")) {
                 nestedEnd = value.length() - 4;
             }
-            String nestedEntry = null;
-            if (nestedEnd >= 0) {
-                nestedEntry = value.substring(nestedStart, nestedEnd + 4);
+            if (nestedEnd < 0) {
+                // A directory inside the jar (e.g. Spring Boot's BOOT-INF/classes) holds the
+                // application's own classes; scanning the outer jar would report the app itself.
+                return null;
             }
-            return new JarLocation(outerJar, nestedEntry);
+            return new JarLocation(outerJar, value.substring(nestedStart, nestedEnd + 4));
         }
 
         private static Path toPath(String value) {
