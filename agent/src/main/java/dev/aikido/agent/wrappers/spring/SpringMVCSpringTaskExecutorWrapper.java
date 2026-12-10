@@ -242,6 +242,8 @@ public final class SpringMVCSpringTaskExecutorWrapper {
 
         @Override
         public ElementMatcher<? super TypeDescription> getTypeMatcher() {
+            // Spring 5 can use a plain ThreadPoolExecutor. Retransform the JDK class to see the
+            // final command after Spring's decorator, if any, has run.
             return is(ThreadPoolExecutor.class);
         }
     }
@@ -290,14 +292,15 @@ public final class SpringMVCSpringTaskExecutorWrapper {
 
         public static Runnable poolCommand(ThreadPoolExecutor pool, Runnable task) {
             Submission submission = poolSubmission.get();
-            if (submission == null
-                    || submission.pool() != pool
-                    || submission.task() != task
-                    || submission.snapshot() == null) {
-                return task;
+            if (submission != null
+                    && submission.pool() == pool
+                    && submission.task() == task
+                    && submission.snapshot() != null) {
+                // No decorator changed the command. Spring 5 can keep its plain ThreadPoolExecutor.
+                task = TaskContext.scope(task, task, submission.snapshot());
             }
-            // No decorator changed the command. Spring 5 can keep its plain ThreadPoolExecutor.
-            return TaskContext.scope(task, task, submission.snapshot());
+            TaskContext.rememberWrappedCommand(pool, task);
+            return task;
         }
 
         public static boolean capturesOnSubmit(Class<?> type) {

@@ -7,9 +7,13 @@ import static net.bytebuddy.matcher.ElementMatchers.named;
 import static net.bytebuddy.matcher.ElementMatchers.namedOneOf;
 
 import dev.aikido.agent.wrappers.Wrapper;
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
+import java.util.Set;
 import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -61,6 +65,10 @@ public class SpringMVCExecutorWrapper implements Wrapper {
     }
 
     public static class TaskContext {
+        private static final ReferenceQueue<ThreadPoolExecutor> collectedPools = new ReferenceQueue<>();
+        // Remember pools that have seen a wrapper without retaining the pools or tracking each queued task.
+        private static final Set<PoolKey> poolsWithWrappedCommands = ConcurrentHashMap.newKeySet();
+
         private interface ScopedTask {}
 
         public static Object wrap(Object task, String descriptor) {
@@ -108,9 +116,20 @@ public class SpringMVCExecutorWrapper implements Wrapper {
                     : new ScopedRunnable(task, original, snapshot);
         }
 
+        static void rememberWrappedCommand(ThreadPoolExecutor pool, Runnable task) {
+            if (task instanceof ScopedRunnable) {
+                expungeCollectedPools();
+                poolsWithWrappedCommands.add(new PoolKey(pool, collectedPools));
+            }
+        }
+
         public static boolean removeWrappedCommand(ThreadPoolExecutor pool, Runnable task) {
             // Scheduled executors queue their own futures, never Zen's pool command wrappers.
             if (task == null || task instanceof ScopedTask || pool instanceof ScheduledThreadPoolExecutor) {
+                return false;
+            }
+            expungeCollectedPools();
+            if (poolsWithWrappedCommands.isEmpty() || !poolsWithWrappedCommands.contains(new PoolKey(pool, null))) {
                 return false;
             }
             for (Runnable queued : pool.getQueue()) {
@@ -119,6 +138,33 @@ public class SpringMVCExecutorWrapper implements Wrapper {
                 }
             }
             return false;
+        }
+
+        private static void expungeCollectedPools() {
+            PoolKey key;
+            while ((key = (PoolKey) collectedPools.poll()) != null) {
+                poolsWithWrappedCommands.remove(key);
+            }
+        }
+
+        private static final class PoolKey extends WeakReference<ThreadPoolExecutor> {
+            private final int hash;
+
+            PoolKey(ThreadPoolExecutor pool, ReferenceQueue<ThreadPoolExecutor> queue) {
+                super(pool, queue);
+                hash = System.identityHashCode(pool);
+            }
+
+            @Override
+            public int hashCode() {
+                return hash;
+            }
+
+            @Override
+            public boolean equals(Object other) {
+                ThreadPoolExecutor pool = get();
+                return this == other || (pool != null && other instanceof PoolKey key && key.refersTo(pool));
+            }
         }
 
         static boolean canWrap(Object task) {

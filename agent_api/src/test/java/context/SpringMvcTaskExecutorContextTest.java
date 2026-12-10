@@ -16,6 +16,7 @@ import java.lang.reflect.Method;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
@@ -28,6 +29,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -148,6 +150,26 @@ class SpringMvcTaskExecutorContextTest {
         } finally {
             release.countDown();
             executor.shutdown();
+        }
+    }
+
+    @Test
+    void removeMissDoesNotIterateAnOrdinaryPoolQueue() {
+        var iterations = new AtomicInteger();
+        var queue = new LinkedBlockingQueue<Runnable>() {
+            @Override
+            public Iterator<Runnable> iterator() {
+                iterations.incrementAndGet();
+                return super.iterator();
+            }
+        };
+        var pool = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, queue);
+        try {
+            queue.add(() -> {});
+            assertFalse(pool.remove(() -> {}));
+            assertEquals(0, iterations.get());
+        } finally {
+            pool.shutdownNow();
         }
     }
 
