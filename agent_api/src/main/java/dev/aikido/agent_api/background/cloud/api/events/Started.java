@@ -13,13 +13,9 @@ public final class Started {
     private Started() {}
 
     public record StartedEvent(String type, GetManagerInfo.ManagerInfo agent, long time, List<String> supportedFeatures)
-            implements APIEvent {
-        public StartedEvent(String type, GetManagerInfo.ManagerInfo agent, long time) {
-            this(type, agent, time, SUPPORTED_FEATURES);
-        }
-    }
+            implements APIEvent {}
 
     public static StartedEvent get() {
-        return new StartedEvent("started", getManagerInfo(), getUnixTimeMS());
+        return new StartedEvent("started", getManagerInfo(), getUnixTimeMS(), SUPPORTED_FEATURES);
     }
 }
