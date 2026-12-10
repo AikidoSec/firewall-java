@@ -5,6 +5,7 @@ import dev.aikido.agent.wrappers.file.FileConstructorMultiArgumentWrapper;
 import dev.aikido.agent.wrappers.file.FileConstructorSingleArgumentWrapper;
 import dev.aikido.agent.wrappers.javalin.*;
 import dev.aikido.agent.wrappers.jdbc.*;
+import dev.aikido.agent.wrappers.spring.ReactorSourceWrapper;
 import dev.aikido.agent.wrappers.spring.SpringBootForwardedHeadersWrapper;
 import dev.aikido.agent.wrappers.spring.SpringControllerWrapper;
 import dev.aikido.agent.wrappers.spring.SpringMVCAsyncWrapper;
@@ -37,6 +38,8 @@ public final class Wrappers {
             new SpringMVCSpringTaskExecutorWrapper.PoolDecorator(),
             new SpringMVCSpringTaskExecutorWrapper.PoolExecution(),
             new SpringWebfluxWrapper(),
+            new ReactorSourceWrapper(),
+            new ReactorSourceWrapper.ScheduledCallable(),
             new SpringControllerWrapper(),
             new FileConstructorSingleArgumentWrapper(),
             new FileConstructorMultiArgumentWrapper(),

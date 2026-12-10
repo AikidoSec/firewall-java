@@ -37,17 +37,17 @@ Zen operates autonomously on the same server as your Java app to:
 #### Java
 * ✅ [`Spring MVC`](docs/spring.md) 3.x
 * ✅ [`Javalin`](docs/javalin.md) 6.x
-* 🚧 [`Spring Webflux`](docs/spring_webflux.md) 3.x
+* ✅ [`Spring WebFlux`](docs/spring_webflux.md) 3.x
 
 #### Kotlin
 * ✅ [`Spring MVC`](docs/spring.md) 3.x
 * ✅ [`Javalin`](docs/javalin.md) 6.x
-* 🚧 [`Spring Webflux`](docs/spring_webflux.md) 3.x
+* 🚧 [`Spring WebFlux`](docs/spring_webflux.md) 3.x (coroutines not covered)
 * 🚧 `Ktor`
 
 #### Groovy
 * ✅ [`Spring MVC`](docs/spring.md) 3.x
-* 🚧 [`Spring Webflux`](docs/spring_webflux.md) 3.x
+* ✅ [`Spring WebFlux`](docs/spring_webflux.md) 3.x
 
 #### 🚧 Scala
 * 🚧 `Akka`

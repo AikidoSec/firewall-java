@@ -1,6 +1,11 @@
 package dev.aikido.agent_api.context;
 
+import dev.aikido.agent_api.helpers.extraction.StringExtractor;
+import dev.aikido.agent_api.helpers.logging.LogManager;
+import dev.aikido.agent_api.storage.RedirectNode;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 public class SpringContextObject extends ContextObject {
@@ -25,5 +30,46 @@ public class SpringContextObject extends ContextObject {
         bodyMap.put(key, value);
         cache.remove("body"); // Reset body cache.
     }
-}
 
+    protected void copyAsyncStateFrom(SpringContextObject request) {
+        method = request.method;
+        source = request.source;
+        url = request.url;
+        route = request.route;
+        remoteAddress = request.remoteAddress;
+        isBehindTrustedProxy = request.isBehindTrustedProxy;
+        headers = copyValues(request.headers);
+        query = copyValues(request.query);
+        cookies = copyValues(request.cookies);
+        params = new HashMap<>(request.params);
+        user = request.user;
+        rateLimitGroup = request.rateLimitGroup;
+        executedMiddleware = request.executedMiddleware;
+        forcedProtectionOff = request.forcedProtectionOff;
+        trackedEventCount = request.trackedEventCount;
+        for (RedirectNode start : request.redirectStartNodes) {
+            redirectStartNodes.add(start.copyChain());
+        }
+
+        // Keep extracted strings and paths rather than sharing the request's body object.
+        try {
+            Map<String, String> bodyStrings = request.cache.get("body");
+            if (bodyStrings == null) {
+                bodyStrings = request.body == null && request.bodyMap.isEmpty()
+                        ? Map.of()
+                        : StringExtractor.extractStringsFromObject(request.getBody());
+            } else {
+                bodyStrings = new HashMap<>(bodyStrings);
+            }
+            cache.put("body", bodyStrings);
+        } catch (Throwable failure) {
+            LogManager.getLogger(SpringContextObject.class).debug(failure);
+        }
+    }
+
+    protected static HashMap<String, List<String>> copyValues(Map<String, List<String>> values) {
+        HashMap<String, List<String>> copy = new HashMap<>();
+        values.forEach((key, value) -> copy.put(key, new ArrayList<>(value)));
+        return copy;
+    }
+}

@@ -17,12 +17,12 @@ public class ContextObject {
     protected Object params;
     protected Object body;
     // Auxiliary :
-    protected User user;
-    protected String rateLimitGroup;
-    protected boolean executedMiddleware;
-    protected transient ArrayList<RedirectNode> redirectStartNodes;
+    protected volatile User user;
+    protected volatile String rateLimitGroup;
+    protected volatile boolean executedMiddleware;
+    protected transient List<RedirectNode> redirectStartNodes;
     protected transient Map<String, Map<String, String>> cache = new HashMap<>();
-    protected transient Optional<Boolean> forcedProtectionOff = Optional.empty();
+    protected transient volatile Optional<Boolean> forcedProtectionOff = Optional.empty();
     protected transient AtomicInteger trackedEventCount = new AtomicInteger();
 
     public boolean middlewareExecuted() {

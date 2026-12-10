@@ -112,6 +112,10 @@ dependencies {
     testImplementation 'org.springframework:spring-test:6.1.13'
     testImplementation 'jakarta.servlet:jakarta.servlet-api:6.1.0'
     testImplementation 'io.micrometer:micrometer-observation:1.13.4' // Spring Boot 3.3.4
+    testImplementation 'org.springframework:spring-webflux:6.1.13'
+    testImplementation 'io.projectreactor.netty:reactor-netty-http:1.2.18'
+    testImplementation 'com.fasterxml.jackson.core:jackson-databind:2.18.2'
+    testImplementation 'org.hamcrest:hamcrest:2.2'
 
     testImplementation platform('org.jetbrains.kotlin:kotlin-bom:2.1.0') // OkHttp
     constraints {
@@ -158,6 +162,10 @@ configurations {
     spring5TestClasspath {
         canBeConsumed = false
         extendsFrom testImplementation, testRuntimeOnly
+        exclude group: 'org.springframework', module: 'spring-webflux'
+        exclude group: 'io.projectreactor.netty'
+        exclude group: 'com.fasterxml.jackson.core'
+        exclude group: 'org.hamcrest'
         exclude group: 'jakarta.servlet', module: 'jakarta.servlet-api'
         exclude group: 'io.micrometer', module: 'micrometer-observation'
         resolutionStrategy.eachDependency {

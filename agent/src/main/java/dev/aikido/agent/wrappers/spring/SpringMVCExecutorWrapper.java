@@ -7,6 +7,8 @@ import static net.bytebuddy.matcher.ElementMatchers.named;
 import static net.bytebuddy.matcher.ElementMatchers.namedOneOf;
 
 import dev.aikido.agent.wrappers.Wrapper;
+import dev.aikido.agent_api.context.Context;
+import dev.aikido.agent_api.context.SpringWebfluxContextObject;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import java.util.Set;
@@ -77,7 +79,7 @@ public class SpringMVCExecutorWrapper implements Wrapper {
             if (!canWrap(task)) {
                 return task;
             }
-            SpringMVCContextSnapshot snapshot = SpringMVCContextSnapshot.capture();
+            SpringRequestSnapshot snapshot = SpringRequestSnapshot.capture();
             if (snapshot == null) {
                 return task;
             }
@@ -110,7 +112,7 @@ public class SpringMVCExecutorWrapper implements Wrapper {
             return scope((Runnable) task, (Runnable) task, snapshot);
         }
 
-        static Runnable scope(Runnable task, Runnable original, SpringMVCContextSnapshot snapshot) {
+        static Runnable scope(Runnable task, Runnable original, SpringRequestSnapshot snapshot) {
             return task instanceof Future<?> future
                     ? new ScopedFuture(task, original, snapshot, future)
                     : new ScopedRunnable(task, original, snapshot);
@@ -168,17 +170,24 @@ public class SpringMVCExecutorWrapper implements Wrapper {
         }
 
         static boolean canWrap(Object task) {
-            return task != null
-                    && !(task instanceof ScopedTask)
-                    && !(task instanceof CompletableFuture.AsynchronousCompletionTask);
+            if (task == null
+                    || task instanceof ScopedTask
+                    || task instanceof CompletableFuture.AsynchronousCompletionTask) {
+                return false;
+            }
+
+            // Reactor decorates the runnable before these adapters submit it. Copying at
+            // this outer boundary is redundant and can attach the dispatcher's request.
+            return !(task.getClass().getName().startsWith("reactor.core.scheduler.")
+                    && Context.get() instanceof SpringWebfluxContextObject);
         }
 
         private static class ScopedRunnable implements Runnable, ScopedTask {
             private final Runnable task;
             private final Runnable original;
-            private final SpringMVCContextSnapshot snapshot;
+            private final SpringRequestSnapshot snapshot;
 
-            ScopedRunnable(Runnable task, Runnable original, SpringMVCContextSnapshot snapshot) {
+            ScopedRunnable(Runnable task, Runnable original, SpringRequestSnapshot snapshot) {
                 this.task = task;
                 this.original = original;
                 this.snapshot = snapshot;
@@ -203,7 +212,7 @@ public class SpringMVCExecutorWrapper implements Wrapper {
         private static final class ScopedFuture extends ScopedRunnable implements Future<Object> {
             private final Future<?> future;
 
-            ScopedFuture(Runnable task, Runnable original, SpringMVCContextSnapshot snapshot, Future<?> future) {
+            ScopedFuture(Runnable task, Runnable original, SpringRequestSnapshot snapshot, Future<?> future) {
                 super(task, original, snapshot);
                 this.future = future;
             }

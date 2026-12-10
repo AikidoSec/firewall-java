@@ -1,9 +1,8 @@
-# Setting up Spring Webflux
+# Setting up Spring WebFlux
 
-> [!WARNING]  
-> Due to the way that Spring Webflux hops between multiple threads, the support for it is still a **work in progress.**
+Follow the normal installation instructions for the Java agent. No extra setup is required for Reactor request context.
 
-To setup with Spring Webflux you just have to follow the normal installation instructions for the Java Agent.
+> Zen carries request context through the WebFlux response pipeline for supported integrations such as JDBC. Detached subscriptions, Kotlin coroutines, and streaming request bodies are outside this coverage. R2DBC, reactive MongoDB, and `WebClient` with Reactor Netty are not instrumented.
 
 ## Rate-limiting
 

@@ -314,7 +314,7 @@ public final class SpringMVCSpringTaskExecutorWrapper {
 
         public static Runnable capture(ThreadPoolExecutor pool, Runnable task) {
             Submission previous = poolSubmission.get();
-            SpringMVCContextSnapshot snapshot = TaskContext.canWrap(task) ? SpringMVCContextSnapshot.capture() : null;
+            SpringRequestSnapshot snapshot = TaskContext.canWrap(task) ? SpringRequestSnapshot.capture() : null;
             if (snapshot == null && previous == null) {
                 return null;
             }
@@ -341,7 +341,7 @@ public final class SpringMVCSpringTaskExecutorWrapper {
 
         public static Object forExecution(Class<?> adapterType, Object delegate, Runnable task)
                 throws ReflectiveOperationException {
-            SpringMVCContextSnapshot snapshot = TaskContext.canWrap(task) ? SpringMVCContextSnapshot.capture() : null;
+            SpringRequestSnapshot snapshot = TaskContext.canWrap(task) ? SpringRequestSnapshot.capture() : null;
             if (snapshot == null) {
                 return delegate;
             }
@@ -375,14 +375,14 @@ public final class SpringMVCSpringTaskExecutorWrapper {
                 }
                 Runnable original = (Runnable) args[0];
                 Submission submission = poolSubmission.get();
-                SpringMVCContextSnapshot snapshot =
+                SpringRequestSnapshot snapshot =
                         submission != null && submission.task() == original ? submission.snapshot() : null;
                 return decorate(delegate, method, original, snapshot);
             }
         }
 
         private static Runnable decorate(
-                Object delegate, Method method, Runnable original, SpringMVCContextSnapshot snapshot) throws Throwable {
+                Object delegate, Method method, Runnable original, SpringRequestSnapshot snapshot) throws Throwable {
             Runnable decorated;
             try {
                 decorated = delegate == null ? original : (Runnable) method.invoke(delegate, original);
@@ -401,6 +401,6 @@ public final class SpringMVCSpringTaskExecutorWrapper {
             };
         }
 
-        private record Submission(ThreadPoolExecutor pool, Runnable task, SpringMVCContextSnapshot snapshot) {}
+        private record Submission(ThreadPoolExecutor pool, Runnable task, SpringRequestSnapshot snapshot) {}
     }
 }
