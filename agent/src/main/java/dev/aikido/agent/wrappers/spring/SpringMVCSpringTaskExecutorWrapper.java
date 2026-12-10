@@ -413,11 +413,15 @@ public final class SpringMVCSpringTaskExecutorWrapper {
             } catch (InvocationTargetException failure) {
                 throw failure.getCause();
             }
-            // Let Spring write the actual queued command -> original mapping itself.
+            if (snapshot == null || decorated == null) {
+                return decorated;
+            }
             // A hidden priority queue may require natural ordering; a custom comparator's requirements are unknown.
-            return snapshot == null || decorated == null || (queueHidden && decorated instanceof Comparable<?>)
-                    ? decorated
-                    : TaskContext.scope(decorated, original, snapshot);
+            if (queueHidden && decorated instanceof Comparable<?>) {
+                return decorated;
+            }
+            // Let Spring write the actual queued command -> original mapping itself.
+            return TaskContext.scope(decorated, original, snapshot);
         }
 
         private static Object objectMethod(Object proxy, Method method, Object[] args) {
