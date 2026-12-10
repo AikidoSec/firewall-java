@@ -15,6 +15,7 @@ import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class JarPackageScannerTest {
     @Test
@@ -53,6 +54,69 @@ class JarPackageScannerTest {
         assertEquals(List.of(new RuntimePackage("org.example:demo", "1.2.3", 123L)), packages);
         Files.deleteIfExists(nestedJar);
         Files.deleteIfExists(outerJar);
+    }
+
+    @Test
+    void readsMavenCoordinatesFromLegacySpringBootNestedJar() throws IOException {
+        Path outerJar = createSpringBootJar();
+
+        String codeSourceUrl = "jar:" + outerJar.toUri() + "!/BOOT-INF/lib/demo.jar!/";
+        List<RuntimePackage> packages = JarPackageScanner.findMavenPackages(codeSourceUrl, 123L);
+
+        assertEquals(List.of(new RuntimePackage("org.example:demo", "1.2.3", 123L)), packages);
+        Files.deleteIfExists(outerJar);
+    }
+
+    @Test
+    void ignoresApplicationClassesInsideSpringBootJar() throws IOException {
+        Path outerJar = createSpringBootJar();
+
+        List<String> codeSourceUrls = List.of(
+                "nested:" + outerJar + "/!BOOT-INF/classes/",
+                "jar:" + outerJar.toUri() + "!/BOOT-INF/classes!/"
+        );
+        for (String codeSourceUrl : codeSourceUrls) {
+            assertEquals(List.of(), JarPackageScanner.findMavenPackages(codeSourceUrl, 123L), codeSourceUrl);
+            assertNull(JarPackageScanner.getJarLocationKey(codeSourceUrl), codeSourceUrl);
+        }
+        Files.deleteIfExists(outerJar);
+    }
+
+    @Test
+    void readsOuterJarWhenUrlPointsToItsRoot() throws IOException {
+        Path jar = Files.createTempFile("aikido-package", ".jar");
+        try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(jar))) {
+            output.putNextEntry(new JarEntry("META-INF/maven/org.example/demo/pom.properties"));
+            output.write("groupId=org.example\nartifactId=demo\nversion=1.2.3\n"
+                    .getBytes(StandardCharsets.UTF_8));
+        }
+
+        List<RuntimePackage> packages = JarPackageScanner.findMavenPackages("jar:" + jar.toUri() + "!/", 123L);
+
+        assertEquals(List.of(new RuntimePackage("org.example:demo", "1.2.3", 123L)), packages);
+        Files.deleteIfExists(jar);
+    }
+
+    private static Path createSpringBootJar() throws IOException {
+        Path nestedJar = Files.createTempFile("aikido-nested-package", ".jar");
+        try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(nestedJar))) {
+            output.putNextEntry(new JarEntry("META-INF/maven/org.example/demo/pom.properties"));
+            output.write("groupId=org.example\nartifactId=demo\nversion=1.2.3\n"
+                    .getBytes(StandardCharsets.UTF_8));
+        }
+
+        Path outerJar = Files.createTempFile("aikido-spring-boot", ".jar");
+        try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(outerJar))) {
+            output.putNextEntry(new JarEntry("META-INF/maven/com.acme/my-app/pom.properties"));
+            output.write("groupId=com.acme\nartifactId=my-app\nversion=0.0.1\n"
+                    .getBytes(StandardCharsets.UTF_8));
+            output.putNextEntry(new JarEntry("BOOT-INF/classes/com/acme/App.class"));
+            output.write(new byte[]{0});
+            output.putNextEntry(new JarEntry("BOOT-INF/lib/demo.jar"));
+            output.write(Files.readAllBytes(nestedJar));
+        }
+        Files.deleteIfExists(nestedJar);
+        return outerJar;
     }
 
     @Test

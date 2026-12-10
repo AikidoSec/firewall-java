@@ -7,12 +7,16 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
 public final class RuntimePackagesStore {
+    private static final int MAX_PACKAGES = 5000;
     private static final ConcurrentMap<String, RuntimePackage> PACKAGES = new ConcurrentHashMap<>();
 
     private RuntimePackagesStore() {}
 
     public static void addAll(Collection<RuntimePackage> packages) {
         for (RuntimePackage pkg : packages) {
+            if (PACKAGES.size() >= MAX_PACKAGES) {
+                return;
+            }
             PACKAGES.putIfAbsent(packageKey(pkg), pkg);
         }
     }

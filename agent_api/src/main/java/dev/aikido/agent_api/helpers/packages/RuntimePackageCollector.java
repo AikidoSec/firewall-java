@@ -10,6 +10,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 
 public final class RuntimePackageCollector {
     private static final BlockingQueue<ObservedLocation> PENDING_LOCATIONS = new LinkedBlockingQueue<>();
+    private static final Set<String> SEEN_CODE_SOURCES = ConcurrentHashMap.newKeySet();
     private static final Set<String> OBSERVED_LOCATIONS = ConcurrentHashMap.newKeySet();
 
     private RuntimePackageCollector() {}
@@ -29,7 +30,8 @@ public final class RuntimePackageCollector {
                 return;
             }
             String location = protectionDomain.getCodeSource().getLocation().toString();
-            if (isAgentLocation(location)) {
+            // Most classes come from a code source we've already handled, keep that path cheap.
+            if (!SEEN_CODE_SOURCES.add(location) || isAgentLocation(location)) {
                 return;
             }
             String locationKey = JarPackageScanner.getJarLocationKey(location);
