@@ -14,10 +14,13 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.ZenExecutorContextBridge;
 import net.bytebuddy.asm.Advice;
@@ -157,13 +160,20 @@ public final class SpringMVCSpringTaskExecutorWrapper {
         @Advice.OnMethodEnter(suppress = Throwable.class)
         public static void before(
                 @Advice.Origin Class<?> adapterType,
+                @Advice.Argument(0) Executor executor,
                 @Advice.Argument(value = 1, readOnly = false, typing = DYNAMIC) Object decorator,
                 @Advice.Argument(value = 2, readOnly = false) Runnable task)
                 throws ReflectiveOperationException {
+            boolean queueHidden = !(executor instanceof ThreadPoolExecutor);
+            if (executor instanceof ThreadPoolExecutor pool && !Decorators.acceptsWrappedCommands(pool)) {
+                return;
+            }
             if (decorator == null) {
-                task = (Runnable) TaskContext.wrap(task, "(Ljava/lang/Runnable;");
+                if (!queueHidden || !(task instanceof Comparable<?>)) {
+                    task = (Runnable) TaskContext.wrap(task, "(Ljava/lang/Runnable;");
+                }
             } else {
-                decorator = Decorators.forExecution(adapterType, decorator, task);
+                decorator = Decorators.forExecution(adapterType, decorator, task, queueHidden);
             }
         }
     }
@@ -314,7 +324,8 @@ public final class SpringMVCSpringTaskExecutorWrapper {
 
         public static Runnable capture(ThreadPoolExecutor pool, Runnable task) {
             Submission previous = poolSubmission.get();
-            SpringRequestSnapshot snapshot = TaskContext.canWrap(task) ? SpringRequestSnapshot.capture() : null;
+            SpringRequestSnapshot snapshot =
+                    TaskContext.canWrap(task) && acceptsWrappedCommands(pool) ? SpringRequestSnapshot.capture() : null;
             if (snapshot == null && previous == null) {
                 return null;
             }
@@ -328,6 +339,18 @@ public final class SpringMVCSpringTaskExecutorWrapper {
             };
         }
 
+        public static boolean acceptsWrappedCommands(ThreadPoolExecutor pool) {
+            if (pool == null) {
+                return false;
+            }
+            // A custom queue (including a subclass) may require the command's original type for ordering or insertion.
+            // Decide before Spring decorates the command so both wrapping paths respect that contract.
+            Class<?> queueType = pool.getQueue().getClass();
+            return queueType == LinkedBlockingQueue.class
+                    || queueType == SynchronousQueue.class
+                    || queueType == ArrayBlockingQueue.class;
+        }
+
         public static Object forPool(ClassLoader loader, Object delegate) throws ReflectiveOperationException {
             if (delegate != null
                     && Proxy.isProxyClass(delegate.getClass())
@@ -339,7 +362,7 @@ public final class SpringMVCSpringTaskExecutorWrapper {
                     type.getClassLoader(), new Class<?>[] {type}, new PoolTaskDecorator(delegate));
         }
 
-        public static Object forExecution(Class<?> adapterType, Object delegate, Runnable task)
+        public static Object forExecution(Class<?> adapterType, Object delegate, Runnable task, boolean queueHidden)
                 throws ReflectiveOperationException {
             SpringRequestSnapshot snapshot = TaskContext.canWrap(task) ? SpringRequestSnapshot.capture() : null;
             if (snapshot == null) {
@@ -349,7 +372,7 @@ public final class SpringMVCSpringTaskExecutorWrapper {
                 if (method.getDeclaringClass() == Object.class) {
                     return objectMethod(proxy, method, args);
                 }
-                return decorate(delegate, method, (Runnable) args[0], snapshot);
+                return decorate(delegate, method, (Runnable) args[0], snapshot, queueHidden);
             });
         }
 
@@ -377,12 +400,13 @@ public final class SpringMVCSpringTaskExecutorWrapper {
                 Submission submission = poolSubmission.get();
                 SpringRequestSnapshot snapshot =
                         submission != null && submission.task() == original ? submission.snapshot() : null;
-                return decorate(delegate, method, original, snapshot);
+                return decorate(delegate, method, original, snapshot, false);
             }
         }
 
         private static Runnable decorate(
-                Object delegate, Method method, Runnable original, SpringRequestSnapshot snapshot) throws Throwable {
+                Object delegate, Method method, Runnable original, SpringRequestSnapshot snapshot, boolean queueHidden)
+                throws Throwable {
             Runnable decorated;
             try {
                 decorated = delegate == null ? original : (Runnable) method.invoke(delegate, original);
@@ -390,7 +414,10 @@ public final class SpringMVCSpringTaskExecutorWrapper {
                 throw failure.getCause();
             }
             // Let Spring write the actual queued command -> original mapping itself.
-            return snapshot == null || decorated == null ? decorated : TaskContext.scope(decorated, original, snapshot);
+            // A hidden priority queue may require natural ordering; a custom comparator's requirements are unknown.
+            return snapshot == null || decorated == null || (queueHidden && decorated instanceof Comparable<?>)
+                    ? decorated
+                    : TaskContext.scope(decorated, original, snapshot);
         }
 
         private static Object objectMethod(Object proxy, Method method, Object[] args) {
