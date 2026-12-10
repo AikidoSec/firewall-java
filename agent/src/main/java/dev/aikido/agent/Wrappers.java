@@ -13,6 +13,8 @@ import dev.aikido.agent.wrappers.spring.SpringMVCForkJoinWrapper;
 import dev.aikido.agent.wrappers.spring.SpringMVCJakartaWrapper;
 import dev.aikido.agent.wrappers.spring.SpringMVCJavaxWrapper;
 import dev.aikido.agent.wrappers.spring.SpringMVCScheduledExecutorWrapper;
+import dev.aikido.agent.wrappers.spring.SpringMVCSpringTaskExecutorWrapper;
+import dev.aikido.agent.wrappers.spring.SpringMVCThreadPerTaskWrapper;
 import dev.aikido.agent.wrappers.spring.SpringWebfluxWrapper;
 import java.util.Arrays;
 import java.util.List;
@@ -28,6 +30,12 @@ public final class Wrappers {
             new SpringMVCAsyncWrapper(),
             new SpringMVCExecutorWrapper(),
             new SpringMVCScheduledExecutorWrapper(),
+            new SpringMVCSpringTaskExecutorWrapper.Computation(),
+            new SpringMVCSpringTaskExecutorWrapper.SimpleExecution(),
+            new SpringMVCSpringTaskExecutorWrapper.AdapterExecution(),
+            new SpringMVCSpringTaskExecutorWrapper.AdapterSubmit(),
+            new SpringMVCSpringTaskExecutorWrapper.PoolDecorator(),
+            new SpringMVCSpringTaskExecutorWrapper.PoolExecution(),
             new SpringWebfluxWrapper(),
             new SpringControllerWrapper(),
             new FileConstructorSingleArgumentWrapper(),
@@ -56,4 +64,9 @@ public final class Wrappers {
             new SpringMVCForkJoinWrapper.PoolSubmission(),
             new SpringMVCForkJoinWrapper.TaskExecution(),
             new SpringMVCForkJoinWrapper.TaskDiscard());
+
+    static final List<Wrapper> EXECUTOR_BRIDGE_WRAPPERS = List.of(
+            new SpringMVCSpringTaskExecutorWrapper.PoolDispatch(),
+            new SpringMVCSpringTaskExecutorWrapper.PoolRemoval(),
+            new SpringMVCThreadPerTaskWrapper());
 }

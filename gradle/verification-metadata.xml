@@ -61,7 +61,9 @@
          <trusted-key id="4797B4F5DCC46CEA61059071A1AE06236CA2BA62" group="com.diffplug.durian" name="durian-swt.os" version="4.3.0"/>
          <trusted-key id="4857D1CE04E78FAB2A172E8F39B48E1BADDB933F" group="com.gradleup.shadow"/>
          <trusted-key id="48B086A7D843CFA258E83286928FBF39003C0425">
+            <trusting group="io.micrometer" name="micrometer-commons" version="1.13.4"/>
             <trusting group="io.micrometer" name="micrometer-commons" version="1.14.2"/>
+            <trusting group="io.micrometer" name="micrometer-observation" version="1.13.4"/>
             <trusting group="io.micrometer" name="micrometer-observation" version="1.14.2"/>
             <trusting group="org.springframework"/>
             <trusting group="^io[.]projectreactor($|([.].*))" regex="true"/>

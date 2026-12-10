@@ -1,12 +1,16 @@
 package dev.aikido.agent.bootstrap;
 
+import dev.aikido.agent.wrappers.spring.SpringMVCExecutorWrapper.TaskContext;
 import dev.aikido.agent.wrappers.spring.SpringMVCForkJoinWrapper.TaskContexts;
+import dev.aikido.agent.wrappers.spring.SpringMVCSpringTaskExecutorWrapper.Decorators;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import java.io.IOException;
 import java.lang.instrument.Instrumentation;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ForkJoinTask;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -19,16 +23,7 @@ public final class ForkJoinContextBridgeInstaller {
     public static boolean install(Instrumentation instrumentation) {
         try {
             byte[] bridge = readClass(BRIDGE_RESOURCE);
-            Class<?> definer = new DefinerLoader().define(readClass(DEFINER_RESOURCE));
-            // Define the bridge alongside ForkJoinTask without appending to the bootstrap search path,
-            // which limits class data sharing. Only the isolated definer's module gets access.
-            instrumentation.redefineModule(
-                    ForkJoinTask.class.getModule(),
-                    Set.of(),
-                    Map.of(),
-                    Map.of(ForkJoinTask.class.getPackageName(), Set.of(definer.getModule())),
-                    Set.of(),
-                    Map.of());
+            Class<?> definer = openPackageToDefiner(instrumentation);
             Function<ForkJoinTask<?>, Runnable> capture = TaskContexts::capture;
             Function<ForkJoinTask<?>, Runnable> open = TaskContexts::open;
             Consumer<ForkJoinTask<?>> discard = TaskContexts::discard;
@@ -40,6 +35,38 @@ public final class ForkJoinContextBridgeInstaller {
                     .warn("Could not install the ForkJoin context bridge: %s", failure);
             return false;
         }
+    }
+
+    public static boolean installExecutorBridge(Instrumentation instrumentation) {
+        try {
+            byte[] bridge = readClass("/bootstrap/java/util/concurrent/ZenExecutorContextBridge.class");
+            Class<?> definer = openPackageToDefiner(instrumentation);
+            BiFunction<Object, String, Object> wrap = TaskContext::wrap;
+            BiFunction<ThreadPoolExecutor, Runnable, Runnable> command = Decorators::poolCommand;
+            BiFunction<ThreadPoolExecutor, Runnable, Boolean> remove = TaskContext::removeWrappedCommand;
+            definer.getMethod(
+                            "defineExecutorBridge", byte[].class, BiFunction.class, BiFunction.class, BiFunction.class)
+                    .invoke(null, bridge, wrap, command, remove);
+            return true;
+        } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
+            LogManager.getLogger(ForkJoinContextBridgeInstaller.class)
+                    .warn("Could not install the executor context bridge: %s", failure);
+            return false;
+        }
+    }
+
+    private static Class<?> openPackageToDefiner(Instrumentation instrumentation) throws IOException {
+        // Define the bridge alongside ForkJoinTask without appending to the bootstrap search path,
+        // which limits class data sharing. Only the isolated definer's module gets access.
+        Class<?> definer = new DefinerLoader().define(readClass(DEFINER_RESOURCE));
+        instrumentation.redefineModule(
+                ForkJoinTask.class.getModule(),
+                Set.of(),
+                Map.of(),
+                Map.of(ForkJoinTask.class.getPackageName(), Set.of(definer.getModule())),
+                Set.of(),
+                Map.of());
+        return definer;
     }
 
     private static byte[] readClass(String resource) throws IOException {

@@ -26,8 +26,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,6 +38,7 @@ import org.junit.jupiter.api.Test;
 import org.junitpioneer.jupiter.SetEnvironmentVariable;
 import org.springframework.core.task.support.TaskExecutorAdapter;
 import org.springframework.http.MediaType;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -141,6 +145,66 @@ class SpringMvcAsyncContextTest {
                     assertTrue(PendingHostnamesStore.getPorts("task.example").isEmpty());
                 })
                 .get(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
+    }
+
+    @Test
+    void nestedCallableAndSpringExecutorScopesRestorePreviousWorkerState() throws Exception {
+        var springExecutor = new ThreadPoolTaskExecutor() {
+            @Override
+            public Future<?> submit(Runnable task) {
+                // Exercise the outer execute scope around MVC's internal Callable-processing Runnable.
+                var future = new FutureTask<>(task, null);
+                execute(future);
+                return future;
+            }
+        };
+        var afterDecorator = new CompletableFuture<ContextObject>();
+        var previous = new ContextObject();
+        springExecutor.setTaskDecorator(task -> () -> {
+            ContextObject outer = Context.get();
+            task.run();
+            if (outer != null && outer != previous) {
+                afterDecorator.complete(Context.get() == outer ? outer : null);
+            }
+        });
+        springExecutor.initialize();
+        try {
+            springExecutor
+                    .submit(() -> {
+                        Context.set(previous);
+                        Context.markBypassed();
+                        PendingHostnamesStore.add("previous.example", 443);
+                    })
+                    .get(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
+            mvc.getDispatcherServlet()
+                    .getWebApplicationContext()
+                    .getBean(RequestMappingHandlerAdapter.class)
+                    .setTaskExecutor(springExecutor);
+
+            var result = mvc.perform(get("/async-throw").param("marker", "nested-request"))
+                    .andExpect(request().asyncStarted())
+                    .andReturn();
+            var failure = assertInstanceOf(IllegalStateException.class, result.getAsyncResult(TIMEOUT_MILLIS));
+            assertEquals("nested-request", failure.getMessage());
+            assertEquals(
+                    "nested-request",
+                    afterDecorator
+                            .get(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
+                            .getQuery()
+                            .get("marker")
+                            .get(0));
+            springExecutor
+                    .submit(() -> {
+                        assertSame(previous, Context.get());
+                        assertTrue(Context.isBypassed());
+                        assertEquals(Set.of(443), PendingHostnamesStore.getPorts("previous.example"));
+                        assertTrue(
+                                PendingHostnamesStore.getPorts("task.example").isEmpty());
+                    })
+                    .get(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
+        } finally {
+            springExecutor.shutdown();
+        }
     }
 
     @Test
