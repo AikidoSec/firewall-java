@@ -8,7 +8,16 @@ plugins {
     id 'java'
     id 'jacoco'
     id 'com.gradleup.shadow' version '9.5.1'
+    id 'org.jetbrains.kotlin.jvm' version '2.5.0'
 }
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
+tasks.named('compileKotlin') { enabled = false }
 
 jacoco {
     toolVersion "0.8.15"
@@ -62,8 +71,8 @@ def generateZenInternals = tasks.register('generateZenInternals') {
     }
 }
 
-sourceSets.main.java.srcDir(zenInternalsGeneratedSourceDirectory)
-sourceSets.main.resources.srcDir(zenInternalsGeneratedResourceDirectory)
+sourceSets.main.java.srcDir(generateZenInternals.map { zenInternalsGeneratedSourceDirectory })
+sourceSets.main.resources.srcDir(generateZenInternals.map { zenInternalsGeneratedResourceDirectory })
 sourceSets.main.output.dir(zenInternalsGeneratedClassDirectory, builtBy: generateZenInternals)
 sourceSets.main.compileClasspath += files(zenInternalsGeneratedClassDirectory)
 
@@ -116,6 +125,8 @@ dependencies {
     testImplementation 'io.projectreactor.netty:reactor-netty-http:1.2.18'
     testImplementation 'com.fasterxml.jackson.core:jackson-databind:2.18.2'
     testImplementation 'org.hamcrest:hamcrest:2.2'
+    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-reactor:1.10.2'
+    testImplementation 'org.jetbrains.kotlin:kotlin-reflect:2.1.0'
 
     testImplementation platform('org.jetbrains.kotlin:kotlin-bom:2.1.0') // OkHttp
     constraints {
@@ -168,6 +179,8 @@ configurations {
         exclude group: 'org.hamcrest'
         exclude group: 'jakarta.servlet', module: 'jakarta.servlet-api'
         exclude group: 'io.micrometer', module: 'micrometer-observation'
+        exclude group: 'org.jetbrains.kotlinx'
+        exclude group: 'org.jetbrains.kotlin', module: 'kotlin-reflect'
         resolutionStrategy.eachDependency {
             if (requested.group == 'org.springframework') {
                 useVersion '5.3.39'

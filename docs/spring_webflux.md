@@ -1,8 +1,8 @@
 # Setting up Spring WebFlux
 
-Follow the normal installation instructions for the Java agent. No extra setup is required for Reactor request context.
+Follow the normal installation instructions for the Java agent.
 
-> Zen carries request context through the WebFlux response pipeline for supported integrations such as JDBC. Detached subscriptions, Kotlin coroutines, and streaming request bodies are outside this coverage. R2DBC, reactive MongoDB, and `WebClient` with Reactor Netty are not instrumented.
+> Detached subscriptions and streaming request bodies are outside this coverage. R2DBC, reactive MongoDB, and `WebClient` with Reactor Netty are not instrumented.
 
 ## Rate-limiting
 

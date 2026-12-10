@@ -5,6 +5,7 @@ import static dev.aikido.agent_api.helpers.net.ProxyForwardedParser.isTrustedPro
 import static dev.aikido.agent_api.helpers.url.BuildRouteFromUrl.buildRouteFromUrl;
 
 import java.util.*;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 public class SpringMVCContextObject extends SpringContextObject {
     public SpringMVCContextObject(
@@ -29,10 +30,10 @@ public class SpringMVCContextObject extends SpringContextObject {
         this.remoteAddress = getIpFromRequest(rawIp, this.headers);
         this.isBehindTrustedProxy = isTrustedProxyRequest(rawIp);
         this.source = "SpringFramework";
-        this.redirectStartNodes = new ArrayList<>();
+        this.redirectStartNodes = new CopyOnWriteArrayList<>();
     }
 
-    public SpringMVCContextObject copyForAsyncTask() {
+    public synchronized SpringMVCContextObject copyForAsyncTask() {
         return new SpringMVCContextObject(this);
     }
 
@@ -41,7 +42,7 @@ public class SpringMVCContextObject extends SpringContextObject {
     }
 
     private SpringMVCContextObject(SpringMVCContextObject request) {
-        redirectStartNodes = new ArrayList<>(request.redirectStartNodes.size());
+        redirectStartNodes = new CopyOnWriteArrayList<>();
         copyAsyncStateFrom(request);
     }
 
@@ -63,12 +64,32 @@ public class SpringMVCContextObject extends SpringContextObject {
     }
 
     @Override
-    public Object getBody() {
+    public synchronized Object getBody() {
         if (this.body != null) {
             // @RequestBody was used, all data is available :
             return this.body;
         }
-        return this.bodyMap; // Use the selected fields that were extracted.
+        return new HashMap<>(this.bodyMap); // Use the selected fields that were extracted.
+    }
+
+    @Override
+    public synchronized void setBody(Object body) {
+        super.setBody(body);
+    }
+
+    @Override
+    public synchronized void setBodyElement(String key, Object value) {
+        super.setBodyElement(key, value);
+    }
+
+    @Override
+    public synchronized void setParameter(String key, String value) {
+        super.setParameter(key, value);
+    }
+
+    @Override
+    public synchronized Map<String, String> getParams() {
+        return new HashMap<>(params);
     }
 
     private static HashMap<String, List<String>> extractQueryParameters(Map<String, String[]> parameterMap) {
