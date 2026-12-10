@@ -176,7 +176,8 @@ class SpringMvcTaskExecutorContextTest {
         executor.setQueueCapacity(1);
         executor.initialize();
         try {
-            assertPriorityQueueKeepsCommand(executor, executor.getThreadPoolExecutor(), decoratedCommand, decorate);
+            assertQueueKeepsCommandWithoutContext(
+                    executor, executor.getThreadPoolExecutor(), decoratedCommand, decorate);
         } finally {
             executor.shutdown();
         }
@@ -205,13 +206,24 @@ class SpringMvcTaskExecutorContextTest {
                 }
                 executor = adapter;
             }
-            assertPriorityQueueKeepsCommand(executor, pool, decoratedCommand, decorate);
+            assertQueueKeepsCommandWithoutContext(executor, pool, decoratedCommand, decorate);
         } finally {
             pool.shutdown();
         }
     }
 
-    private static void assertPriorityQueueKeepsCommand(
+    @Test
+    void fifoQueueSubclassKeepsCommandWithoutContext() throws Exception {
+        var queue = new LinkedBlockingQueue<Runnable>() {};
+        var pool = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, queue);
+        try {
+            assertQueueKeepsCommandWithoutContext(new TaskExecutorAdapter(pool), pool, new AtomicReference<>(), false);
+        } finally {
+            pool.shutdown();
+        }
+    }
+
+    private static void assertQueueKeepsCommandWithoutContext(
             Executor executor,
             ThreadPoolExecutor pool,
             AtomicReference<ComparableCommand> decoratedCommand,

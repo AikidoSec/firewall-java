@@ -343,8 +343,9 @@ public final class SpringMVCSpringTaskExecutorWrapper {
             if (pool == null) {
                 return false;
             }
-            // A custom queue (including a subclass) may require the command's original type for ordering or insertion.
-            // Decide before Spring decorates the command so both wrapping paths respect that contract.
+            // Use exact classes: even a FIFO subclass can override offer() and require a specific task type.
+            // Skipping Zen's wrapping on custom queues preserves their insertion behavior at the cost of
+            // request-context propagation through this execution path.
             Class<?> queueType = pool.getQueue().getClass();
             return queueType == LinkedBlockingQueue.class
                     || queueType == SynchronousQueue.class
