@@ -310,7 +310,7 @@ class SpringWebfluxReactorContextTest {
     void blocksTheSameBodyDerivedSqlOperationBeforeAndAfterSubscribeOn() throws InterruptedException {
         // The fixed, read-only query exercises the real JDBC scanner without sending SQL to a database.
         AttackQueue.clear();
-        for (String mode : List.of("sync", "async")) {
+        for (String mode : List.of("sync", "async", "dependent-stage")) {
             post("/sql/" + mode, "* FROM pets")
                     .expectStatus()
                     .is5xxServerError()
@@ -667,6 +667,14 @@ class SpringWebfluxReactorContextTest {
                 SQLCollector.report("SELECT * FROM pets;", "postgresql", "prepareStatement");
                 return "allowed";
             });
+            if (mode.equals("dependent-stage")) {
+                return Mono.fromFuture(
+                        CompletableFuture.supplyAsync(() -> body.get("value")).thenApplyAsync(value -> {
+                            assertNotNull(bodySource(value));
+                            SQLCollector.report("SELECT * FROM pets;", "postgresql", "prepareStatement");
+                            return "allowed";
+                        }));
+            }
             return mode.equals("async") ? query.subscribeOn(Schedulers.boundedElastic()) : query;
         }
 

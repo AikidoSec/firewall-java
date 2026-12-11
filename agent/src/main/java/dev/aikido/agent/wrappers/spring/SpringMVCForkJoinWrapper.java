@@ -144,8 +144,9 @@ public final class SpringMVCForkJoinWrapper {
             if (task == null || task.isDone()) {
                 return null;
             }
-            // Root CompletableFuture computations are scoped separately. Dependent stages are out of scope:
-            // the thread that dispatches them may be completing a future for another request.
+            // Root CompletableFuture computations are scoped separately. Dependent stages carry their
+            // registering request in the callback: the thread that dispatches them may be completing a
+            // future for another request.
             SpringRequestSnapshot captured = task instanceof CompletableFuture.AsynchronousCompletionTask
                     ? null
                     : SpringRequestSnapshot.capture();

@@ -1,0 +1,237 @@
+package dev.aikido.agent.wrappers.spring;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.aikido.agent.bootstrap.ForkJoinContextBridgeInstaller;
+import dev.aikido.agent_api.SetUser;
+import dev.aikido.agent_api.context.Context;
+import dev.aikido.agent_api.context.ContextObject;
+import dev.aikido.agent_api.context.SpringMVCContextObject;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import net.bytebuddy.agent.ByteBuddyAgent;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+class StageCallbacksTest {
+    private static final String FUNCTION = "(Ljava/util/function/Function;)Ljava/util/concurrent/CompletableFuture;";
+    private static final String CONSUMER = "(Ljava/util/function/Consumer;)Ljava/util/concurrent/CompletableFuture;";
+
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+
+    @BeforeAll
+    static void installBridge() {
+        // Cleanup goes through the java.base bridge, which the agent normally defines at startup.
+        try {
+            Class.forName("java.util.concurrent.ZenExecutorContextBridge", false, null);
+        } catch (ClassNotFoundException missing) {
+            assertTrue(ForkJoinContextBridgeInstaller.installExecutorBridge(ByteBuddyAgent.install()));
+        }
+    }
+
+    @AfterEach
+    void tearDown() {
+        executor.shutdownNow();
+        Context.reset();
+    }
+
+    @Test
+    void inlineCallbackUpdatesTheLiveRequest() {
+        ContextObject live = setRequest();
+        Consumer<Object> setUser = value -> SetUser.setUser(new SetUser.UserObject("user-id", "User"));
+        Object callback = StageCallbacks.wrap(setUser, CONSUMER);
+        var dependent = CompletableFuture.completedFuture("value").thenAccept(consumer(callback));
+        StageCallbacks.track(callback, dependent);
+
+        assertSame(live, Context.get());
+        assertNotNull(live.getUser());
+        assertEquals("user-id", live.getUser().id());
+        assertFalse(StageCallbacks.holdsRequest(callback));
+    }
+
+    @Test
+    void callbackOnAnotherThreadUsesADetachedSnapshot() throws Exception {
+        ContextObject live = setRequest();
+        var source = new CompletableFuture<String>();
+        Function<Object, Object> observe = value -> {
+            SetUser.setUser(new SetUser.UserObject("user-id", "User"));
+            return Context.get();
+        };
+        Object callback = StageCallbacks.wrap(observe, FUNCTION);
+        var dependent = source.thenApply(function(callback));
+        StageCallbacks.track(callback, dependent);
+        Context.reset();
+
+        executor.submit(() -> source.complete("value")).get(5, TimeUnit.SECONDS);
+        var observed = (ContextObject) dependent.get(5, TimeUnit.SECONDS);
+        assertNotNull(observed);
+        assertNotSame(live, observed);
+        assertEquals("request-marker", observed.getQuery().get("marker").get(0));
+        assertNull(live.getUser());
+        assertNull(executor.submit(Context::get).get(5, TimeUnit.SECONDS));
+        assertFalse(StageCallbacks.holdsRequest(callback));
+    }
+
+    @Test
+    void cancelledDependentsReleaseTheirRequestWhileTheSourceStaysIncomplete() {
+        setRequest();
+        var source = new CompletableFuture<String>();
+        List<Object> callbacks = new ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            Function<Object, Object> identity = value -> value;
+            Object callback = StageCallbacks.wrap(identity, FUNCTION);
+            var dependent = source.thenApplyAsync(function(callback), executor);
+            StageCallbacks.track(callback, dependent);
+            assertTrue(StageCallbacks.holdsRequest(callback));
+            assertTrue(dependent.cancel(false));
+            callbacks.add(callback);
+        }
+
+        assertFalse(source.isDone());
+        for (Object callback : callbacks) {
+            assertFalse(StageCallbacks.holdsRequest(callback));
+        }
+    }
+
+    @Test
+    void callbackEnteredAfterItsStageCompletedDoesNotRunUnscoped() {
+        setRequest();
+        var ran = new AtomicBoolean();
+        Function<Object, Object> sideEffect = value -> {
+            ran.set(true);
+            return value;
+        };
+        Object callback = StageCallbacks.wrap(sideEffect, FUNCTION);
+        var dependent = new CompletableFuture<String>().thenApply(function(callback));
+        StageCallbacks.track(callback, dependent);
+        assertTrue(dependent.cancel(false));
+        Context.reset();
+
+        // Models the JDK checking that the dependent is incomplete, then losing the race to cancel().
+        assertThrows(CancellationException.class, () -> function(callback).apply("value"));
+        assertFalse(ran.get());
+        assertNull(Context.get());
+    }
+
+    @Test
+    void cleanupDoesNotCallSubclassOverrides() {
+        setRequest();
+        var source = new CountingFuture<String>();
+        Function<Object, Object> identity = value -> value;
+        Object callback = StageCallbacks.wrap(identity, FUNCTION);
+        var dependent = (CountingFuture<Object>) source.thenApply(function(callback));
+        int sourceNewIncomplete = source.newIncompleteFutureCalls.get();
+        StageCallbacks.track(callback, dependent);
+
+        assertEquals(sourceNewIncomplete, source.newIncompleteFutureCalls.get());
+        assertEquals(0, dependent.newIncompleteFutureCalls.get());
+        assertEquals(0, dependent.whenCompleteCalls.get());
+        assertEquals(0, dependent.isDoneCalls.get());
+        assertTrue(StageCallbacks.holdsRequest(callback));
+
+        source.complete("value");
+        assertFalse(StageCallbacks.holdsRequest(callback));
+        assertEquals(0, dependent.whenCompleteCalls.get());
+        assertEquals(0, dependent.isDoneCalls.get());
+    }
+
+    @Test
+    void cleanupWorksForMinimalCompletionStages() {
+        setRequest();
+        var source = new CompletableFuture<String>();
+        CompletionStage<String> minimal = source.minimalCompletionStage();
+        Function<Object, Object> identity = value -> value;
+        Object callback = StageCallbacks.wrap(identity, FUNCTION);
+        @SuppressWarnings("unchecked")
+        CompletionStage<Object> dependent =
+                ((CompletionStage<Object>) (CompletionStage<?>) minimal).thenApply(function(callback));
+        StageCallbacks.track(callback, dependent);
+        assertTrue(StageCallbacks.holdsRequest(callback));
+
+        source.complete("value");
+        assertFalse(StageCallbacks.holdsRequest(callback));
+    }
+
+    @Test
+    void callbacksRegisteredWithoutRequestAreNotWrapped() {
+        Function<Object, Object> identity = value -> value;
+        assertSame(identity, StageCallbacks.wrap(identity, FUNCTION));
+    }
+
+    @Test
+    void wrappedCallbacksAreNotWrappedAgain() {
+        setRequest();
+        Function<Object, Object> identity = value -> value;
+        Object callback = StageCallbacks.wrap(identity, FUNCTION);
+        assertNotSame(identity, callback);
+        assertSame(callback, StageCallbacks.wrap(callback, FUNCTION));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Function<Object, Object> function(Object callback) {
+        return (Function<Object, Object>) callback;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Consumer<Object> consumer(Object callback) {
+        return (Consumer<Object>) callback;
+    }
+
+    private static ContextObject setRequest() {
+        var context = new SpringMVCContextObject(
+                "GET",
+                new StringBuffer("http://localhost/test"),
+                "127.0.0.1",
+                Map.of("marker", new String[] {"request-marker"}),
+                new HashMap<>(),
+                new HashMap<>(),
+                null);
+        Context.set(context);
+        return context;
+    }
+
+    private static final class CountingFuture<T> extends CompletableFuture<T> {
+        final AtomicInteger newIncompleteFutureCalls = new AtomicInteger();
+        final AtomicInteger whenCompleteCalls = new AtomicInteger();
+        final AtomicInteger isDoneCalls = new AtomicInteger();
+
+        @Override
+        public <U> CompletableFuture<U> newIncompleteFuture() {
+            newIncompleteFutureCalls.incrementAndGet();
+            return new CountingFuture<>();
+        }
+
+        @Override
+        public CompletableFuture<T> whenComplete(BiConsumer<? super T, ? super Throwable> action) {
+            whenCompleteCalls.incrementAndGet();
+            return super.whenComplete(action);
+        }
+
+        @Override
+        public boolean isDone() {
+            isDoneCalls.incrementAndGet();
+            return super.isDone();
+        }
+    }
+}
