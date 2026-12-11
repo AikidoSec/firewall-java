@@ -96,7 +96,6 @@ public class JavalinWrapper implements Wrapper {
 
             // Write a response if necessary :
             if (response != null) {
-                WebRequestCollector.countRequest(context);
                 ctx.result(response.msg());
                 ctx.status(response.status());
                 ctx.skipRemainingHandlers();
