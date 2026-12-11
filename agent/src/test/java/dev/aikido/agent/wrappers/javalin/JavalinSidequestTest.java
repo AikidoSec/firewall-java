@@ -236,9 +236,11 @@ class JavalinSidequestTest extends SidequestFormTestSupport {
         ServiceConfigStore.updateFromAPIListsResponse(new APIListsResponse(null, null, null, "test-bot", null, null));
         try {
             createApp(null, true).get("/matched", ctx -> fail("Application ran after blocking"));
+            long hitsBefore = StatisticsStore.getStatsRecord().requests().total();
             String response = request("GET", "/matched", null, "");
             assertStatus(403, response);
             assertTrue(body(response).contains("identified as a bot"), response);
+            assertEquals(hitsBefore, StatisticsStore.getStatsRecord().requests().total());
         } finally {
             ServiceConfigStore.updateFromAPIListsResponse(new APIListsResponse(null, null, null, null, null, null));
         }
