@@ -14,10 +14,12 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 public final class RuntimePackageCollector {
     private static final int MAX_CACHED_LOCATIONS = 10_000;
     private static final int MAX_PENDING_LOCATIONS = 5_000;
+    private static final int LAUNCH_RESOLUTION_TIMEOUT_SECONDS = 5;
     private static final BlockingQueue<ObservedLocation> PENDING_LOCATIONS =
             new ArrayBlockingQueue<>(MAX_PENDING_LOCATIONS);
     private static final Set<String> SEEN_CODE_SOURCES = ConcurrentHashMap.newKeySet();
@@ -26,7 +28,7 @@ public final class RuntimePackageCollector {
     private static final CountDownLatch LAUNCH_JAR_RESOLVED = new CountDownLatch(1);
     private static Set<String> ignoredJarKeys = Set.of();
     private static volatile LaunchTarget launchTarget = new LaunchTarget(null, null);
-    private static String launchJarKey;
+    private static volatile String launchJarKey;
     private static boolean started;
 
     private RuntimePackageCollector() {}
@@ -127,8 +129,8 @@ public final class RuntimePackageCollector {
 
     private static void processLocations() {
         try {
-            // Keep pre-launch observations in the bounded queue until they can be classified.
-            LAUNCH_JAR_RESOLVED.await();
+            // Give the launcher time to load the main class without stalling package reporting indefinitely.
+            LAUNCH_JAR_RESOLVED.await(LAUNCH_RESOLUTION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             return;
