@@ -28,6 +28,12 @@ Tip: search for lines containing `Aikido` or `Zen` to spot initialization and re
 
 Run your application with `AIKIDO_LOG_LEVEL="trace"` and check logs again.
 
+## Application JAR appears in the runtime package inventory
+
+The Java agent excludes a known launch JAR from SHA-1 reporting. For Maven coordinates, it identifies the application's own descriptor by matching the filename `<artifactId>-<version>.jar`. If you rename the JAR for deployment, its Maven coordinates may still appear in the inventory. The agent keeps descriptors it cannot identify because they may belong to bundled dependencies.
+
+For a classpath launch, the agent holds hashes in a bounded buffer until it observes the main class. If it never observes that class, the hashes are not reported. Maven coordinates can still be reported after the launch-detection timeout, including coordinates from the application JAR if it has not yet been identified.
+
 ## Contact support
 
 If you still can’t resolve the issue:

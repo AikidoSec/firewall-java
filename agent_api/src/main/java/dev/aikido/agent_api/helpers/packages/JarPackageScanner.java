@@ -73,6 +73,14 @@ public final class JarPackageScanner {
 
     public record JarScanResult(List<RuntimePackage> packages, String sha1) {}
 
+    static boolean isLaunchJar(String classResourceUrl, String launchJarKey) {
+        if (launchJarKey == null) {
+            return false;
+        }
+        JarLocation location = JarLocation.parse(classResourceUrl);
+        return location != null && location.nestedEntry() == null && location.isSameJar(launchJarKey);
+    }
+
     public static String getJarLocationKey(String classResourceUrl) {
         try {
             JarLocation location = JarLocation.parse(classResourceUrl);
