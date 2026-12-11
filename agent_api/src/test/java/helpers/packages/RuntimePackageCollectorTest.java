@@ -33,11 +33,13 @@ class RuntimePackageCollectorTest {
     }
 
     @Test
-    void excludesClasspathAppJarWhenAHelperIsObservedBeforeMain(@TempDir Path directory) throws Exception {
+    void excludesClasspathAppJarWhenAHelperIsObservedBeforeMainThroughASymlink(@TempDir Path directory)
+            throws Exception {
         Path agentJar = createJar(directory.resolve("agent.jar"), "com.google.code.gson", "gson", "2.11.0");
         Path appJar = createJar(directory.resolve("app-lib.jar"), "org.example", "demo", "1.2.3");
         Path unresolvedJar = createJarWithoutMetadata(directory.resolve("unresolved.jar"), "org/example/Unresolved");
         Path mainJar = createJarWithoutMetadata(directory.resolve("my-app.jar"), "com/acme/Helper");
+        Path launchLink = Files.createSymbolicLink(directory.resolve("launch.jar"), mainJar);
 
         // The agent jar is passed the way `-javaagent:../dist/agent.jar` would resolve it.
         String agentLocation = directory.resolve("sub/../agent.jar").toUri().toString();
@@ -48,7 +50,7 @@ class RuntimePackageCollectorTest {
         ProtectionDomain appDomain = protectionDomain(mainJar);
         RuntimePackageCollector.observeClass("com/acme/Helper", appDomain);
         RuntimePackageCollector.observeClass("org/example/Unresolved", protectionDomain(unresolvedJar));
-        RuntimePackageCollector.observeClass("com/acme/App", appDomain);
+        RuntimePackageCollector.observeClass("com/acme/App", protectionDomain(launchLink));
         RuntimePackageCollector.observeClass("org/example/Demo", protectionDomain(appJar));
 
         List<RuntimePackage> packages = waitForPackages();

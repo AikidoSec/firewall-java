@@ -12,10 +12,6 @@ public record LaunchTarget(String jarKey, String mainClass) {
     private static final LaunchTarget NONE = new LaunchTarget(null, null);
 
     public static LaunchTarget fromSystemProperties() {
-        String moduleMainClass = System.getProperty("jdk.module.main.class");
-        if (moduleMainClass != null && !moduleMainClass.isBlank()) {
-            return new LaunchTarget(null, moduleMainClass.replace('.', '/'));
-        }
         return parse(
                 System.getProperty("sun.java.command"),
                 System.getProperty("user.dir"),
@@ -59,9 +55,16 @@ public record LaunchTarget(String jarKey, String mainClass) {
             // An invalid path must not interfere with application startup.
             return NONE;
         }
-        // A module launch can prefix the class name with the module name.
-        String mainClass = firstToken.substring(firstToken.lastIndexOf('/') + 1).replace('.', '/');
-        return new LaunchTarget(null, mainClass);
+        int separator = firstToken.indexOf('/');
+        String mainClass = firstToken.substring(separator + 1);
+        if (separator < 0) {
+            // For a bare module launch the JVM sets jdk.module.main.class only after premain.
+            mainClass = ModuleLayer.boot()
+                    .findModule(firstToken)
+                    .flatMap(module -> module.getDescriptor().mainClass())
+                    .orElse(firstToken);
+        }
+        return new LaunchTarget(null, mainClass.replace('.', '/'));
     }
 
     private static LaunchTarget fromJar(Path jar) {

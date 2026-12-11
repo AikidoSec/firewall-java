@@ -9,6 +9,8 @@ import dev.aikido.agent_api.helpers.packages.JarPackageScanner;
 import dev.aikido.agent_api.helpers.packages.LaunchTarget;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
+import java.util.spi.ToolProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -65,13 +67,78 @@ class LaunchTargetTest {
     }
 
     @Test
-    @SetSystemProperty(key = "sun.java.command", value = "demo.launch --flag")
-    @SetSystemProperty(key = "jdk.module.main.class", value = "demo.Main")
-    void detectsDeclaredMainClassFromBareModuleCommand() {
-        LaunchTarget target = LaunchTarget.fromSystemProperties();
+    void detectsDeclaredMainClassDuringPremain(@TempDir Path directory) throws Exception {
+        Path apiJar = Path.of("../dist/agent_api.jar").toAbsolutePath().normalize();
+        Path moduleInfo = Files.writeString(directory.resolve("module-info.java"), "module demo.launch {}");
+        Path main = Files.writeString(directory.resolve("Main.java"), """
+                package demo;
+                public class Main {
+                    public static void main(String[] args) {}
+                }
+                """);
+        Path probe = Files.writeString(directory.resolve("Probe.java"), """
+                import dev.aikido.agent_api.helpers.packages.LaunchTarget;
+                public class Probe {
+                    public static void premain(String args) {
+                        if (!LaunchTarget.fromSystemProperties().isMainClass("demo/Main")) {
+                            throw new AssertionError("Module main class was not resolved during premain");
+                        }
+                    }
+                }
+                """);
+        Path moduleClasses = Files.createDirectory(directory.resolve("module-classes"));
+        Path probeClasses = Files.createDirectory(directory.resolve("probe-classes"));
+        Path moduleJar = directory.resolve("app.jar");
+        Path probeJar = directory.resolve("probe.jar");
+        Path manifest = Files.writeString(directory.resolve("MANIFEST.MF"), "Premain-Class: Probe\n");
+        runTool("javac", "-d", moduleClasses.toString(), moduleInfo.toString(), main.toString());
+        runTool("javac", "-cp", apiJar.toString(), "-d", probeClasses.toString(), probe.toString());
+        runTool(
+                "jar",
+                "--create",
+                "--file",
+                moduleJar.toString(),
+                "--main-class",
+                "demo.Main",
+                "-C",
+                moduleClasses.toString(),
+                ".");
+        runTool(
+                "jar",
+                "--create",
+                "--file",
+                probeJar.toString(),
+                "--manifest",
+                manifest.toString(),
+                "-C",
+                probeClasses.toString(),
+                ".");
 
-        assertTrue(target.isMainClass("demo/Main"));
-        assertFalse(target.isMainClass("demo/launch"));
+        String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        Path output = directory.resolve("java.log");
+        Process process = new ProcessBuilder(
+                        java,
+                        "-javaagent:" + probeJar,
+                        "-cp",
+                        apiJar.toString(),
+                        "--module-path",
+                        moduleJar.toString(),
+                        "-m",
+                        "demo.launch")
+                .directory(directory.toFile())
+                .redirectErrorStream(true)
+                .redirectOutput(output.toFile())
+                .start();
+        try {
+            assertTrue(process.waitFor(30, TimeUnit.SECONDS), "Module launch did not exit");
+            assertEquals(0, process.exitValue(), Files.readString(output));
+        } finally {
+            process.destroyForcibly();
+        }
+    }
+
+    private static void runTool(String tool, String... args) {
+        assertEquals(0, ToolProvider.findFirst(tool).orElseThrow().run(System.out, System.err, args));
     }
 
     @Test

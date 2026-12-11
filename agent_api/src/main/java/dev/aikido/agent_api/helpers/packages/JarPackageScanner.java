@@ -40,6 +40,14 @@ public final class JarPackageScanner {
     }
 
     public static JarScanResult scan(String classResourceUrl, long requiredAt, boolean mainJar) {
+        return scan(classResourceUrl, requiredAt, mainJar, null);
+    }
+
+    static JarScanResult scan(String classResourceUrl, long requiredAt, String launchJarKey) {
+        return scan(classResourceUrl, requiredAt, false, launchJarKey);
+    }
+
+    private static JarScanResult scan(String classResourceUrl, long requiredAt, boolean mainJar, String launchJarKey) {
         try {
             JarLocation location = JarLocation.parse(classResourceUrl);
             if (location == null) {
@@ -47,7 +55,8 @@ public final class JarPackageScanner {
             }
             try (JarFile outerJar = new JarFile(location.outerJar().toFile(), false)) {
                 if (location.nestedEntry() == null) {
-                    return scanOuterJar(outerJar, location.outerJar(), requiredAt, mainJar);
+                    return scanOuterJar(
+                            outerJar, location.outerJar(), requiredAt, mainJar || location.isSameJar(launchJarKey));
                 }
                 JarEntry nestedJar = outerJar.getJarEntry(location.nestedEntry());
                 if (nestedJar == null || nestedJar.isDirectory()) {
@@ -208,6 +217,21 @@ public final class JarPackageScanner {
     }
 
     private record JarLocation(Path outerJar, String nestedEntry) {
+        private boolean isSameJar(String launchJarKey) {
+            if (launchJarKey == null) {
+                return false;
+            }
+            if (getKey().equals(launchJarKey)) {
+                return true;
+            }
+            try {
+                return Files.isSameFile(outerJar, Path.of(launchJarKey));
+            } catch (IOException | RuntimeException ignored) {
+                // File identity may be unavailable for a removed or inaccessible launch path.
+                return false;
+            }
+        }
+
         private static JarLocation parse(String url) {
             if (url == null) {
                 return null;
