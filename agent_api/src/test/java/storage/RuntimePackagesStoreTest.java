@@ -1,19 +1,18 @@
 package storage;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.google.gson.Gson;
 import dev.aikido.agent_api.storage.RuntimePackage;
 import dev.aikido.agent_api.storage.RuntimePackagesStore;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 
 public class RuntimePackagesStoreTest {
     @AfterEach
@@ -29,13 +28,13 @@ public class RuntimePackagesStoreTest {
         RuntimePackagesStore.addAll(List.of(
                 new RuntimePackage("org.example:demo", "1.0.0", 1L),
                 new RuntimePackage("org.example:demo", "1.0.0", 2L),
-                new RuntimePackage("org.example:demo", "2.0.0", 3L)
-        ));
+                new RuntimePackage("org.example:demo", "2.0.0", 3L)));
 
-        assertEquals(Set.of(
-                new RuntimePackage("org.example:demo", "1.0.0", 1L),
-                new RuntimePackage("org.example:demo", "2.0.0", 3L)
-        ), new HashSet<>(RuntimePackagesStore.nextBatch()));
+        assertEquals(
+                Set.of(
+                        new RuntimePackage("org.example:demo", "1.0.0", 1L),
+                        new RuntimePackage("org.example:demo", "2.0.0", 3L)),
+                new HashSet<>(RuntimePackagesStore.nextBatch()));
     }
 
     @Test

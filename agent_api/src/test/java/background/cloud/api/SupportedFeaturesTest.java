@@ -24,7 +24,8 @@ class SupportedFeaturesTest {
 
         assertEquals("started", started.get("type").getAsString());
         assertEquals(
-                JsonParser.parseString("[\"sidequest\",\"request_count_exclusions\",\"rate_limit_user_exclusions\",\"packages\"]"),
+                JsonParser.parseString(
+                        "[\"sidequest\",\"request_count_exclusions\",\"rate_limit_user_exclusions\",\"packages\"]"),
                 started.get("supportedFeatures"));
         assertFalse(started.getAsJsonObject("agent").has("supportedFeatures"));
         assertFalse(heartbeat.has("supportedFeatures"));

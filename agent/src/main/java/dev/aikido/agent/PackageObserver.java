@@ -1,7 +1,6 @@
 package dev.aikido.agent;
 
 import dev.aikido.agent_api.helpers.packages.RuntimePackageCollector;
-
 import java.lang.instrument.ClassFileTransformer;
 import java.lang.instrument.Instrumentation;
 import java.security.ProtectionDomain;
@@ -26,7 +25,11 @@ final class PackageObserver implements ClassFileTransformer {
     private static List<String> getAgentJarLocations() {
         List<String> locations = new ArrayList<>();
         try {
-            locations.add(PackageObserver.class.getProtectionDomain().getCodeSource().getLocation().toString());
+            locations.add(PackageObserver.class
+                    .getProtectionDomain()
+                    .getCodeSource()
+                    .getLocation()
+                    .toString());
         } catch (Throwable ignored) {
             // Without a code source we can't tell which jar is ours.
         }
@@ -39,10 +42,7 @@ final class PackageObserver implements ClassFileTransformer {
 
     private static void observe(Class<?> loadedClass) {
         try {
-            RuntimePackageCollector.observeClass(
-                    loadedClass.getName(),
-                    loadedClass.getProtectionDomain()
-            );
+            RuntimePackageCollector.observeClass(loadedClass.getName(), loadedClass.getProtectionDomain());
         } catch (Throwable ignored) {
             // Package reporting must never interfere with agent startup.
         }
@@ -54,8 +54,7 @@ final class PackageObserver implements ClassFileTransformer {
             String className,
             Class<?> classBeingRedefined,
             ProtectionDomain protectionDomain,
-            byte[] classfileBuffer
-    ) {
+            byte[] classfileBuffer) {
         RuntimePackageCollector.observeClass(className, protectionDomain);
         return null;
     }
