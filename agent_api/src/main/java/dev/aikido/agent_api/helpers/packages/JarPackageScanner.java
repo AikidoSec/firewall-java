@@ -165,7 +165,12 @@ public final class JarPackageScanner {
             } else if (!value.startsWith("file:")) {
                 return null;
             }
-            int separator = bootNested ? value.indexOf("/!") : jarUrl ? value.indexOf("!/") : -1;
+            int separator = -1;
+            if (bootNested) {
+                separator = value.indexOf("/!");
+            } else if (jarUrl) {
+                separator = value.indexOf("!/");
+            }
             String outerUrl = separator < 0 ? value : value.substring(0, separator);
             Path outerJar = Path.of(URI.create(bootNested ? "file:" + outerUrl : outerUrl));
             String filename = outerJar.getFileName() == null ? "" : outerJar.getFileName().toString();
