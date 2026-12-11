@@ -19,6 +19,7 @@ import java.security.ProtectionDomain;
 import java.security.cert.Certificate;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.function.Supplier;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import org.junit.jupiter.api.AfterEach;
@@ -33,8 +34,7 @@ class RuntimePackageCollectorTest {
     }
 
     @Test
-    void excludesClasspathAppJarWhenAHelperIsObservedBeforeMainThroughASymlink(@TempDir Path directory)
-            throws Exception {
+    void excludesClasspathAppJarWhenMainArrivesAfterLaunchResolutionTimeout(@TempDir Path directory) throws Exception {
         Path agentJar = createJar(directory.resolve("agent.jar"), "com.google.code.gson", "gson", "2.11.0");
         Path appJar = createJar(directory.resolve("app-lib.jar"), "org.example", "demo", "1.2.3");
         Path unresolvedJar = createJarWithoutMetadata(directory.resolve("unresolved.jar"), "org/example/Unresolved");
@@ -50,29 +50,35 @@ class RuntimePackageCollectorTest {
         ProtectionDomain appDomain = protectionDomain(mainJar);
         RuntimePackageCollector.observeClass("com/acme/Helper", appDomain);
         RuntimePackageCollector.observeClass("org/example/Unresolved", protectionDomain(unresolvedJar));
-        RuntimePackageCollector.observeClass("com/acme/App", protectionDomain(launchLink));
         RuntimePackageCollector.observeClass("org/example/Demo", protectionDomain(appJar));
 
-        List<RuntimePackage> packages = waitForPackages();
+        // Seeing Maven coordinates proves the scanner has timed out and processed the earlier JARs.
+        List<RuntimePackage> packages = waitForBatch(RuntimePackagesStore::nextBatch);
         assertEquals(1, packages.size());
         assertEquals("org.example:demo", packages.get(0).name());
         assertEquals("1.2.3", packages.get(0).version());
+        assertEquals(List.of(), JavaArtifactsStore.nextBatch());
+
+        RuntimePackageCollector.observeClass("com/acme/App", protectionDomain(launchLink));
+
         byte[] hash = MessageDigest.getInstance("SHA-1").digest(Files.readAllBytes(unresolvedJar));
         assertEquals(
                 List.of(HexFormat.of().formatHex(hash)),
-                JavaArtifactsStore.nextBatch().stream().map(JavaArtifact::sha1).toList());
+                waitForBatch(JavaArtifactsStore::nextBatch).stream()
+                        .map(JavaArtifact::sha1)
+                        .toList());
     }
 
-    private static List<RuntimePackage> waitForPackages() throws InterruptedException {
-        long deadline = System.currentTimeMillis() + 5_000;
+    private static <T> List<T> waitForBatch(Supplier<List<T>> nextBatch) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 10_000;
         while (System.currentTimeMillis() < deadline) {
-            List<RuntimePackage> packages = RuntimePackagesStore.nextBatch();
-            if (!packages.isEmpty()) {
-                return packages;
+            List<T> batch = nextBatch.get();
+            if (!batch.isEmpty()) {
+                return batch;
             }
             Thread.sleep(20);
         }
-        return RuntimePackagesStore.nextBatch();
+        return nextBatch.get();
     }
 
     private static ProtectionDomain protectionDomain(Path jar) throws Exception {

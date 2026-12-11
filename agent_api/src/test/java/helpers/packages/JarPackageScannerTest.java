@@ -100,6 +100,11 @@ class JarPackageScannerTest {
         assertEquals(
                 List.of(new RuntimePackage("com.acme:my-app", "0.0.1", 123L)),
                 JarPackageScanner.scan(url, 123L).packages());
+
+        Path renamedJar = Files.move(jar, tempDir.resolve("app.jar"));
+        var renamed = JarPackageScanner.scan(renamedJar.toUri().toString(), 123L, true);
+        assertEquals(List.of(new RuntimePackage("com.acme:my-app", "0.0.1", 123L)), renamed.packages());
+        assertNull(renamed.sha1());
     }
 
     @ParameterizedTest
