@@ -105,7 +105,7 @@ public final class RuntimePackageCollector {
         }
         String key = JarPackageScanner.getJarLocationKey(location);
         if (key != null && !ignoredJarKeys.contains(key) && !OBSERVED_LOCATIONS.contains(key)) {
-            if (!PENDING_LOCATIONS.offer(new ObservedLocation(location, key, System.currentTimeMillis()))) {
+            if (!PENDING_LOCATIONS.offer(new ObservedLocation(location, System.currentTimeMillis()))) {
                 // Leave this location eligible for retry on the next class from the same JAR.
                 return;
             }
@@ -138,8 +138,7 @@ public final class RuntimePackageCollector {
         while (!Thread.currentThread().isInterrupted()) {
             try {
                 ObservedLocation location = PENDING_LOCATIONS.take();
-                var result = JarPackageScanner.scan(
-                        location.url(), location.requiredAt(), location.key().equals(launchJarKey));
+                var result = JarPackageScanner.scan(location.url(), location.requiredAt(), launchJarKey);
                 RuntimePackagesStore.addAll(result.packages());
                 if (result.sha1() != null) {
                     JavaArtifactsStore.add(new JavaArtifact(result.sha1(), location.requiredAt()));
@@ -152,5 +151,5 @@ public final class RuntimePackageCollector {
         }
     }
 
-    private record ObservedLocation(String url, String key, long requiredAt) {}
+    private record ObservedLocation(String url, long requiredAt) {}
 }
