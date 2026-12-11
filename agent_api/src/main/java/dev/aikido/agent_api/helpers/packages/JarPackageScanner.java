@@ -77,7 +77,8 @@ public final class JarPackageScanner {
         while (entries.hasMoreElements()) {
             JarEntry entry = entries.nextElement();
             String name = entry.getName();
-            // Keep checking the archive layout even after reaching the package cap.
+            // App layout markers can appear after the metadata entries. Keep checking after
+            // the cap so we don't report the application's own coordinates as dependencies.
             if (name.startsWith("BOOT-INF/") || name.startsWith("WEB-INF/classes/")) {
                 return List.of();
             }
