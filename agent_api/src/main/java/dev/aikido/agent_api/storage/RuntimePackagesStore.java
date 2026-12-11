@@ -27,7 +27,7 @@ public final class RuntimePackagesStore {
         }
     }
 
-    public static List<RuntimePackage> getPackagesAsList() {
+    public static List<RuntimePackage> nextBatch() {
         List<RuntimePackage> pending;
         synchronized (RuntimePackagesStore.class) {
             pending = new ArrayList<>(PACKAGES.values());

@@ -34,7 +34,7 @@ public class HeartbeatTask extends TimerTask {
         Hostnames.HostnameEntry[] hostnames = HostnamesStore.getHostnamesAsList();
         RouteEntry[] routes = RoutesStore.getRoutesAsList();
         List<User> users = UsersStore.getUsersAsList();
-        List<RuntimePackage> packages = RuntimePackagesStore.getPackagesAsList();
+        List<RuntimePackage> packages = RuntimePackagesStore.nextBatch();
 
         // Clear data :
         StatisticsStore.clear();

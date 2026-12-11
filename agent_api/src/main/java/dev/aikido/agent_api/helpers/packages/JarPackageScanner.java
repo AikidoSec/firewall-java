@@ -8,6 +8,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -179,6 +180,8 @@ public final class JarPackageScanner {
             if (nestedEnd >= 0) {
                 nestedEntry = nestedEntry.substring(0, nestedEnd);
             }
+            // Decode URL escapes but keep literal '+' characters in archive entry names.
+            nestedEntry = URLDecoder.decode(nestedEntry.replace("+", "%2B"), StandardCharsets.UTF_8);
             // Internal directories such as BOOT-INF/classes contain the app's own classes.
             return hasExtension(nestedEntry, ".jar") ? new JarLocation(outerJar, nestedEntry) : null;
         }

@@ -9,9 +9,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 final class PackageObserver implements ClassFileTransformer {
-    static void install(Instrumentation instrumentation) {
+    private static boolean installed;
+
+    static synchronized void install(Instrumentation instrumentation) {
+        if (installed) {
+            return;
+        }
         RuntimePackageCollector.start(getAgentJarLocations());
         instrumentation.addTransformer(new PackageObserver(), false);
+        installed = true;
         for (Class<?> loadedClass : instrumentation.getAllLoadedClasses()) {
             observe(loadedClass);
         }

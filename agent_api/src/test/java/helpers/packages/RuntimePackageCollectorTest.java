@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class RuntimePackageCollectorTest {
     @AfterEach
     void tearDown() {
-        RuntimePackagesStore.acknowledge(RuntimePackagesStore.getPackagesAsList());
+        RuntimePackagesStore.acknowledge(RuntimePackagesStore.nextBatch());
     }
 
     @Test
@@ -48,15 +48,15 @@ class RuntimePackageCollectorTest {
     private static List<RuntimePackage> waitForPackages() throws InterruptedException {
         long deadline = System.currentTimeMillis() + 5_000;
         while (System.currentTimeMillis() < deadline) {
-            List<RuntimePackage> packages = RuntimePackagesStore.getPackagesAsList();
+            List<RuntimePackage> packages = RuntimePackagesStore.nextBatch();
             if (!packages.isEmpty()) {
                 // Give the scanner a moment in case the ignored jar would (wrongly) be reported too.
                 Thread.sleep(200);
-                return RuntimePackagesStore.getPackagesAsList();
+                return RuntimePackagesStore.nextBatch();
             }
             Thread.sleep(20);
         }
-        return RuntimePackagesStore.getPackagesAsList();
+        return RuntimePackagesStore.nextBatch();
     }
 
     private static ProtectionDomain protectionDomain(Path jar) throws Exception {

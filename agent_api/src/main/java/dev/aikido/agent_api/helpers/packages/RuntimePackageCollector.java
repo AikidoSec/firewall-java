@@ -3,24 +3,32 @@ package dev.aikido.agent_api.helpers.packages;
 import dev.aikido.agent_api.storage.RuntimePackagesStore;
 
 import java.security.ProtectionDomain;
+import java.util.ArrayDeque;
 import java.util.Collection;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class RuntimePackageCollector {
     private static final int MAX_CACHED_LOCATIONS = 10_000;
     private static final int MAX_PENDING_LOCATIONS = 5_000;
     private static final BlockingQueue<ObservedLocation> PENDING_LOCATIONS = new ArrayBlockingQueue<>(MAX_PENDING_LOCATIONS);
-    private static final Set<String> SEEN_CODE_SOURCES = new LinkedHashSet<>();
+    private static final Set<String> SEEN_CODE_SOURCES = ConcurrentHashMap.newKeySet();
+    private static final Deque<String> CODE_SOURCE_ORDER = new ArrayDeque<>();
     private static final Set<String> OBSERVED_LOCATIONS = new LinkedHashSet<>();
-    private static volatile Set<String> ignoredJarKeys = Set.of();
+    private static Set<String> ignoredJarKeys = Set.of();
+    private static boolean started;
 
     private RuntimePackageCollector() {}
 
-    public static void start(Collection<String> ignoredLocations) {
+    public static synchronized void start(Collection<String> ignoredLocations) {
+        if (started) {
+            return;
+        }
         Set<String> jarKeys = new HashSet<>();
         for (String ignoredLocation : ignoredLocations) {
             String locationKey = JarPackageScanner.getJarLocationKey(ignoredLocation);
@@ -32,6 +40,7 @@ public final class RuntimePackageCollector {
         Thread worker = new Thread(RuntimePackageCollector::processLocations, "aikido-package-scanner");
         worker.setDaemon(true);
         worker.start();
+        started = true;
     }
 
     public static void observeClass(String className, ProtectionDomain protectionDomain) {
@@ -42,7 +51,10 @@ public final class RuntimePackageCollector {
             if (protectionDomain == null || protectionDomain.getCodeSource() == null) {
                 return;
             }
-            observeLocation(protectionDomain.getCodeSource().getLocation().toString());
+            String location = protectionDomain.getCodeSource().getLocation().toString();
+            if (!SEEN_CODE_SOURCES.contains(location)) {
+                observeLocation(location);
+            }
         } catch (Throwable ignored) {
             // Package reporting must never interfere with application class loading.
         }
@@ -60,7 +72,11 @@ public final class RuntimePackageCollector {
             }
             remember(OBSERVED_LOCATIONS, key);
         }
-        remember(SEEN_CODE_SOURCES, location);
+        if (CODE_SOURCE_ORDER.size() >= MAX_CACHED_LOCATIONS) {
+            SEEN_CODE_SOURCES.remove(CODE_SOURCE_ORDER.removeFirst());
+        }
+        CODE_SOURCE_ORDER.addLast(location);
+        SEEN_CODE_SOURCES.add(location);
     }
 
     private static void remember(Set<String> cache, String value) {
