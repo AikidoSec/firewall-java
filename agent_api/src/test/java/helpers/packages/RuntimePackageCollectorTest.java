@@ -23,6 +23,7 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class RuntimePackageCollectorTest {
     @AfterEach
@@ -32,22 +33,22 @@ class RuntimePackageCollectorTest {
     }
 
     @Test
-    void ignoresZenJarsAndTheAppItselfButReportsDependencies() throws Exception {
-        Path directory = Files.createTempDirectory("aikido-collector");
+    void excludesClasspathAppJarWhenAHelperIsObservedBeforeMain(@TempDir Path directory) throws Exception {
         Path agentJar = createJar(directory.resolve("agent.jar"), "com.google.code.gson", "gson", "2.11.0");
         Path appJar = createJar(directory.resolve("app-lib.jar"), "org.example", "demo", "1.2.3");
         Path unresolvedJar = createJarWithoutMetadata(directory.resolve("unresolved.jar"), "org/example/Unresolved");
-        Path mainJar = createJarWithoutMetadata(directory.resolve("my-app.jar"), "com/acme/App");
+        Path mainJar = createJarWithoutMetadata(directory.resolve("my-app.jar"), "com/acme/Helper");
 
         // The agent jar is passed the way `-javaagent:../dist/agent.jar` would resolve it.
         String agentLocation = directory.resolve("sub/../agent.jar").toUri().toString();
-        // Like `java -jar my-app.jar --server.port=8080` started from `directory`.
-        LaunchTarget launchTarget = LaunchTarget.parse("my-app.jar --server.port=8080", directory.toString());
+        LaunchTarget launchTarget = LaunchTarget.parse("com.acme.App --server.port=8080", directory.toString());
         RuntimePackageCollector.start(List.of(agentLocation), launchTarget);
 
         RuntimePackageCollector.observeClass("com/google/gson/Gson", protectionDomain(agentJar));
-        RuntimePackageCollector.observeClass("com/acme/App", protectionDomain(mainJar));
+        ProtectionDomain appDomain = protectionDomain(mainJar);
+        RuntimePackageCollector.observeClass("com/acme/Helper", appDomain);
         RuntimePackageCollector.observeClass("org/example/Unresolved", protectionDomain(unresolvedJar));
+        RuntimePackageCollector.observeClass("com/acme/App", appDomain);
         RuntimePackageCollector.observeClass("org/example/Demo", protectionDomain(appJar));
 
         List<RuntimePackage> packages = waitForPackages();

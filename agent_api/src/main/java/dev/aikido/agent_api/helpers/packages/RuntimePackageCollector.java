@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 
 public final class RuntimePackageCollector {
     private static final int MAX_CACHED_LOCATIONS = 10_000;
@@ -22,8 +23,10 @@ public final class RuntimePackageCollector {
     private static final Set<String> SEEN_CODE_SOURCES = ConcurrentHashMap.newKeySet();
     private static final Deque<String> CODE_SOURCE_ORDER = new ArrayDeque<>();
     private static final Set<String> OBSERVED_LOCATIONS = new LinkedHashSet<>();
+    private static final CountDownLatch LAUNCH_JAR_RESOLVED = new CountDownLatch(1);
     private static Set<String> ignoredJarKeys = Set.of();
-    private static LaunchTarget launchTarget = new LaunchTarget(null, null);
+    private static volatile LaunchTarget launchTarget = new LaunchTarget(null, null);
+    private static String launchJarKey;
     private static boolean started;
 
     private RuntimePackageCollector() {}
@@ -45,6 +48,10 @@ public final class RuntimePackageCollector {
         }
         ignoredJarKeys = Set.copyOf(jarKeys);
         launchTarget = target;
+        if (target.mainClass() == null) {
+            launchJarKey = target.jarKey();
+            LAUNCH_JAR_RESOLVED.countDown();
+        }
         Thread worker = new Thread(RuntimePackageCollector::processLocations, "aikido-package-scanner");
         worker.setDaemon(true);
         worker.start();
@@ -52,32 +59,51 @@ public final class RuntimePackageCollector {
     }
 
     public static void observeClass(String className, ProtectionDomain protectionDomain) {
-        if (className == null || className.startsWith("dev/aikido/") || className.startsWith("dev.aikido.")) {
+        if (className == null) {
             return;
         }
         try {
-            if (protectionDomain == null || protectionDomain.getCodeSource() == null) {
+            String location = getCodeSourceLocation(protectionDomain);
+            // A helper can be observed before the main class from the same code source.
+            if (LAUNCH_JAR_RESOLVED.getCount() != 0 && launchTarget.isMainClass(className)) {
+                resolveLaunchJar(location);
+            }
+            if (location == null || className.startsWith("dev/aikido/") || className.startsWith("dev.aikido.")) {
                 return;
             }
-            String location = protectionDomain.getCodeSource().getLocation().toString();
             if (!SEEN_CODE_SOURCES.contains(location)) {
-                observeLocation(location, className);
+                observeLocation(location);
             }
         } catch (Throwable ignored) {
             // Package reporting must never interfere with application class loading.
         }
     }
 
-    private static synchronized void observeLocation(String location, String className) {
+    private static String getCodeSourceLocation(ProtectionDomain protectionDomain) {
+        if (protectionDomain == null) {
+            return null;
+        }
+        var codeSource = protectionDomain.getCodeSource();
+        if (codeSource == null || codeSource.getLocation() == null) {
+            return null;
+        }
+        return codeSource.getLocation().toString();
+    }
+
+    private static synchronized void resolveLaunchJar(String location) {
+        if (LAUNCH_JAR_RESOLVED.getCount() != 0) {
+            launchJarKey = JarPackageScanner.getJarLocationKey(location);
+            LAUNCH_JAR_RESOLVED.countDown();
+        }
+    }
+
+    private static synchronized void observeLocation(String location) {
         if (SEEN_CODE_SOURCES.contains(location)) {
             return;
         }
         String key = JarPackageScanner.getJarLocationKey(location);
         if (key != null && !ignoredJarKeys.contains(key) && !OBSERVED_LOCATIONS.contains(key)) {
-            // With `-cp`, the JVM loads the main class before anything else from the app's jar,
-            // so the first class we see from that jar is the main class.
-            boolean mainJar = launchTarget.isMainJar(key, className);
-            if (!PENDING_LOCATIONS.offer(new ObservedLocation(location, System.currentTimeMillis(), mainJar))) {
+            if (!PENDING_LOCATIONS.offer(new ObservedLocation(location, key, System.currentTimeMillis()))) {
                 // Leave this location eligible for retry on the next class from the same JAR.
                 return;
             }
@@ -100,10 +126,18 @@ public final class RuntimePackageCollector {
     }
 
     private static void processLocations() {
+        try {
+            // Keep pre-launch observations in the bounded queue until they can be classified.
+            LAUNCH_JAR_RESOLVED.await();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return;
+        }
         while (!Thread.currentThread().isInterrupted()) {
             try {
                 ObservedLocation location = PENDING_LOCATIONS.take();
-                var result = JarPackageScanner.scan(location.url(), location.requiredAt(), location.mainJar());
+                var result = JarPackageScanner.scan(
+                        location.url(), location.requiredAt(), location.key().equals(launchJarKey));
                 RuntimePackagesStore.addAll(result.packages());
                 if (result.sha1() != null) {
                     JavaArtifactsStore.add(new JavaArtifact(result.sha1(), location.requiredAt()));
@@ -116,5 +150,5 @@ public final class RuntimePackageCollector {
         }
     }
 
-    private record ObservedLocation(String url, long requiredAt, boolean mainJar) {}
+    private record ObservedLocation(String url, String key, long requiredAt) {}
 }
