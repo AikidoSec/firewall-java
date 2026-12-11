@@ -101,7 +101,7 @@ public class Agent {
         // We want to load in the blocking value here, it's important that this happens regardless of the token.
         ServiceConfigStore.updateBlocking(new BlockingEnv().getValue());
 
-        startDaemon(agentArgs);
+        startDaemon(agentArgs, inst);
     }
 
     private static class AikidoTransformer {

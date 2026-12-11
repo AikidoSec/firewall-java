@@ -62,6 +62,22 @@ class App:
         for key in self.payloads.keys():
             self.test_payload(key)
 
+    def test_dependency_detection(self, dependency_name, timeout=75, excluded_dependencies=()):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            names = {
+                package["name"]
+                for heartbeat in self.event_handler.fetch_heartbeats()
+                for package in heartbeat.get("packages", [])
+            }
+            unexpected = names.intersection(excluded_dependencies)
+            assert not unexpected, f"Unexpected runtime dependencies: {sorted(unexpected)}"
+            if dependency_name in names:
+                print("✅ Detected loaded dependency: " + dependency_name)
+                return
+            time.sleep(1)
+        raise AssertionError("Loaded dependency was not reported: " + dependency_name)
+
     def test_blocking(self):
         test_bot_blocking(self.urls["enabled"])
         print("✅ Tested bot blocking")

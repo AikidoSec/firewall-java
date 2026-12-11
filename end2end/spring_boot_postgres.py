@@ -21,6 +21,10 @@ spring_boot_postgres_app.add_payload("path traversal",
     unsafe_request=Request("/api/files/read", data_type='form', body={"fileName": "./../databases/docker-compose.yml"})
 )
 
+spring_boot_postgres_app.test_dependency_detection(
+    "com.fasterxml.jackson.core:jackson-databind",
+    excluded_dependencies=("net.bytebuddy:byte-buddy", "com.google.code.gson:gson", "com.example:demo"),
+)
 spring_boot_postgres_app.test_all_payloads()
 
 test_custom_events(spring_boot_postgres_app.urls["enabled"], spring_boot_postgres_app.event_handler)
