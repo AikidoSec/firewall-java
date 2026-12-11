@@ -1,11 +1,10 @@
 package helpers.packages;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import dev.aikido.agent_api.helpers.packages.RuntimePackageCollector;
 import dev.aikido.agent_api.storage.RuntimePackage;
 import dev.aikido.agent_api.storage.RuntimePackagesStore;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-
 import java.io.IOException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -17,8 +16,8 @@ import java.security.cert.Certificate;
 import java.util.List;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 
 class RuntimePackageCollectorTest {
     @AfterEach

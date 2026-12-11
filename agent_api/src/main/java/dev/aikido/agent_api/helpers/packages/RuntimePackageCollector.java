@@ -1,7 +1,6 @@
 package dev.aikido.agent_api.helpers.packages;
 
 import dev.aikido.agent_api.storage.RuntimePackagesStore;
-
 import java.security.ProtectionDomain;
 import java.util.ArrayDeque;
 import java.util.Collection;
@@ -16,7 +15,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class RuntimePackageCollector {
     private static final int MAX_CACHED_LOCATIONS = 10_000;
     private static final int MAX_PENDING_LOCATIONS = 5_000;
-    private static final BlockingQueue<ObservedLocation> PENDING_LOCATIONS = new ArrayBlockingQueue<>(MAX_PENDING_LOCATIONS);
+    private static final BlockingQueue<ObservedLocation> PENDING_LOCATIONS =
+            new ArrayBlockingQueue<>(MAX_PENDING_LOCATIONS);
     private static final Set<String> SEEN_CODE_SOURCES = ConcurrentHashMap.newKeySet();
     private static final Deque<String> CODE_SOURCE_ORDER = new ArrayDeque<>();
     private static final Set<String> OBSERVED_LOCATIONS = new LinkedHashSet<>();

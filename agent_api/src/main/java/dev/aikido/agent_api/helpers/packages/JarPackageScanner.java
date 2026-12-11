@@ -2,7 +2,6 @@ package dev.aikido.agent_api.helpers.packages;
 
 import dev.aikido.agent_api.storage.RuntimePackage;
 import dev.aikido.agent_api.storage.RuntimePackagesStore;
-
 import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -30,10 +29,7 @@ public final class JarPackageScanner {
 
     private JarPackageScanner() {}
 
-    public static List<RuntimePackage> findMavenPackages(
-            String classResourceUrl,
-            long requiredAt
-    ) {
+    public static List<RuntimePackage> findMavenPackages(String classResourceUrl, long requiredAt) {
         try {
             JarLocation location = JarLocation.parse(classResourceUrl);
             if (location == null) {
@@ -72,8 +68,9 @@ public final class JarPackageScanner {
         var manifest = jar.getManifest();
         Attributes attributes = manifest == null ? null : manifest.getMainAttributes();
         if ((attributes != null && attributes.getValue("Spring-Boot-Classes") != null)
-                || jar.stream().anyMatch(entry -> entry.getName().startsWith("BOOT-INF/")
-                        || entry.getName().startsWith("WEB-INF/classes/"))) {
+                || jar.stream()
+                        .anyMatch(entry -> entry.getName().startsWith("BOOT-INF/")
+                                || entry.getName().startsWith("WEB-INF/classes/"))) {
             // The launcher is loaded from the outer archive, whose Maven metadata describes the app itself.
             return List.of();
         }
@@ -92,10 +89,7 @@ public final class JarPackageScanner {
         return new ArrayList<>(packages.values());
     }
 
-    private static List<RuntimePackage> findMavenPackages(
-            InputStream input,
-            long requiredAt
-    ) throws IOException {
+    private static List<RuntimePackage> findMavenPackages(InputStream input, long requiredAt) throws IOException {
         Map<String, RuntimePackage> packages = new LinkedHashMap<>();
 
         try (JarInputStream jar = new JarInputStream(input, false)) {
@@ -115,11 +109,8 @@ public final class JarPackageScanner {
         return name.startsWith("META-INF/maven/") && name.endsWith("/pom.properties");
     }
 
-    private static void addMavenPackage(
-            InputStream input,
-            long requiredAt,
-            Map<String, RuntimePackage> packages
-    ) throws IOException {
+    private static void addMavenPackage(InputStream input, long requiredAt, Map<String, RuntimePackage> packages)
+            throws IOException {
         byte[] metadata = input.readNBytes(MAX_METADATA_BYTES + 1);
         if (metadata.length > MAX_METADATA_BYTES) {
             return;
@@ -137,8 +128,10 @@ public final class JarPackageScanner {
             return;
         }
         String packageName = groupId + ":" + artifactId;
-        if (packageName.length() > MAX_COORDINATE_BYTES || !MAVEN_PACKAGE_NAME.matcher(packageName).matches()
-                || version.length() > MAX_COORDINATE_BYTES || version.indexOf('\0') >= 0
+        if (packageName.length() > MAX_COORDINATE_BYTES
+                || !MAVEN_PACKAGE_NAME.matcher(packageName).matches()
+                || version.length() > MAX_COORDINATE_BYTES
+                || version.indexOf('\0') >= 0
                 || version.getBytes(StandardCharsets.UTF_8).length > MAX_COORDINATE_BYTES) {
             return;
         }
@@ -173,7 +166,8 @@ public final class JarPackageScanner {
             }
             String outerUrl = separator < 0 ? value : value.substring(0, separator);
             Path outerJar = Path.of(URI.create(bootNested ? "file:" + outerUrl : outerUrl));
-            String filename = outerJar.getFileName() == null ? "" : outerJar.getFileName().toString();
+            String filename =
+                    outerJar.getFileName() == null ? "" : outerJar.getFileName().toString();
             if (!hasExtension(filename, ".jar") && !hasExtension(filename, ".war")) {
                 return null;
             }
