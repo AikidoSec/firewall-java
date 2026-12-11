@@ -312,16 +312,18 @@ public final class SpringMVCSpringTaskExecutorWrapper {
 
     public static class Decorators {
         private static final String TASK_DECORATOR = "org.springframework.core.task.TaskDecorator";
-        // Hand off direct Spring pool commands and comparable commands forwarded by opaque adapters.
+        // Carry the snapshot through synchronous dispatch without replacing the command before Spring can decorate it.
+        // For hidden pools, it also lets us check the queue before wrapping a comparable command.
         private static final ThreadLocal<Submission> poolSubmission = new ThreadLocal<>();
 
         public static Runnable poolCommand(ThreadPoolExecutor pool, Runnable task) {
             Submission submission = poolSubmission.get();
-            if (submission != null
-                    && submission.task() == task
-                    && submission.snapshot() != null
-                    && (submission.pool() == pool || (submission.pool() == null && acceptsWrappedCommands(pool)))) {
-                task = TaskContext.scope(task, submission.original(), submission.snapshot());
+            if (submission != null && submission.task() == task && submission.snapshot() != null) {
+                boolean matchingPool = submission.pool() == pool;
+                boolean compatibleHiddenPool = submission.pool() == null && acceptsWrappedCommands(pool);
+                if (matchingPool || compatibleHiddenPool) {
+                    task = TaskContext.scope(task, submission.original(), submission.snapshot());
+                }
             }
             TaskContext.rememberWrappedCommand(pool, task);
             return task;
