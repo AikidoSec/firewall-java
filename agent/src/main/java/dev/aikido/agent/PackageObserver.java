@@ -5,14 +5,30 @@ import dev.aikido.agent_api.helpers.packages.RuntimePackageCollector;
 import java.lang.instrument.ClassFileTransformer;
 import java.lang.instrument.Instrumentation;
 import java.security.ProtectionDomain;
+import java.util.ArrayList;
+import java.util.List;
 
 final class PackageObserver implements ClassFileTransformer {
     static void install(Instrumentation instrumentation) {
-        RuntimePackageCollector.start();
+        RuntimePackageCollector.start(getAgentJarLocations());
         instrumentation.addTransformer(new PackageObserver(), false);
         for (Class<?> loadedClass : instrumentation.getAllLoadedClasses()) {
             observe(loadedClass);
         }
+    }
+
+    private static List<String> getAgentJarLocations() {
+        List<String> locations = new ArrayList<>();
+        try {
+            locations.add(PackageObserver.class.getProtectionDomain().getCodeSource().getLocation().toString());
+        } catch (Throwable ignored) {
+            // Without a code source we can't tell which jar is ours.
+        }
+        String agentApiJar = System.getProperty("AIK_agent_api_jar");
+        if (agentApiJar != null) {
+            locations.add(agentApiJar);
+        }
+        return locations;
     }
 
     private static void observe(Class<?> loadedClass) {

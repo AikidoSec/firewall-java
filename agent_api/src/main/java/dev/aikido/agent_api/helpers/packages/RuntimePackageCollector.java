@@ -3,6 +3,7 @@ package dev.aikido.agent_api.helpers.packages;
 import dev.aikido.agent_api.storage.RuntimePackagesStore;
 
 import java.security.ProtectionDomain;
+import java.util.Collection;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
@@ -15,7 +16,14 @@ public final class RuntimePackageCollector {
 
     private RuntimePackageCollector() {}
 
-    public static void start() {
+    public static void start(Collection<String> ignoredLocations) {
+        // Zen's own jars bundle its dependencies; marking them as observed keeps them out of the report.
+        for (String ignoredLocation : ignoredLocations) {
+            String locationKey = JarPackageScanner.getJarLocationKey(ignoredLocation);
+            if (locationKey != null) {
+                OBSERVED_LOCATIONS.add(locationKey);
+            }
+        }
         Thread worker = new Thread(RuntimePackageCollector::processLocations, "aikido-package-scanner");
         worker.setDaemon(true);
         worker.start();
@@ -31,7 +39,7 @@ public final class RuntimePackageCollector {
             }
             String location = protectionDomain.getCodeSource().getLocation().toString();
             // Most classes come from a code source we've already handled, keep that path cheap.
-            if (!SEEN_CODE_SOURCES.add(location) || isAgentLocation(location)) {
+            if (!SEEN_CODE_SOURCES.add(location)) {
                 return;
             }
             String locationKey = JarPackageScanner.getJarLocationKey(location);
@@ -54,19 +62,6 @@ public final class RuntimePackageCollector {
                 // A malformed or inaccessible JAR must not stop future package discovery.
             }
         }
-    }
-
-    private static boolean isAgentLocation(String location) {
-        String agentDirectory = System.getProperty("AIK_agent_dir");
-        if (agentDirectory == null) {
-            return false;
-        }
-        String directoryUrl = new java.io.File(agentDirectory).toURI().toString();
-        return isAgentJar(location, directoryUrl);
-    }
-
-    private static boolean isAgentJar(String url, String directoryUrl) {
-        return url.startsWith(directoryUrl + "agent.jar") || url.startsWith(directoryUrl + "agent_api.jar");
     }
 
     private record ObservedLocation(String url, long requiredAt) {}
