@@ -1,7 +1,23 @@
+plugins {
+    id 'com.diffplug.spotless' version '8.12.0'
+}
+
+spotless {
+    // Adopt formatting gradually to avoid a repository-wide reformat.
+    ratchetFrom '7faf2969b7f4dc85fbab6c67506ade9aea6d8688'
+    java {
+        target 'agent/src/*/java/**/*.java', 'agent_api/src/*/java/**/*.java'
+        palantirJavaFormat()
+    }
+}
+
 allprojects {
     group = 'dev.aikido'
     version = '1.0-REPLACE-VERSION'
 
+    dependencyLocking {
+        lockAllConfigurations()
+    }
 }
 
 subprojects {

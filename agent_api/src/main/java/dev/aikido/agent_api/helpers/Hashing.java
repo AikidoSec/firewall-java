@@ -11,18 +11,24 @@ public final class Hashing {
     private Hashing() {}
 
     public static String sha1(InputStream input) throws IOException {
-        final MessageDigest digest;
-        try {
-            digest = MessageDigest.getInstance("SHA-1");
-        } catch (NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException("SHA-1 is not available", impossible);
-        }
+        MessageDigest digest = sha1Digest();
         byte[] buffer = new byte[8192];
         int read;
         while ((read = input.read(buffer)) != -1) {
             digest.update(buffer, 0, read);
         }
-        byte[] hash = digest.digest();
+        return toHex(digest.digest());
+    }
+
+    public static MessageDigest sha1Digest() {
+        try {
+            return MessageDigest.getInstance("SHA-1");
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-1 is not available", impossible);
+        }
+    }
+
+    public static String toHex(byte[] hash) {
         char[] encoded = new char[hash.length * 2];
         for (int i = 0; i < hash.length; i++) {
             int value = hash[i] & 0xff;

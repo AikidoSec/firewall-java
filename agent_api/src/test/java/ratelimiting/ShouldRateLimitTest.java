@@ -51,7 +51,7 @@ public class ShouldRateLimitTest {
                 ShouldRateLimit.shouldRateLimit(routeMetadata, null, null, remoteAddress));
         assertEquals(new ShouldRateLimit.RateLimitDecision(false, null),
                 ShouldRateLimit.shouldRateLimit(routeMetadata, null, null, remoteAddress));
-        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "ip"),
+        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "ip", 1),
                 ShouldRateLimit.shouldRateLimit(routeMetadata, null, null, remoteAddress));
     }
 
@@ -72,7 +72,7 @@ public class ShouldRateLimitTest {
                 ShouldRateLimit.shouldRateLimit(routeMetadata, user, null,"1.2.3.5"));
         assertEquals(new ShouldRateLimit.RateLimitDecision(false, null),
                 ShouldRateLimit.shouldRateLimit(routeMetadata, user, null,"1.2.3.6"));
-        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "user"),
+        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "user", 1),
                 ShouldRateLimit.shouldRateLimit(routeMetadata, user, null, "1.2.3.7"));
     }
 
@@ -97,7 +97,7 @@ public class ShouldRateLimitTest {
                 ShouldRateLimit.shouldRateLimit(routeMetadataResetPassword, null, null, "1.2.3.4"));
 
         // This request should trigger the rate limit
-        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "ip"),
+        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "ip", 1),
                 ShouldRateLimit.shouldRateLimit(routeMetadataLogin, null, null, "1.2.3.4"));
     }
 
@@ -121,7 +121,7 @@ public class ShouldRateLimitTest {
                 ShouldRateLimit.shouldRateLimit(routeMetadata, user, null,"1.2.3.4"));
 
         // This request should trigger the rate limit
-        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "user"),
+        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "user", 1),
                 ShouldRateLimit.shouldRateLimit(routeMetadata, user, null,"1.2.3.4"));
     }
 
@@ -148,7 +148,7 @@ public class ShouldRateLimitTest {
 
         // This request should trigger the rate limit
         metadata = createRouteMetadata("GET", "/api/login");
-        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "ip"),
+        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "ip", 1),
                 ShouldRateLimit.shouldRateLimit(metadata, null, null,"1.2.3.4"));
     }
 
@@ -174,7 +174,7 @@ public class ShouldRateLimitTest {
                 ShouldRateLimit.shouldRateLimit(metadata, new User("123", "User 123", "1.2.3.4", 0), null, "1.2.3.4"));
 
         // This request from second IP should trigger the rate limit
-        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "user"),
+        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "user", 1),
                 ShouldRateLimit.shouldRateLimit(metadata, new User("123", "User 123", "4.3.2.1", 0), null, "4.3.2.1"));
     }
 
@@ -223,7 +223,7 @@ public class ShouldRateLimitTest {
         assertEquals(new ShouldRateLimit.RateLimitDecision(false, null),
             ShouldRateLimit.shouldRateLimit(metadata, new User("123", "User 123", "1.2.3.4", 0), "group1", "1.2.3.4"));
         // This request should trigger the rate limit by group
-        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "group"),
+        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "group", 1),
             ShouldRateLimit.shouldRateLimit(metadata, new User("123", "User 123", "4.3.2.1", 0), "group1", "4.3.2.1"));
     }
 
@@ -246,7 +246,7 @@ public class ShouldRateLimitTest {
         assertEquals(new ShouldRateLimit.RateLimitDecision(false, null),
             ShouldRateLimit.shouldRateLimit(metadata, new User("789", "User 789", "1.2.3.4", 0), "group1", "1.2.3.4"));
         // This request should trigger the rate limit by group
-        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "group"),
+        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "group", 1),
             ShouldRateLimit.shouldRateLimit(metadata, new User("101112", "User 101112", "4.3.2.1", 0), "group1", "4.3.2.1"));
     }
 
@@ -269,16 +269,16 @@ public class ShouldRateLimitTest {
         assertEquals(new ShouldRateLimit.RateLimitDecision(false, null),
             ShouldRateLimit.shouldRateLimit(metadata, new User("101112", "User 101112", "4.3.2.1", 0), "group2", "4.3.2.1"));
         // This request should trigger the rate limit for group1
-        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "group"),
+        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "group", 1),
             ShouldRateLimit.shouldRateLimit(metadata, new User("789", "User 789", "1.2.3.4", 0), "group1", "1.2.3.4"));
         // This request should also trigger the rate limit for group1
-        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "group"),
+        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "group", 1),
             ShouldRateLimit.shouldRateLimit(metadata, new User("4321", "User 4321", "1.2.3.4", 0), "group1", "1.2.3.4"));
         // First request from user 953, group2
         assertEquals(new ShouldRateLimit.RateLimitDecision(false, null),
             ShouldRateLimit.shouldRateLimit(metadata, new User("953", "User 953", "4.3.2.1", 0), "group2", "4.3.2.1"));
         // This request should trigger the rate limit for group2
-        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "group"),
+        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "group", 1),
             ShouldRateLimit.shouldRateLimit(metadata, new User("1563", "User 1563", "4.3.2.1", 0), "group2", "4.3.2.1"));
     }
 
@@ -301,7 +301,7 @@ public class ShouldRateLimitTest {
         assertEquals(new ShouldRateLimit.RateLimitDecision(false, null),
             ShouldRateLimit.shouldRateLimit(metadata, null, "group1", "1.2.3.4"));
         // This request should trigger the rate limit by group
-        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "group"),
+        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "group", 1),
             ShouldRateLimit.shouldRateLimit(metadata, null, "group1", "4.3.2.1"));
     }
 

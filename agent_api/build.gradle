@@ -1,18 +1,98 @@
+buildscript {
+    dependencies {
+        classpath 'com.dylibso.chicory:build-time-compiler:1.7.5'
+    }
+}
+
 plugins {
     id 'java'
     id 'jacoco'
     id 'com.gradleup.shadow' version '9.5.1'
+    id 'org.jetbrains.kotlin.jvm' version '2.5.0'
 }
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
+tasks.named('compileKotlin') { enabled = false }
 
 jacoco {
     toolVersion "0.8.15"
     reportsDirectory = layout.buildDirectory.dir('jacoco')
 }
 
+def zenInternalsWasm = layout.projectDirectory.file('src/main/resources/zen_internals.wasm')
+def zenInternalsChecksum = layout.projectDirectory.file('src/main/resources/zen_internals.wasm.sha256sum')
+def zenInternalsGeneratedDirectory = layout.buildDirectory.dir('generated/chicory/zen-internals').get().asFile
+def zenInternalsGeneratedSourceDirectory = new File(zenInternalsGeneratedDirectory, 'sources')
+def zenInternalsGeneratedClassDirectory = new File(zenInternalsGeneratedDirectory, 'classes')
+def zenInternalsGeneratedResourceDirectory = new File(zenInternalsGeneratedDirectory, 'resources')
+def zenInternalsClassName = 'dev.aikido.agent_api.vulnerabilities.sql_injection.generated.ZenInternals'
+
+def generateZenInternals = tasks.register('generateZenInternals') {
+    inputs.file(zenInternalsWasm)
+    inputs.file(zenInternalsChecksum)
+    inputs.property('chicoryVersion', '1.7.5')
+    inputs.property('className', zenInternalsClassName)
+    inputs.property('interpreterFallback', 'FAIL')
+    outputs.dir(zenInternalsGeneratedSourceDirectory)
+    outputs.dir(zenInternalsGeneratedClassDirectory)
+    outputs.dir(zenInternalsGeneratedResourceDirectory)
+
+    doFirst {
+        def expectedChecksum = zenInternalsChecksum.asFile.text.trim().split(/\s+/, 2)[0]
+        if (!(expectedChecksum ==~ /[0-9a-fA-F]{64}/)) {
+            throw new GradleException('Invalid zen-internals WASM checksum')
+        }
+        def actualChecksum = java.util.HexFormat.of().formatHex(
+                java.security.MessageDigest.getInstance('SHA-256').digest(zenInternalsWasm.asFile.bytes))
+        if (!actualChecksum.equalsIgnoreCase(expectedChecksum)) {
+            throw new GradleException("zen-internals WASM checksum mismatch: expected ${expectedChecksum}, got ${actualChecksum}")
+        }
+    }
+
+    doLast {
+        project.delete(zenInternalsGeneratedDirectory)
+        def config = com.dylibso.chicory.build.time.compiler.Config.builder()
+                .withWasmFile(zenInternalsWasm.asFile.toPath())
+                .withName(zenInternalsClassName)
+                .withTargetSourceFolder(zenInternalsGeneratedSourceDirectory.toPath())
+                .withTargetClassFolder(zenInternalsGeneratedClassDirectory.toPath())
+                .withTargetWasmFolder(zenInternalsGeneratedResourceDirectory.toPath())
+                .withInterpreterFallback(com.dylibso.chicory.compiler.InterpreterFallback.FAIL)
+                .build()
+        def generator = new com.dylibso.chicory.build.time.compiler.Generator(config)
+        def interpretedFunctions = generator.generateResources()
+        generator.generateMetaWasm(interpretedFunctions)
+        generator.generateSources()
+    }
+}
+
+sourceSets.main.java.srcDir(generateZenInternals.map { zenInternalsGeneratedSourceDirectory })
+sourceSets.main.resources.srcDir(generateZenInternals.map { zenInternalsGeneratedResourceDirectory })
+sourceSets.main.output.dir(zenInternalsGeneratedClassDirectory, builtBy: generateZenInternals)
+sourceSets.main.compileClasspath += files(zenInternalsGeneratedClassDirectory)
+
+tasks.named('compileJava') {
+    dependsOn(generateZenInternals)
+}
+
+tasks.named('processResources') {
+    dependsOn(generateZenInternals)
+    exclude 'zen_internals.wasm', 'zen_internals.wasm.sha256sum'
+}
+
+def jacocoClassDirectories = files(sourceSets.main.output.files.collect {
+    fileTree(dir: it, exclude: 'dev/aikido/agent_api/vulnerabilities/sql_injection/generated/**')
+})
+
 dependencies {
     implementation 'com.github.seancfoley:ipaddress:5.5.1'
     implementation 'com.google.code.gson:gson:2.11.0'
-    implementation 'com.github.jnr:jnr-ffi:2.2.17'
+    implementation 'com.dylibso.chicory:runtime:1.7.5'
     // Junixsocket imports :
     implementation 'com.kohlschutter.junixsocket:junixsocket-core:2.10.1'
     implementation 'com.kohlschutter.junixsocket:junixsocket-server:2.10.1'
@@ -20,7 +100,8 @@ dependencies {
     implementation 'com.github.seancfoley:ipaddress:5.3.3'
 
     // For middleware :
-    compileOnly 'io.javalin:javalin:6.3.0'
+    compileOnly 'io.javalin:javalin:6.4.0'
+    compileOnly platform('org.jetbrains.kotlin:kotlin-bom:2.1.0') // Javalin
 
     testImplementation 'org.junit.jupiter:junit-jupiter-api:5.9.2'
     testImplementation 'org.junit.jupiter:junit-jupiter:5.9.2'
@@ -28,19 +109,36 @@ dependencies {
     testImplementation 'org.mockito:mockito-junit-jupiter:5.0.0'
     testImplementation 'org.junit-pioneer:junit-pioneer:2.2.0'
     // Sink tests :
-    testImplementation 'org.postgresql:postgresql:42.2.23'
-    testImplementation 'mysql:mysql-connector-java:8.0.33'
-    testImplementation 'org.mariadb.jdbc:mariadb-java-client:3.0.5'
-    testImplementation 'com.microsoft.sqlserver:mssql-jdbc:10.2.0.jre8'
-    testImplementation 'com.squareup.okhttp3:okhttp:4.10.0'
+    testImplementation 'org.postgresql:postgresql:42.7.15'
+    testImplementation 'com.mysql:mysql-connector-j:8.4.0'
+    testImplementation 'org.mariadb.jdbc:mariadb-java-client:3.3.7'
+    testImplementation 'com.microsoft.sqlserver:mssql-jdbc:10.2.4.jre11'
+    testImplementation 'com.squareup.okhttp3:okhttp:4.12.0'
     testImplementation 'org.apache.httpcomponents:httpclient:4.5.13'
 
-    // Spring Web for RestTemplate
-    testImplementation 'org.springframework:spring-web:5.3.20'
-    testImplementation 'org.springframework:spring-webmvc:5.3.20'
-    testImplementation 'org.springframework:spring-test:5.3.20'
+    testImplementation 'org.springframework:spring-web:6.1.13'
+    testImplementation 'org.springframework:spring-webmvc:6.1.13'
+    testImplementation 'org.springframework:spring-test:6.1.13'
+    testImplementation 'jakarta.servlet:jakarta.servlet-api:6.1.0'
+    testImplementation 'io.micrometer:micrometer-observation:1.13.4' // Spring Boot 3.3.4
+    testImplementation 'org.springframework:spring-webflux:6.1.13'
+    testImplementation 'io.projectreactor.netty:reactor-netty-http:1.2.18'
+    testImplementation 'com.fasterxml.jackson.core:jackson-databind:2.18.2'
+    testImplementation 'org.hamcrest:hamcrest:2.2'
+    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-reactor:1.10.2'
+    testImplementation 'org.jetbrains.kotlin:kotlin-reflect:2.1.0'
+
+    testImplementation platform('org.jetbrains.kotlin:kotlin-bom:2.1.0') // OkHttp
+    constraints {
+        testImplementation 'com.google.protobuf:protobuf-java:3.25.5' // MySQL Connector/J
+    }
 
     testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.9.2'
+}
+
+tasks.named('compileTestJava', JavaCompile) {
+    sourceCompatibility = '17'
+    targetCompatibility = '17'
 }
 
 test {
@@ -48,7 +146,6 @@ test {
     jvmArgs '--add-opens', 'java.base/java.lang=ALL-UNNAMED'
     jvmArgs '-Dnet.bytebuddy.experimental=true' // Mockito support.
 
-    systemProperty 'AIK_agent_dir', "${project.rootDir}/dist"
     if (project.hasProperty('coverageRun')) {
         systemProperty 'AIK_INTERNAL_coverage_run', '1'
     }
@@ -71,7 +168,57 @@ test {
     }
 }
 
+// Recompile MVC tests against javax.servlet to exercise Spring 5's executor implementations.
+configurations {
+    spring5TestClasspath {
+        canBeConsumed = false
+        extendsFrom testImplementation, testRuntimeOnly
+        exclude group: 'org.springframework', module: 'spring-webflux'
+        exclude group: 'io.projectreactor.netty'
+        exclude group: 'com.fasterxml.jackson.core'
+        exclude group: 'org.hamcrest'
+        exclude group: 'jakarta.servlet', module: 'jakarta.servlet-api'
+        exclude group: 'io.micrometer', module: 'micrometer-observation'
+        exclude group: 'org.jetbrains.kotlinx'
+        exclude group: 'org.jetbrains.kotlin', module: 'kotlin-reflect'
+        resolutionStrategy.eachDependency {
+            if (requested.group == 'org.springframework') {
+                useVersion '5.3.39'
+            }
+        }
+    }
+}
+
+dependencies {
+    spring5TestClasspath 'javax.servlet:javax.servlet-api:4.0.1'
+    spring5TestClasspath 'org.apiguardian:apiguardian-api:1.1.2'
+}
+
+def spring5TestClasses = tasks.register('compileSpring5ContextTest', JavaCompile) {
+    source = sourceSets.test.java.matching {
+        include 'context/SpringMvc*.java', 'utils/EmptyAPIResponses.java'
+    }
+    classpath = sourceSets.main.output + configurations.spring5TestClasspath
+    destinationDirectory = layout.buildDirectory.dir('classes/spring5ContextTest')
+}
+
+tasks.register('spring5ContextTest', Test) {
+    testClassesDirs = files(spring5TestClasses)
+    classpath = testClassesDirs + sourceSets.main.output + configurations.spring5TestClasspath
+    useJUnitPlatform()
+    filter { includeTestsMatching 'context.SpringMvc*' }
+    jacoco.enabled = false
+    def agentJar = project.rootProject.file('dist/agent.jar')
+    inputs.file(agentJar)
+    jvmArgs "-javaagent:${agentJar}=mode=daemon-disabled"
+    jvmArgs '-Dnet.bytebuddy.experimental=true'
+    jvmArgs '--add-opens', 'java.base/java.lang=ALL-UNNAMED', '--add-opens', 'java.base/java.util=ALL-UNNAMED'
+}
+
+tasks.named('check') { dependsOn tasks.named('spring5ContextTest') }
+
 jacocoTestReport {
+    classDirectories.setFrom(jacocoClassDirectories)
     reports {
         xml.required = true
         csv.required = false
@@ -81,6 +228,7 @@ jacocoTestReport {
 }
 
 jacocoTestCoverageVerification {
+    classDirectories.setFrom(jacocoClassDirectories)
     violationRules {
         rule {
             limit {

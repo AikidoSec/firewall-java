@@ -6,28 +6,37 @@ on:
 permissions:
     contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - name: Check out code
-        uses: actions/checkout@v2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up JDK
-        uses: actions/setup-java@v2
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           java-version: '21'
-          distribution: 'adopt'
+          distribution: 'temurin'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
 
       - name: Build with Gradle
         working-directory: ./
         run: |
           chmod +x gradlew
-          make binaries
+          make wasm
           make build
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pkg-build
           path: ./
@@ -41,15 +50,18 @@ jobs:
         java-version: [17, 18, 19, 20, 21]
     steps:
       - name: Download build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: pkg-build
 
       - name: Set up JDK
-        uses: actions/setup-java@v2
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           java-version: ${{ matrix.java-version }}
-          distribution: 'adopt'
+          distribution: 'temurin'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
 
       - name: Start mock server
         working-directory: ./end2end/server
@@ -80,3 +92,56 @@ jobs:
       - name: Run End-to-End tests
         working-directory: ./
         run: tail -f ./sample-apps/JavalinPostgres/output.log & sleep 20 && python end2end/javalin_postgres.py
+
+  opentel_test_spring:
+    runs-on: ubuntu-latest
+    needs: build
+    continue-on-error: true
+    strategy:
+      matrix:
+        java-version: [17, 18, 19, 20, 21]
+        agent-order: [runWithOpentel, runWithZenFirstOpentel]
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pkg-build
+
+      - name: Set up JDK
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          java-version: ${{ matrix.java-version }}
+          distribution: 'temurin'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+
+      - name: Start mock server
+        working-directory: ./end2end/server
+        run: |
+          docker build -t mock_core .
+          docker run --name mock_core -d -p 5000:5000 mock_core
+      - name: Start databases
+        working-directory: ./sample-apps/databases
+        run: |
+          docker compose down --volumes
+          docker compose up --build -d postgres_database
+      - name: Install Python dependencies
+        run: python -m pip install -r end2end/requirements.txt
+      - name: Cleanup application
+        working-directory: ./sample-apps/SpringBootPostgres
+        run: chmod +x ./gradlew && make clean
+
+      - name: Build application
+        working-directory: ./sample-apps/SpringBootPostgres
+        run: make build
+
+      - name: Start Application (with and without Zen)
+        working-directory: ./sample-apps/SpringBootPostgres
+        run: |
+          nohup make runWithoutZen > output_without_zen.log & sleep 5
+          nohup make ${{ matrix.agent-order }} > output.log & sleep 5
+
+      - name: Run End-to-End tests
+        working-directory: ./
+        run: tail -f ./sample-apps/SpringBootPostgres/output.log & sleep 20 && python end2end/spring_boot_postgres.py

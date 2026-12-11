@@ -1,5 +1,6 @@
 package ratelimiting;
 
+import dev.aikido.agent_api.helpers.UnixTimeMS;
 import dev.aikido.agent_api.ratelimiting.SlidingWindowRateLimiter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -7,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mockStatic;
 
 class SlidingWindowRateLimiterTest {
     private SlidingWindowRateLimiter rateLimiter;
@@ -36,6 +38,29 @@ class SlidingWindowRateLimiterTest {
         }
         // The 6th request should be denied
         assertFalse(rateLimiter.isAllowed(key, windowSizeInMs, maxRequests));
+    }
+
+    @Test
+    void testRetryAfterAccountsForBlockedAttemptsAndRoundsUp() {
+        try (var clock = mockStatic(UnixTimeMS.class)) {
+            var limiter = new SlidingWindowRateLimiter(maxItems, 60_000);
+            String key = "retry-after";
+
+            clock.when(UnixTimeMS::getUnixTimeMS).thenReturn(10_000L);
+            assertEquals(0, limiter.getRetryAfterSeconds(key, 5_000, 2));
+
+            clock.when(UnixTimeMS::getUnixTimeMS).thenReturn(11_500L);
+            assertEquals(0, limiter.getRetryAfterSeconds(key, 5_000, 2));
+
+            clock.when(UnixTimeMS::getUnixTimeMS).thenReturn(13_000L);
+            assertEquals(4, limiter.getRetryAfterSeconds(key, 5_000, 2));
+
+            clock.when(UnixTimeMS::getUnixTimeMS).thenReturn(14_000L);
+            assertEquals(4, limiter.getRetryAfterSeconds(key, 5_000, 2));
+
+            clock.when(UnixTimeMS::getUnixTimeMS).thenReturn(18_000L);
+            assertEquals(0, limiter.getRetryAfterSeconds(key, 5_000, 2));
+        }
     }
 
     @Test

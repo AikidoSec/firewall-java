@@ -4,26 +4,34 @@ import java.net.URL;
 
 public class RedirectNode {
     private final RedirectNode origin;
-    private RedirectNode child;
+    private volatile RedirectNode child;
     private final URL url;
 
     public RedirectNode(RedirectNode origin, URL destination) {
         this.origin = origin;
+        this.url = destination;
         if (origin != null) {
             origin.setChild(this);
         }
-        this.url = destination;
-        this.child = null;
     }
+
     public RedirectNode(URL destination) {
         // Create a starter node :
         this(null, destination);
     }
 
-    public RedirectNode getOrigin() { return origin; }
-    public RedirectNode getChild() { return child; }
-    public URL getUrl() { return url; }
-    
+    public RedirectNode getOrigin() {
+        return origin;
+    }
+
+    public RedirectNode getChild() {
+        return child;
+    }
+
+    public URL getUrl() {
+        return url;
+    }
+
     public void setChild(RedirectNode child) {
         RedirectNode currentOrigin = this.origin;
         while (currentOrigin != null) {
@@ -34,6 +42,15 @@ public class RedirectNode {
             currentOrigin = currentOrigin.getOrigin(); // Move up a node.
         }
         this.child = child;
+    }
+
+    public RedirectNode copyChain() {
+        RedirectNode startCopy = new RedirectNode(url);
+        RedirectNode tailCopy = startCopy;
+        for (RedirectNode node = child; node != null; node = node.child) {
+            tailCopy = new RedirectNode(tailCopy, node.url);
+        }
+        return startCopy;
     }
 
     @Override

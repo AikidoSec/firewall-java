@@ -1,15 +1,21 @@
 package dev.aikido.agent_api.context;
 
-import java.util.*;
-
 import static dev.aikido.agent_api.helpers.net.ProxyForwardedParser.getIpFromRequest;
+import static dev.aikido.agent_api.helpers.net.ProxyForwardedParser.isTrustedProxyRequest;
 import static dev.aikido.agent_api.helpers.url.BuildRouteFromUrl.buildRouteFromUrl;
+
+import java.util.*;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 public class SpringMVCContextObject extends SpringContextObject {
     public SpringMVCContextObject(
-            String method, StringBuffer url, String rawIp, Map<String, String[]> queryParams,
-            HashMap<String, List<String>> cookies, HashMap<String, Enumeration<String>> headers, String queryString
-    ) {
+            String method,
+            StringBuffer url,
+            String rawIp,
+            Map<String, String[]> queryParams,
+            HashMap<String, List<String>> cookies,
+            HashMap<String, Enumeration<String>> headers,
+            String queryString) {
         this.method = method;
         if (url != null) {
             this.url = url.toString();
@@ -22,8 +28,22 @@ public class SpringMVCContextObject extends SpringContextObject {
         this.headers = extractHeaders(headers);
         this.route = buildRouteFromUrl(this.url);
         this.remoteAddress = getIpFromRequest(rawIp, this.headers);
+        this.isBehindTrustedProxy = isTrustedProxyRequest(rawIp);
         this.source = "SpringFramework";
-        this.redirectStartNodes = new ArrayList<>();
+        this.redirectStartNodes = new CopyOnWriteArrayList<>();
+    }
+
+    public synchronized SpringMVCContextObject copyForAsyncTask() {
+        return new SpringMVCContextObject(this);
+    }
+
+    public void setRequestParameters(Map<String, String[]> parameters) {
+        query = extractQueryParameters(parameters);
+    }
+
+    private SpringMVCContextObject(SpringMVCContextObject request) {
+        redirectStartNodes = new CopyOnWriteArrayList<>();
+        copyAsyncStateFrom(request);
     }
 
     private HashMap<String, List<String>> extractHeaders(HashMap<String, Enumeration<String>> headers) {
@@ -44,12 +64,32 @@ public class SpringMVCContextObject extends SpringContextObject {
     }
 
     @Override
-    public Object getBody() {
+    public synchronized Object getBody() {
         if (this.body != null) {
             // @RequestBody was used, all data is available :
             return this.body;
         }
-        return this.bodyMap; // Use the selected fields that were extracted.
+        return new HashMap<>(this.bodyMap); // Use the selected fields that were extracted.
+    }
+
+    @Override
+    public synchronized void setBody(Object body) {
+        super.setBody(body);
+    }
+
+    @Override
+    public synchronized void setBodyElement(String key, Object value) {
+        super.setBodyElement(key, value);
+    }
+
+    @Override
+    public synchronized void setParameter(String key, String value) {
+        super.setParameter(key, value);
+    }
+
+    @Override
+    public synchronized Map<String, String> getParams() {
+        return new HashMap<>(params);
     }
 
     private static HashMap<String, List<String>> extractQueryParameters(Map<String, String[]> parameterMap) {

@@ -1,15 +1,14 @@
-# Setting up Spring Webflux
+# Setting up Spring WebFlux
 
-> [!WARNING]  
-> Due to the way that Spring Webflux hops between multiple threads, the support for it is still a **work in progress.**
+Follow the normal installation instructions for the Java agent.
 
-To setup with Spring Webflux you just have to follow the normal installation instructions for the Java Agent.
+> Detached subscriptions and streaming request bodies are outside this coverage. R2DBC, reactive MongoDB, and `WebClient` with Reactor Netty are not instrumented.
 
 ## Rate-limiting
 
 Adding rate-limiting and user blocking capabilities to your Spring app requires you to run `ShouldBlockRequest.shouldBlockRequest()`.
 
-To do this using a filter we have provided an example of what that might look like : 
+To do this using a filter we have provided an example of what that might look like: 
 ```java
 @Component
 public class RatelimitingFilter implements WebFilter {
@@ -31,6 +30,10 @@ public class RatelimitingFilter implements WebFilter {
                     message = message + " (Your IP: " + shouldBlockRequestResult.data().ip() + ")";
                 }
                 exchange.getResponse().setStatusCode(HttpStatus.TOO_MANY_REQUESTS); // 429
+                long retryAfterSeconds = shouldBlockRequestResult.data().retryAfterSeconds();
+                if (retryAfterSeconds > 0) {
+                    exchange.getResponse().getHeaders().set("Retry-After", Long.toString(retryAfterSeconds));
+                }
                 response = message.getBytes(StandardCharsets.UTF_8);
             } else if (shouldBlockRequestResult.data().type().equals("blocked")) {
                 exchange.getResponse().setStatusCode(HttpStatus.FORBIDDEN); // 403

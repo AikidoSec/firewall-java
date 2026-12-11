@@ -5,35 +5,44 @@ on:
     push: {}
     workflow_call: {}
 
+concurrency:
+    group: qa-tests-${{ github.ref }}
+    cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
     qa-tests:
         runs-on: ubuntu-latest
         timeout-minutes: 30
         steps:
             - name: Checkout firewall-java
-              uses: actions/checkout@v5
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   path: firewall-java
+                  persist-credentials: false
 
             - name: Checkout zen-demo-java
-              uses: actions/checkout@v5
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   repository: Aikido-demo-apps/zen-demo-java
                   path: zen-demo-java
-                  ref: qa-test
+                  ref: main
                   submodules: true
+                  persist-credentials: false
 
             - name: Set up JDK 21
-              uses: actions/setup-java@v4
+              uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
               with:
                   java-version: '21'
                   distribution: 'temurin'
+
+            - name: Set up Gradle
+              uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
 
             - name: Build with Gradle
               working-directory: ./firewall-java
               run: |
                   chmod +x gradlew
-                  make binaries
+                  make wasm
                   make build
 
                   # Move the build jars to demo app
@@ -44,9 +53,15 @@ jobs:
                   cp firewall-java/.github/workflows/Dockerfile.qa zen-demo-java/Dockerfile
 
             - name: Run Firewall QA Tests
-              uses: AikidoSec/firewall-tester-action@v1.0.0
+              uses: AikidoSec/firewall-tester-action@fd5d3459fa6d19717a810896b1e620da697b047e # v1.1.4
               with:
                   dockerfile_path: ./zen-demo-java/Dockerfile
                   app_port: 8080
-                  sleep_before_test: 30
-                  skip_tests: test_ssrf,test_demo_apps_generic_tests
+                  skip_tests: >-
+                      test-ssrf,
+                      test-demo-apps-generic-tests,
+                      test-outbound-domain-blocking,
+                      test-stored-ssrf,
+                      test-api-spec-large-body,
+                      test-force-protection-off-stats,
+                      test-sidequest

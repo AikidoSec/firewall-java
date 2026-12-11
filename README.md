@@ -37,17 +37,17 @@ Zen operates autonomously on the same server as your Java app to:
 #### Java
 * ✅ [`Spring MVC`](docs/spring.md) 3.x
 * ✅ [`Javalin`](docs/javalin.md) 6.x
-* 🚧 [`Spring Webflux`](docs/spring_webflux.md) 3.x
+* ✅ [`Spring WebFlux`](docs/spring_webflux.md) 3.x
 
 #### Kotlin
 * ✅ [`Spring MVC`](docs/spring.md) 3.x
-* ✅ [`Javalin`](docs/javalin.md) 6.x
-* 🚧 [`Spring Webflux`](docs/spring_webflux.md) 3.x
+* ✅ [`Javalin`](docs/javalin.md) 6.x (coroutines not covered)
+* ✅ [`Spring WebFlux`](docs/spring_webflux.md) 3.x
 * 🚧 `Ktor`
 
 #### Groovy
 * ✅ [`Spring MVC`](docs/spring.md) 3.x
-* 🚧 [`Spring Webflux`](docs/spring_webflux.md) 3.x
+* ✅ [`Spring WebFlux`](docs/spring_webflux.md) 3.x
 
 #### 🚧 Scala
 * 🚧 `Akka`
@@ -73,33 +73,23 @@ To activate Zen you then just have to add the following `-javaagent` to your Jav
 ```
 java -javaagent:/opt/zen/agent.jar -jar build/myapp.jar
 ```
-Replace `/opt/zen` with your directory of choice. Keep `agent.jar` together with the `binaries` folder from the
-release - if you copy `agent.jar` into a different location or a different Docker build stage, copy the whole
-directory, not just the jar. Without `binaries`, SQL injection detection is disabled.
+To call `SetUser.setUser()` or other Zen APIs, add `agent_api.jar` only for building your app. Do not bundle it inside your app. `agent.jar` provides these APIs when loaded with `-javaagent`.
 
 <details>
-<summary>Seeing <code>System::load has been called ... in an unnamed module</code> on Java 22+?</summary>
+<summary>Note about bundling Zen in your application</summary>
 
-This warning is safe to ignore for now - SQL injection detection still works, since `--illegal-native-access`
-still defaults to `warn`, not `deny`, on Java 25.
+Keep `agent.jar` and `agent_api.jar` out of your application's runtime dependencies. Use `compileOnly` in Gradle for `SetUser.setUser()` and other methods that the agent exposes. `agent.jar` provides these classes at runtime through `-javaagent`.
 
-To get rid of it, add `--enable-native-access=ALL-UNNAMED` to your Java command, or set it through the
-`JDK_JAVA_OPTIONS` environment variable so you don't have to touch your existing startup command:
-```
-java --enable-native-access=ALL-UNNAMED -javaagent:/opt/zen/agent.jar -jar build/myapp.jar
-```
-```
-JDK_JAVA_OPTIONS=--enable-native-access=ALL-UNNAMED
-```
+Bundling these JARs can load duplicate Zen classes in certain setups and cause conflicts.
+
 </details>
 
-To use user-blocking and/or rate-limiting features, you will have to include the following Jarfile into your repository
 ### Gradle
 Add the following code to your `build.gradle` file.
 ```gradle
 dependencies {
     # ...
-    implementation files('/opt/zen/agent_api.jar')
+    compileOnly files('/opt/zen/agent_api.jar')
     # ...
 }
 ```
@@ -150,7 +140,8 @@ See [Reporting to Aikido](#reporting-to-your-aikido-security-dashboard) to learn
 
 ## Additional configuration
 
-[Configure Zen using environment variables for authentication, mode settings, debugging, and more.](https://help.aikido.dev/doc/configuration-via-env-vars/docrSItUkeR9)
+* [Track custom events](./docs/track.md): trigger events that Playbooks can act on
+* [Configure Zen using environment variables for authentication, mode settings, debugging, and more](https://help.aikido.dev/doc/configuration-via-env-vars/docrSItUkeR9)
 
 ## License
 

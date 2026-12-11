@@ -8,9 +8,9 @@ plugins {
 group = 'com.example'
 version = '0.0.1-SNAPSHOT'
 
-// Spring Boot 3.4.1 manages an older Groovy 4.0.x whose ASM can't run on JDK 25;
-// Groovy 4.0.27+ adds Java 25 support.
-ext['groovy.version'] = '4.0.28'
+// Spring Boot 3.4.1 manages an older Groovy 4.0.x whose ASM can't run on JDK 25+;
+// Groovy 4.0.33 can read JDK 26 and 27 class files.
+ext['groovy.version'] = '4.0.33'
 
 java {
 	sourceCompatibility = '17'

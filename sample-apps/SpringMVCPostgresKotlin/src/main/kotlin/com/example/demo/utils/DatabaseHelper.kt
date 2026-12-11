@@ -58,6 +58,13 @@ object DatabaseHelper {
         return Pet(0, "Unknown", "Unknown")
     }
 
+    fun prepareQueryForCoroutineCheck() {
+        // Exercise Zen's JDBC hook without building SQL from the request or executing a statement.
+        createDataSource().connection.use { connection ->
+            connection.prepareStatement("SELECT * FROM pets;").close()
+        }
+    }
+
     fun createPetByName(petName: String): Int {
         val sql = "INSERT INTO pets (pet_name, owner) VALUES ('$petName', 'Aikido Security')"
         val db = createDataSource()

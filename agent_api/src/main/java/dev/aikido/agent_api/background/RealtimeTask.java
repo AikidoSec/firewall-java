@@ -13,7 +13,7 @@ import java.util.TimerTask;
 
 /**
  * This tasks runs every x seconds to poll for config changes at the realtime endpoint,
- * normally runtime.aikido.dev but can be specified with AIKIDO_REALTIME_ENDPOINT.
+ * normally guard.aikido.dev but can be specified with AIKIDO_REALTIME_ENDPOINT.
  * If it notices that the config was updated (i.e. time of last change is more recent) it will
  * fetch the new config from the Zen API (guard.aikido.dev).
  */
@@ -40,7 +40,7 @@ public class RealtimeTask extends TimerTask {
 
                 // fetch the new config
                 Optional<APIResponse> newConfig = reportingApi.fetchNewConfig();
-                newConfig.ifPresent(ServiceConfigStore.getConfig()::updateConfig);
+                newConfig.ifPresent(ServiceConfigStore::updateFromAPIResponse);
 
                 // Fetch blocked lists from separate API route
                 Optional<ReportingApi.APIListsResponse> blockedListsRes = reportingApi.fetchBlockedLists();

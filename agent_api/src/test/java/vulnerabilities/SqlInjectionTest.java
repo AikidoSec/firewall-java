@@ -30,6 +30,10 @@ public class SqlInjectionTest {
             result = detectSqlInjection(sql, input, new Dialect("postgresql"));
             assertTrue(result, String.format("Expected SQL injection for SQL: %s and input: %s", sql, input));
         }
+        if ("hsql database engine".equals(dialect) || "all".equals(dialect)) {
+            result = detectSqlInjection(sql, input, new Dialect("hsql database engine"));
+            assertTrue(result, String.format("Expected SQL injection for SQL: %s and input: %s", sql, input));
+        }
     }
 
 
@@ -226,7 +230,7 @@ public class SqlInjectionTest {
         // Positive example of same query:
         isSqlInjection(
                 "SELECT * FROM comments WHERE comment = 'I'm writing you--'",
-                "I'm writing you--", "all"
+                "I'm writing you--", "postgresql"
         );
         isSqlInjection(
                 "SELECT * FROM comments WHERE comment = 'I'm writing you''",
@@ -278,13 +282,13 @@ public class SqlInjectionTest {
     }
     @Test
     public void testMultilineQueries() {
-        isSqlInjection(
-                """
+        String backtickQuery = """
                 SELECT * FROM `users`
                 WHERE id = 123
-                """,
-                "users`", "all"
-        );
+                """;
+        isNotSqlInjection(backtickQuery, "users`", "mysql");
+        isSqlInjection(backtickQuery, "users`", "postgresql");
+        isSqlInjection(backtickQuery, "users`", "hsql database engine");
 
         isSqlInjection(
                 """
@@ -360,11 +364,12 @@ public class SqlInjectionTest {
     public void testTrimmedUserInputBypass() {
         // Attacker pads payload with trailing spaces; app trims before DB execution.
         // The trimmed payload must still be detected (AIKIDO-OR0E0082).
-        isSqlInjection(
-                "INSERT INTO pets (name, owner) VALUES ('x', 'dummy'), ('injected', 'hacker'); --', 'owner')",
-                "x', 'dummy'), ('injected', 'hacker'); --    ",
-                "all"
-        );
+        String sql = "INSERT INTO pets (name, owner) VALUES ('x', 'dummy'), ('injected', 'hacker'); --', 'owner')";
+        String input = "x', 'dummy'), ('injected', 'hacker'); --    ";
+
+        isSqlInjection(sql, input, "postgresql");
+        // HyperSQL maps to zen-internals' generic SQL dialect.
+        isSqlInjection(sql, input, "hsql database engine");
     }
 
     @Test
@@ -411,4 +416,53 @@ public class SqlInjectionTest {
         isSqlInjection("€foobar()", "€foobar()", "all");
     }
 
+    @Test
+    public void testCommaSeparatedDecimals() {
+        isNotSqlInjection("INSERT INTO locations VALUES (12.34,56.78)", "12.34,56.78", "all");
+        isSqlInjection("INSERT INTO locations VALUES (12.34,56.78), (1,2)", "12.34,56.78), (1,2", "all");
+    }
+
+    @Test
+    public void testJoinTableName() {
+        isNotSqlInjection(
+                "SELECT * FROM invoice_line JOIN orders ON orders.id = invoice_line.order_id",
+                "Join orders", "all"
+        );
+        isSqlInjection(
+                "SELECT * FROM invoice_line WHERE name = 'x' JOIN orders ON 1=1 -- '",
+                "x' JOIN orders ON 1=1 -- ", "all"
+        );
+    }
+
+    @Test
+    public void testMySQLEscapedTrailingBackslash() {
+        isNotSqlInjection("SELECT 'hello\\\\'", "hello\\", "mysql");
+        isSqlInjection("SELECT '\\\\hello\\\\'", "\\hello\\", "mysql");
+    }
+
+    @Test
+    public void testBacktickTerminatedIdentifier() {
+        isNotSqlInjection("SELECT `item_code` FROM items", "de`", "mysql");
+        isNotSqlInjection("SELECT label FROM items ORDER BY `code`", "code`", "mysql");
+        isSqlInjection("SELECT `two words` FROM items", "two words`", "mysql");
+        isSqlInjection("SELECT label FROM items ORDER BY `code`", "ORDER BY `code`", "mysql");
+    }
+
+    @Test
+    public void testNumberArrays() {
+        isNotSqlInjection("SELECT * FROM t WHERE ids = ARRAY[1, 2]", "[1, 2]", "postgresql");
+        isNotSqlInjection(
+                "SELECT a1.attname FROM pg_constraint AS fk JOIN pg_attribute AS a1 "
+                        + "ON a1.attrelid = fk.conrelid AND fk.conkey[1] = a1.attnum",
+                "[1]", "postgresql"
+        );
+        isSqlInjection("SELECT * FROM t WHERE ids = ARRAY[1] OR 1=1", "[1] OR 1=1", "postgresql");
+    }
+
+    @Test
+    public void testComparisonOperatorWithNumber() {
+        isNotSqlInjection("select * from users where age >= 18", ">= 18", "all");
+        isNotSqlInjection("select * from products where price > 1.5", "> 1.5", "all");
+        isSqlInjection("select * from users where age >= 18 or 1=1", ">= 18 or 1=1", "all");
+    }
 }

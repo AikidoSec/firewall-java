@@ -1,10 +1,12 @@
 from utils import App, Request
+from utils.test_custom_events import test_custom_events
 
 spring_boot_postgres_app = App(8080)
 
 spring_boot_postgres_app.add_payload("sql",
     safe_request=Request("/api/pets/create", body={"name": "Bobby"}),
-    unsafe_request=Request("/api/pets/create", body={"name": "Malicious Pet', 'Gru from the Minions') -- "})
+    unsafe_request=Request("/api/pets/create", body={"name": "Malicious Pet', 'Gru from the Minions') -- "}),
+    test_request={"route": "/api/pets/create"}
 )
 spring_boot_postgres_app.add_payload("command injection",
     safe_request=Request("/api/commands/execute/Johnny", method='GET'),
@@ -19,5 +21,11 @@ spring_boot_postgres_app.add_payload("path traversal",
     unsafe_request=Request("/api/files/read", data_type='form', body={"fileName": "./../databases/docker-compose.yml"})
 )
 
-spring_boot_postgres_app.test_dependency_detection("com.fasterxml.jackson.core:jackson-databind")
+spring_boot_postgres_app.test_dependency_detection(
+    "com.fasterxml.jackson.core:jackson-databind",
+    excluded_dependencies=("net.bytebuddy:byte-buddy", "com.google.code.gson:gson", "com.example:demo"),
+)
 spring_boot_postgres_app.test_all_payloads()
+
+test_custom_events(spring_boot_postgres_app.urls["enabled"], spring_boot_postgres_app.event_handler)
+print("✅ Tested custom events")
