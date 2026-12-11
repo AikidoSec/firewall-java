@@ -2,6 +2,7 @@ package helpers.packages;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import dev.aikido.agent_api.helpers.packages.LaunchTarget;
 import dev.aikido.agent_api.helpers.packages.RuntimePackageCollector;
 import dev.aikido.agent_api.storage.RuntimePackage;
 import dev.aikido.agent_api.storage.RuntimePackagesStore;
@@ -26,16 +27,20 @@ class RuntimePackageCollectorTest {
     }
 
     @Test
-    void ignoresZenJarsButReportsApplicationJars() throws Exception {
+    void ignoresZenJarsAndTheAppItselfButReportsDependencies() throws Exception {
         Path directory = Files.createTempDirectory("aikido-collector");
         Path agentJar = createJar(directory.resolve("agent.jar"), "com.google.code.gson", "gson", "2.11.0");
         Path appJar = createJar(directory.resolve("app-lib.jar"), "org.example", "demo", "1.2.3");
+        Path mainJar = createJar(directory.resolve("my-app.jar"), "com.acme", "my-app", "0.0.1");
 
         // The agent jar is passed the way `-javaagent:../dist/agent.jar` would resolve it.
         String agentLocation = directory.resolve("sub/../agent.jar").toUri().toString();
-        RuntimePackageCollector.start(List.of(agentLocation));
+        // Like `java -jar my-app.jar --server.port=8080` started from `directory`.
+        LaunchTarget launchTarget = LaunchTarget.parse("my-app.jar --server.port=8080", directory.toString());
+        RuntimePackageCollector.start(List.of(agentLocation), launchTarget);
 
         RuntimePackageCollector.observeClass("com/google/gson/Gson", protectionDomain(agentJar));
+        RuntimePackageCollector.observeClass("com/acme/App", protectionDomain(mainJar));
         RuntimePackageCollector.observeClass("org/example/Demo", protectionDomain(appJar));
 
         List<RuntimePackage> packages = waitForPackages();

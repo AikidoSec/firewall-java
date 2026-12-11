@@ -36,6 +36,40 @@ class JarPackageScannerTest {
     }
 
     @Test
+    void skipsTheAppsOwnDescriptorInThePlainMainJar(@TempDir Path tempDir) throws IOException {
+        Path jar = tempDir.resolve("my-app.jar");
+        try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(jar))) {
+            output.putNextEntry(new JarEntry("META-INF/maven/com.acme/my-app/pom.properties"));
+            output.write("groupId=com.acme\nartifactId=my-app\nversion=0.0.1\n".getBytes(StandardCharsets.UTF_8));
+            output.putNextEntry(new JarEntry("com/acme/App.class"));
+            output.write(new byte[] {0});
+        }
+
+        String url = jar.toUri().toString();
+        assertEquals(List.of(), JarPackageScanner.findMavenPackages(url, 123L, true));
+        // The same jar as a regular dependency is still reported.
+        assertEquals(
+                List.of(new RuntimePackage("com.acme:my-app", "0.0.1", 123L)),
+                JarPackageScanner.findMavenPackages(url, 123L, false));
+    }
+
+    @Test
+    void keepsAllDescriptorsInAShadedMainJar(@TempDir Path tempDir) throws IOException {
+        Path jar = tempDir.resolve("my-app-all.jar");
+        try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(jar))) {
+            output.putNextEntry(new JarEntry("META-INF/maven/com.acme/my-app/pom.properties"));
+            output.write("groupId=com.acme\nartifactId=my-app\nversion=0.0.1\n".getBytes(StandardCharsets.UTF_8));
+            output.putNextEntry(new JarEntry("META-INF/maven/org.example/demo/pom.properties"));
+            output.write("groupId=org.example\nartifactId=demo\nversion=1.2.3\n".getBytes(StandardCharsets.UTF_8));
+        }
+
+        List<RuntimePackage> packages =
+                JarPackageScanner.findMavenPackages(jar.toUri().toString(), 123L, true);
+
+        assertEquals(2, packages.size());
+    }
+
+    @Test
     void readsMavenCoordinatesFromSpringBootNestedJar() throws IOException {
         Path nestedJar = Files.createTempFile("aikido-nested-package", ".jar");
         try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(nestedJar))) {

@@ -21,11 +21,16 @@ public final class RuntimePackageCollector {
     private static final Deque<String> CODE_SOURCE_ORDER = new ArrayDeque<>();
     private static final Set<String> OBSERVED_LOCATIONS = new LinkedHashSet<>();
     private static Set<String> ignoredJarKeys = Set.of();
+    private static LaunchTarget launchTarget = new LaunchTarget(null, null);
     private static boolean started;
 
     private RuntimePackageCollector() {}
 
     public static synchronized void start(Collection<String> ignoredLocations) {
+        start(ignoredLocations, LaunchTarget.fromSystemProperties());
+    }
+
+    public static synchronized void start(Collection<String> ignoredLocations, LaunchTarget target) {
         if (started) {
             return;
         }
@@ -37,6 +42,7 @@ public final class RuntimePackageCollector {
             }
         }
         ignoredJarKeys = Set.copyOf(jarKeys);
+        launchTarget = target;
         Thread worker = new Thread(RuntimePackageCollector::processLocations, "aikido-package-scanner");
         worker.setDaemon(true);
         worker.start();
@@ -53,20 +59,23 @@ public final class RuntimePackageCollector {
             }
             String location = protectionDomain.getCodeSource().getLocation().toString();
             if (!SEEN_CODE_SOURCES.contains(location)) {
-                observeLocation(location);
+                observeLocation(location, className);
             }
         } catch (Throwable ignored) {
             // Package reporting must never interfere with application class loading.
         }
     }
 
-    private static synchronized void observeLocation(String location) {
+    private static synchronized void observeLocation(String location, String className) {
         if (SEEN_CODE_SOURCES.contains(location)) {
             return;
         }
         String key = JarPackageScanner.getJarLocationKey(location);
         if (key != null && !ignoredJarKeys.contains(key) && !OBSERVED_LOCATIONS.contains(key)) {
-            if (!PENDING_LOCATIONS.offer(new ObservedLocation(location, System.currentTimeMillis()))) {
+            // With `-cp`, the JVM loads the main class before anything else from the app's jar,
+            // so the first class we see from that jar is the main class.
+            boolean mainJar = launchTarget.isMainJar(key, className);
+            if (!PENDING_LOCATIONS.offer(new ObservedLocation(location, System.currentTimeMillis(), mainJar))) {
                 // Leave this location eligible for retry on the next class from the same JAR.
                 return;
             }
@@ -92,7 +101,8 @@ public final class RuntimePackageCollector {
         while (!Thread.currentThread().isInterrupted()) {
             try {
                 ObservedLocation location = PENDING_LOCATIONS.take();
-                RuntimePackagesStore.addAll(JarPackageScanner.findMavenPackages(location.url(), location.requiredAt()));
+                RuntimePackagesStore.addAll(
+                        JarPackageScanner.findMavenPackages(location.url(), location.requiredAt(), location.mainJar()));
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
             } catch (Throwable ignored) {
@@ -101,5 +111,5 @@ public final class RuntimePackageCollector {
         }
     }
 
-    private record ObservedLocation(String url, long requiredAt) {}
+    private record ObservedLocation(String url, long requiredAt, boolean mainJar) {}
 }

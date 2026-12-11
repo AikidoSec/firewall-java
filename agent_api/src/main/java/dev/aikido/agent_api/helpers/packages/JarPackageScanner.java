@@ -30,6 +30,23 @@ public final class JarPackageScanner {
     private JarPackageScanner() {}
 
     public static List<RuntimePackage> findMavenPackages(String classResourceUrl, long requiredAt) {
+        return findMavenPackages(classResourceUrl, requiredAt, false);
+    }
+
+    /**
+     * When {@code mainJar} is set and the jar only describes a single artifact, that artifact is the
+     * application itself and nothing is returned. A main jar with several descriptors is a shaded jar
+     * that bundles its dependencies, so all of them are kept.
+     */
+    public static List<RuntimePackage> findMavenPackages(String classResourceUrl, long requiredAt, boolean mainJar) {
+        List<RuntimePackage> packages = scan(classResourceUrl, requiredAt);
+        if (mainJar && packages.size() == 1) {
+            return List.of();
+        }
+        return packages;
+    }
+
+    private static List<RuntimePackage> scan(String classResourceUrl, long requiredAt) {
         try {
             JarLocation location = JarLocation.parse(classResourceUrl);
             if (location == null) {
