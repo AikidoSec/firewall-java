@@ -15,20 +15,33 @@ public record LaunchTarget(String jarKey, String mainClass) {
         return parse(
                 System.getProperty("sun.java.command"),
                 System.getProperty("user.dir"),
-                System.getProperty("java.class.path"));
+                System.getProperty("java.class.path"),
+                System.getProperty("jdk.module.main"));
     }
 
     public static LaunchTarget parse(String command, String workingDirectory) {
-        return parse(command, workingDirectory, null);
+        return parse(command, workingDirectory, null, null);
     }
 
-    static LaunchTarget parse(String command, String workingDirectory, String classPath) {
+    private static LaunchTarget parse(String command, String workingDirectory, String classPath, String mainModule) {
         if (command == null || command.isBlank()) {
             return NONE;
         }
         String trimmed = command.trim();
         int firstSpace = trimmed.indexOf(' ');
         String firstToken = firstSpace < 0 ? trimmed : trimmed.substring(0, firstSpace);
+        if (firstToken.equals(mainModule)) {
+            // The launcher sets the module identity before premain, but sets jdk.module.main.class later.
+            return ModuleLayer.boot()
+                    .findModule(mainModule)
+                    .flatMap(module -> module.getDescriptor().mainClass())
+                    .map(mainClass -> new LaunchTarget(null, mainClass.replace('.', '/')))
+                    .orElse(NONE);
+        }
+        if (mainModule != null && firstToken.startsWith(mainModule + "/")) {
+            return new LaunchTarget(
+                    null, firstToken.substring(mainModule.length() + 1).replace('.', '/'));
+        }
         try {
             // With -jar the launcher sets the classpath to the exact JAR path, without arguments.
             if (classPath != null && classPath.toLowerCase(Locale.ROOT).endsWith(".jar")) {
@@ -56,15 +69,7 @@ public record LaunchTarget(String jarKey, String mainClass) {
             return NONE;
         }
         int separator = firstToken.indexOf('/');
-        String mainClass = firstToken.substring(separator + 1);
-        if (separator < 0) {
-            // For a bare module launch the JVM sets jdk.module.main.class only after premain.
-            mainClass = ModuleLayer.boot()
-                    .findModule(firstToken)
-                    .flatMap(module -> module.getDescriptor().mainClass())
-                    .orElse(firstToken);
-        }
-        return new LaunchTarget(null, mainClass.replace('.', '/'));
+        return new LaunchTarget(null, firstToken.substring(separator + 1).replace('.', '/'));
     }
 
     private static LaunchTarget fromJar(Path jar) {
