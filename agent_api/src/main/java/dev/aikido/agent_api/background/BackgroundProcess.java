@@ -18,6 +18,7 @@ import dev.aikido.agent_api.storage.SidequestWatchlist;
 import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -26,6 +27,7 @@ public class BackgroundProcess extends Thread {
     private static final int POLLING_INTERVAL_SECONDS = 60; // Check for realtime config changes every 1 minute
     private static final int FIRST_HEARTBEAT_INTERVAL_SECONDS = 30;
     private static final int SECOND_HEARTBEAT_INTERVAL_SECONDS = 120;
+    private static final int SCHEDULER_POOL_SIZE = 3;
     private final Token token;
     private final ScheduledExecutorService scheduler = createScheduler();
     private static final Logger logger = LogManager.getLogger(BackgroundProcess.class);
@@ -77,14 +79,18 @@ public class BackgroundProcess extends Thread {
         }
     }
 
-    // Daemon threads, so Zen never keeps the JVM alive after the application's main thread has finished.
     static ScheduledExecutorService createScheduler() {
+        return Executors.newScheduledThreadPool(SCHEDULER_POOL_SIZE, daemonThreadFactory());
+    }
+
+    // Daemon threads, so Zen never keeps the JVM alive after the application's main thread has finished.
+    private static ThreadFactory daemonThreadFactory() {
         AtomicInteger threadCount = new AtomicInteger();
-        return Executors.newScheduledThreadPool(3, task -> {
+        return task -> {
             Thread thread = new Thread(task, "zen-background-" + threadCount.incrementAndGet());
             thread.setDaemon(true);
             return thread;
-        });
+        };
     }
 
     public void shutdown() {
