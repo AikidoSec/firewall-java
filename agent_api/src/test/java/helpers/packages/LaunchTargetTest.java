@@ -65,6 +65,16 @@ class LaunchTargetTest {
     }
 
     @Test
+    @SetSystemProperty(key = "sun.java.command", value = "demo.launch --flag")
+    @SetSystemProperty(key = "jdk.module.main.class", value = "demo.Main")
+    void detectsDeclaredMainClassFromBareModuleCommand() {
+        LaunchTarget target = LaunchTarget.fromSystemProperties();
+
+        assertTrue(target.isMainClass("demo/Main"));
+        assertFalse(target.isMainClass("demo/launch"));
+    }
+
+    @Test
     void handlesMissingCommand() {
         LaunchTarget target = LaunchTarget.parse(null, null);
 

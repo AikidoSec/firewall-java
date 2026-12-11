@@ -99,15 +99,21 @@ public final class JarPackageScanner {
                 continue;
             }
             try (InputStream input = jar.getInputStream(entry)) {
-                addMavenPackage(input, requiredAt, packages);
+                RuntimePackage pkg = readMavenPackage(input, requiredAt);
+                if (pkg == null) {
+                    continue;
+                }
+                if (mainJar && matchesMavenJarName(path, pkg)) {
+                    continue;
+                }
+                addMavenPackage(packages, pkg);
             }
-        }
-        // A shaded launch JAR can still describe bundled dependencies.
-        if (mainJar && packages.size() <= 1) {
-            return EMPTY_RESULT;
         }
         if (!packages.isEmpty()) {
             return new JarScanResult(new ArrayList<>(packages.values()), null);
+        }
+        if (mainJar) {
+            return EMPTY_RESULT;
         }
         if (!JarLocation.hasExtension(path.getFileName().toString(), ".jar")) {
             return EMPTY_RESULT;
@@ -115,6 +121,13 @@ public final class JarPackageScanner {
         try (InputStream input = Files.newInputStream(path)) {
             return new JarScanResult(List.of(), Hashing.sha1(input));
         }
+    }
+
+    private static boolean matchesMavenJarName(Path path, RuntimePackage pkg) {
+        // A shaded JAR can contain only a dependency's descriptor. Match the conventional
+        // Maven filename before treating a descriptor as belonging to the application.
+        String artifactId = pkg.name().substring(pkg.name().indexOf(':') + 1);
+        return path.getFileName().toString().equals(artifactId + "-" + pkg.version() + ".jar");
     }
 
     private static JarScanResult scanNestedJar(BufferedInputStream input, long requiredAt) throws IOException {
@@ -136,7 +149,10 @@ public final class JarPackageScanner {
                 if (entry.isDirectory() || !isPomProperties(entry.getName())) {
                     continue;
                 }
-                addMavenPackage(jar, requiredAt, packages);
+                RuntimePackage pkg = readMavenPackage(jar, requiredAt);
+                if (pkg != null) {
+                    addMavenPackage(packages, pkg);
+                }
             }
             if (!packages.isEmpty()) {
                 return new JarScanResult(new ArrayList<>(packages.values()), null);
@@ -151,23 +167,27 @@ public final class JarPackageScanner {
         return name.startsWith("META-INF/maven/") && name.endsWith("/pom.properties");
     }
 
-    private static void addMavenPackage(InputStream input, long requiredAt, Map<String, RuntimePackage> packages)
-            throws IOException {
+    private static void addMavenPackage(Map<String, RuntimePackage> packages, RuntimePackage pkg) {
+        packages.putIfAbsent(pkg.name() + '\0' + pkg.version(), pkg);
+    }
+
+    private static RuntimePackage readMavenPackage(InputStream input, long requiredAt) throws IOException {
         byte[] metadata = input.readNBytes(MAX_METADATA_BYTES + 1);
         if (metadata.length > MAX_METADATA_BYTES) {
-            return;
+            return null;
         }
         Properties properties = new Properties();
         try {
             properties.load(new ByteArrayInputStream(metadata));
         } catch (IllegalArgumentException ignored) {
-            return;
+            // Invalid property escapes make this descriptor unusable.
+            return null;
         }
         String groupId = clean(properties.getProperty("groupId"));
         String artifactId = clean(properties.getProperty("artifactId"));
         String version = clean(properties.getProperty("version"));
         if (groupId == null || artifactId == null || version == null) {
-            return;
+            return null;
         }
         String packageName = groupId + ":" + artifactId;
         if (packageName.length() > MAX_COORDINATE_BYTES
@@ -175,9 +195,9 @@ public final class JarPackageScanner {
                 || version.length() > MAX_COORDINATE_BYTES
                 || version.indexOf('\0') >= 0
                 || version.getBytes(StandardCharsets.UTF_8).length > MAX_COORDINATE_BYTES) {
-            return;
+            return null;
         }
-        packages.putIfAbsent(packageName + '\0' + version, new RuntimePackage(packageName, version, requiredAt));
+        return new RuntimePackage(packageName, version, requiredAt);
     }
 
     private static String clean(String value) {

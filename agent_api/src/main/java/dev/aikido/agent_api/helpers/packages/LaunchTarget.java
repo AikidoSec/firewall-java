@@ -12,6 +12,10 @@ public record LaunchTarget(String jarKey, String mainClass) {
     private static final LaunchTarget NONE = new LaunchTarget(null, null);
 
     public static LaunchTarget fromSystemProperties() {
+        String moduleMainClass = System.getProperty("jdk.module.main.class");
+        if (moduleMainClass != null && !moduleMainClass.isBlank()) {
+            return new LaunchTarget(null, moduleMainClass.replace('.', '/'));
+        }
         return parse(
                 System.getProperty("sun.java.command"),
                 System.getProperty("user.dir"),

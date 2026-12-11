@@ -84,7 +84,7 @@ class JarPackageScannerTest {
 
     @Test
     void skipsTheAppsOwnDescriptorInThePlainMainJar(@TempDir Path tempDir) throws IOException {
-        Path jar = tempDir.resolve("my-app.jar");
+        Path jar = tempDir.resolve("my-app-0.0.1.jar");
         try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(jar))) {
             output.putNextEntry(new JarEntry("META-INF/maven/com.acme/my-app/pom.properties"));
             output.write("groupId=com.acme\nartifactId=my-app\nversion=0.0.1\n".getBytes(StandardCharsets.UTF_8));
@@ -102,20 +102,23 @@ class JarPackageScannerTest {
                 JarPackageScanner.scan(url, 123L).packages());
     }
 
-    @Test
-    void keepsAllDescriptorsInAShadedMainJar(@TempDir Path tempDir) throws IOException {
-        Path jar = tempDir.resolve("my-app-all.jar");
+    @ParameterizedTest
+    @CsvSource({"false", "true"})
+    void keepsShadedDependencyInMainJar(boolean appHasDescriptor, @TempDir Path tempDir) throws IOException {
+        Path jar = tempDir.resolve("my-app-0.0.1.jar");
         try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(jar))) {
-            output.putNextEntry(new JarEntry("META-INF/maven/com.acme/my-app/pom.properties"));
-            output.write("groupId=com.acme\nartifactId=my-app\nversion=0.0.1\n".getBytes(StandardCharsets.UTF_8));
+            if (appHasDescriptor) {
+                output.putNextEntry(new JarEntry("META-INF/maven/com.acme/my-app/pom.properties"));
+                output.write("groupId=com.acme\nartifactId=my-app\nversion=0.0.1\n".getBytes(StandardCharsets.UTF_8));
+            }
             output.putNextEntry(new JarEntry("META-INF/maven/org.example/demo/pom.properties"));
             output.write("groupId=org.example\nartifactId=demo\nversion=1.2.3\n".getBytes(StandardCharsets.UTF_8));
         }
 
-        List<RuntimePackage> packages =
-                JarPackageScanner.scan(jar.toUri().toString(), 123L, true).packages();
+        var result = JarPackageScanner.scan(jar.toUri().toString(), 123L, true);
 
-        assertEquals(2, packages.size());
+        assertEquals(List.of(new RuntimePackage("org.example:demo", "1.2.3", 123L)), result.packages());
+        assertNull(result.sha1());
     }
 
     @Test
