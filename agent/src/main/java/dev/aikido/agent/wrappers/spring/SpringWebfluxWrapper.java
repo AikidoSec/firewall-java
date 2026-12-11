@@ -109,7 +109,6 @@ public class SpringWebfluxWrapper implements Wrapper {
             requestContext = Context.get();
             bypassed = Context.isBypassed();
             if (blocked != null) {
-                WebRequestCollector.countRequest(request);
                 res.setRawStatusCode(blocked.status());
                 var buffer = res.bufferFactory().wrap(blocked.msg().getBytes(StandardCharsets.UTF_8));
                 replacementResponse = res.writeWith(Mono.just(buffer));
