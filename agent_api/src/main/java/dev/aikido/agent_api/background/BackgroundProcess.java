@@ -19,6 +19,7 @@ import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class BackgroundProcess extends Thread {
     private static final int API_TIMEOUT = 10; // 10 seconds
@@ -26,7 +27,7 @@ public class BackgroundProcess extends Thread {
     private static final int FIRST_HEARTBEAT_INTERVAL_SECONDS = 30;
     private static final int SECOND_HEARTBEAT_INTERVAL_SECONDS = 120;
     private final Token token;
-    private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(3);
+    private final ScheduledExecutorService scheduler = createScheduler();
     private static final Logger logger = LogManager.getLogger(BackgroundProcess.class);
 
     public BackgroundProcess(String name, Token token) {
@@ -74,6 +75,16 @@ public class BackgroundProcess extends Thread {
         if (token != null && realtimeEnabled) {
             new RealtimeSSETask(new RealtimeSSEAPI(token), api, sidequest).start();
         }
+    }
+
+    // Daemon threads, so Zen never keeps the JVM alive after the application's main thread has finished.
+    static ScheduledExecutorService createScheduler() {
+        AtomicInteger threadCount = new AtomicInteger();
+        return Executors.newScheduledThreadPool(3, task -> {
+            Thread thread = new Thread(task, "zen-background-" + threadCount.incrementAndGet());
+            thread.setDaemon(true);
+            return thread;
+        });
     }
 
     public void shutdown() {

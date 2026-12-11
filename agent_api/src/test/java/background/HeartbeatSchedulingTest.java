@@ -13,6 +13,7 @@ import dev.aikido.agent_api.storage.ServiceConfiguration;
 import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -59,7 +60,9 @@ class HeartbeatSchedulingTest {
                         (client, context) -> when(client.report(any()))
                                 .thenReturn(Optional.of(config("\"heartbeatIntervalInMS\":" + interval
                                         + ",\"enabledFeatures\":[],\"receivedAnyStats\":" + receivedAnyStats))))) {
-            executors.when(() -> Executors.newScheduledThreadPool(3)).thenReturn(scheduler);
+            executors
+                    .when(() -> Executors.newScheduledThreadPool(eq(3), any(ThreadFactory.class)))
+                    .thenReturn(scheduler);
 
             new BackgroundProcess("heartbeat-test", new Token("token")).run();
 
