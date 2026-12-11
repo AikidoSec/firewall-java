@@ -6,43 +6,27 @@ import dev.aikido.agent_api.background.BackgroundProcess;
 import dev.aikido.agent_api.helpers.env.Token;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
+import java.lang.instrument.Instrumentation;
 
 public final class DaemonStarter {
     private DaemonStarter() {}
 
     private static final Logger logger = LogManager.getLogger(DaemonStarter.class);
 
-    public static void startDaemon(String agentArgs) {
-        DAEMON_MODE daemonMode = getDaemonMode(agentArgs);
-        if (daemonMode == DAEMON_MODE.DAEMON_ENABLED) {
-            // Start the background process only if the daemon is enabled.
-            Token token = Token.fromEnv();
-            if (token == null) {
-                logger.info("Failed to start background process due to an invalid token");
-                return;
-            }
-            BackgroundProcess backgroundProcess = new BackgroundProcess("main-background-process", token);
-            backgroundProcess.setDaemon(true);
-            Runtime.getRuntime().addShutdownHook(new Thread(backgroundProcess::shutdown, "zen-background-shutdown"));
-            backgroundProcess.start();
-        }
-    }
-
-    private enum DAEMON_MODE {
-        DAEMON_DISABLED,
-        DAEMON_ENABLED
-    }
-
-    private static DAEMON_MODE getDaemonMode(String agentArgs) {
-        if (!isDaemonEnabled(agentArgs)) {
-            // Background process is disabled, return :
+    static void startDaemon(String agentArgs, Instrumentation instrumentation) {
+        if ("daemon-disabled".equals(parseAgentArgs(agentArgs).get("mode"))) {
             logger.info("Running with background process disabled (mode: daemon-disabled)");
-            return DAEMON_MODE.DAEMON_DISABLED;
+            return;
         }
-        return DAEMON_MODE.DAEMON_ENABLED;
-    }
-
-    static boolean isDaemonEnabled(String agentArgs) {
-        return !"daemon-disabled".equals(parseAgentArgs(agentArgs).get("mode"));
+        Token token = Token.fromEnv();
+        if (token == null) {
+            logger.info("Failed to start background process due to an invalid token");
+            return;
+        }
+        PackageObserver.install(instrumentation);
+        BackgroundProcess backgroundProcess = new BackgroundProcess("main-background-process", token);
+        backgroundProcess.setDaemon(true);
+        Runtime.getRuntime().addShutdownHook(new Thread(backgroundProcess::shutdown, "zen-background-shutdown"));
+        backgroundProcess.start();
     }
 }

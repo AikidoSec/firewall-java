@@ -65,10 +65,6 @@ public class Agent {
         }
         logger.info("Zen by Aikido v%s starting.", Config.pkgVersion);
         setAikidoSysProperties();
-        if (DaemonStarter.isDaemonEnabled(agentArgs)) {
-            // Packages are only reported through heartbeats, which need the background process.
-            PackageObserver.install(inst);
-        }
 
         // Load the zen-internals WASM module.
         initialize();
@@ -105,7 +101,7 @@ public class Agent {
         // We want to load in the blocking value here, it's important that this happens regardless of the token.
         ServiceConfigStore.updateBlocking(new BlockingEnv().getValue());
 
-        startDaemon(agentArgs);
+        startDaemon(agentArgs, inst);
     }
 
     private static class AikidoTransformer {
