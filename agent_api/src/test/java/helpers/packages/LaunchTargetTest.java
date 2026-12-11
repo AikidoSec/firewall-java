@@ -66,10 +66,11 @@ class LaunchTargetTest {
         assertTrue(target.isMainClass("com/acme/Main"));
     }
 
-    @Test
-    void detectsDeclaredMainClassDuringPremain(@TempDir Path directory) throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"demo.launch", "demo.jar"})
+    void detectsDeclaredMainClassDuringPremain(String moduleName, @TempDir Path directory) throws Exception {
         Path apiJar = Path.of("../dist/agent_api.jar").toAbsolutePath().normalize();
-        Path moduleInfo = Files.writeString(directory.resolve("module-info.java"), "module demo.launch {}");
+        Path moduleInfo = Files.writeString(directory.resolve("module-info.java"), "module " + moduleName + " {}");
         Path main = Files.writeString(directory.resolve("Main.java"), """
                 package demo;
                 public class Main {
@@ -124,7 +125,7 @@ class LaunchTargetTest {
                         "--module-path",
                         moduleJar.toString(),
                         "-m",
-                        "demo.launch")
+                        moduleName)
                 .directory(directory.toFile())
                 .redirectErrorStream(true)
                 .redirectOutput(output.toFile())
