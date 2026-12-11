@@ -15,17 +15,24 @@ import dev.aikido.agent_api.vulnerabilities.StringsFromContext;
 import java.lang.reflect.Method;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingDeque;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.LinkedTransferQueue;
+import java.util.concurrent.PriorityBlockingQueue;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -150,6 +157,253 @@ class SpringMvcTaskExecutorContextTest {
         } finally {
             release.countDown();
             executor.shutdown();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void priorityQueueKeepsComparableCommandsDuringARequest(boolean decorate) throws Exception {
+        var executor = new ThreadPoolTaskExecutor() {
+            @Override
+            protected BlockingQueue<Runnable> createQueue(int queueCapacity) {
+                return new PriorityBlockingQueue<>(queueCapacity);
+            }
+        };
+        var decoratedCommand = new AtomicReference<ComparableCommand>();
+        if (decorate) {
+            executor.setTaskDecorator(task -> {
+                var decorated = new ComparableCommand(task);
+                decoratedCommand.set(decorated);
+                return decorated;
+            });
+        }
+        executor.setQueueCapacity(1);
+        executor.initialize();
+        try {
+            assertQueueKeepsCommandWithoutContext(
+                    executor, executor.getThreadPoolExecutor(), decoratedCommand, decorate);
+        } finally {
+            executor.shutdown();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {"adapter", "decorated adapter", "concurrent executor", "wrapped pool", "decorated wrapped pool"})
+    void priorityQueueKeepsComparableCommandsThroughAdapters(String adapterType) throws Exception {
+        var pool = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new PriorityBlockingQueue<>());
+        var decoratedCommand = new AtomicReference<ComparableCommand>();
+        boolean decorate = adapterType.startsWith("decorated");
+        Executor delegate = adapterType.endsWith("wrapped pool") ? Executors.unconfigurableExecutorService(pool) : pool;
+        try {
+            Executor executor;
+            if (adapterType.equals("concurrent executor") || adapterType.equals("wrapped pool")) {
+                executor = new ConcurrentTaskExecutor(delegate);
+            } else {
+                var adapter = new TaskExecutorAdapter(delegate);
+                if (decorate) {
+                    adapter.setTaskDecorator(task -> {
+                        var decorated = new ComparableCommand(task);
+                        decoratedCommand.set(decorated);
+                        return decorated;
+                    });
+                }
+                executor = adapter;
+            }
+            assertQueueKeepsCommandWithoutContext(executor, pool, decoratedCommand, decorate);
+        } finally {
+            pool.shutdown();
+        }
+    }
+
+    @Test
+    void fifoQueueSubclassKeepsCommandWithoutContext() throws Exception {
+        var queue = new LinkedBlockingQueue<Runnable>() {};
+        var pool = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, queue);
+        try {
+            assertQueueKeepsCommandWithoutContext(new TaskExecutorAdapter(pool), pool, new AtomicReference<>(), false);
+        } finally {
+            pool.shutdown();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void hiddenPriorityPoolRunsCommandsInPriorityOrder(boolean decorate) throws Exception {
+        var pool = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new PriorityBlockingQueue<>());
+        var delegate = Executors.unconfigurableExecutorService(pool);
+        Executor executor = new ConcurrentTaskExecutor(delegate);
+        if (decorate) {
+            var adapter = new TaskExecutorAdapter(delegate);
+            adapter.setTaskDecorator(task -> {
+                var job = (PriorityJob) task;
+                return new ComparableCommand(job, job.priority());
+            });
+            executor = adapter;
+        }
+
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var finished = new CountDownLatch(3);
+        var executionOrder = new ArrayList<Integer>();
+        try {
+            pool.execute(() -> {
+                started.countDown();
+                awaitLatch(release);
+            });
+            awaitLatch(started);
+            setRequest();
+            for (int priority : List.of(3, 2, 1)) {
+                var job = new PriorityJob(priority, () -> {
+                    executionOrder.add(priority);
+                    finished.countDown();
+                });
+                executor.execute(decorate ? job : new ComparableCommand(job, priority));
+            }
+            release.countDown();
+            awaitLatch(finished);
+            assertEquals(List.of(1, 2, 3), executionOrder);
+        } finally {
+            release.countDown();
+            pool.shutdown();
+        }
+    }
+
+    private record PriorityJob(int priority, Runnable task) implements Runnable {
+        @Override
+        public void run() {
+            task.run();
+        }
+    }
+
+    private static void assertQueueKeepsCommandWithoutContext(
+            Executor executor,
+            ThreadPoolExecutor pool,
+            AtomicReference<ComparableCommand> decoratedCommand,
+            boolean decorate)
+            throws Exception {
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try {
+            executor.execute(() -> {
+                started.countDown();
+                awaitLatch(release);
+            });
+            awaitLatch(started);
+            decoratedCommand.set(null);
+
+            setRequest();
+            var observed = new CompletableFuture<String>();
+            Runnable task = () -> observed.complete(marker());
+            Runnable command = decorate ? task : new ComparableCommand(task);
+            executor.execute(command);
+            var decorated = decoratedCommand.get();
+            assertSame(decorated == null ? command : decorated, pool.getQueue().peek());
+            release.countDown();
+            assertNull(await(observed));
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
+    void comparableCommandsPropagateContextOnVisibleFifoQueues() throws Exception {
+        var springPool = new ThreadPoolTaskExecutor();
+        springPool.initialize();
+        var fixedPool = Executors.newFixedThreadPool(1);
+        try {
+            var adapter = new TaskExecutorAdapter(fixedPool);
+            setRequest();
+            assertComparableCommandPropagates(springPool);
+            assertComparableCommandPropagates(adapter);
+
+            adapter.setTaskDecorator(ComparableCommand::new);
+            var observed = new CompletableFuture<String>();
+            adapter.execute(() -> observed.complete(marker()));
+            assertEquals(MARKER, await(observed));
+        } finally {
+            springPool.shutdown();
+            fixedPool.shutdown();
+        }
+    }
+
+    private static void assertComparableCommandPropagates(Executor executor) throws Exception {
+        var observed = new CompletableFuture<String>();
+        executor.execute(new ComparableCommand(() -> observed.complete(marker())));
+        assertEquals(MARKER, await(observed));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"method reference", "unconfigurable", "single thread", "blocking deque", "transfer queue"})
+    void comparableCommandsPropagateThroughFifoAdapters(String executorType) throws Exception {
+        ExecutorService pool = switch (executorType) {
+            case "single thread" -> Executors.newSingleThreadExecutor();
+            case "blocking deque" -> new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new LinkedBlockingDeque<>());
+            case "transfer queue" -> new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new LinkedTransferQueue<>());
+            default -> Executors.newFixedThreadPool(1);
+        };
+        Executor delegate = switch (executorType) {
+            case "method reference" -> pool::execute;
+            case "unconfigurable" -> Executors.unconfigurableExecutorService(pool);
+            default -> pool;
+        };
+        var adapter = new TaskExecutorAdapter(delegate);
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try {
+            pool.execute(() -> {
+                started.countDown();
+                awaitLatch(release);
+            });
+            awaitLatch(started);
+            setRequest();
+            var direct = new CompletableFuture<String>();
+            adapter.execute(new ComparableCommand(() -> direct.complete(marker())));
+            adapter.setTaskDecorator(ComparableCommand::new);
+            var decorated = new CompletableFuture<String>();
+            adapter.execute(() -> decorated.complete(marker()));
+            release.countDown();
+            assertEquals(MARKER, await(direct));
+            assertEquals(MARKER, await(decorated));
+        } finally {
+            release.countDown();
+            pool.shutdown();
+        }
+    }
+
+    @Test
+    void failedAdapterDispatchDoesNotLeakComparableCommandContext() throws Exception {
+        var pool = Executors.newFixedThreadPool(1);
+        var adapter = new TaskExecutorAdapter(command -> {
+            throw new IllegalStateException("dispatch failed");
+        });
+        try {
+            await(pool.submit(() -> {}));
+            setRequest();
+            var observed = new CompletableFuture<String>();
+            var command = new ComparableCommand(() -> observed.complete(marker()));
+            assertThrows(IllegalStateException.class, () -> adapter.execute(command));
+            Context.reset();
+            pool.execute(command);
+            assertNull(await(observed));
+        } finally {
+            pool.shutdown();
+        }
+    }
+
+    private record ComparableCommand(Runnable task, int priority) implements Runnable, Comparable<ComparableCommand> {
+        ComparableCommand(Runnable task) {
+            this(task, 0);
+        }
+
+        @Override
+        public void run() {
+            task.run();
+        }
+
+        @Override
+        public int compareTo(ComparableCommand other) {
+            return Integer.compare(priority, other.priority);
         }
     }
 
