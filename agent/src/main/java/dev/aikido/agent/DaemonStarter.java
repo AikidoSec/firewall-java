@@ -34,14 +34,15 @@ public final class DaemonStarter {
     }
 
     private static DAEMON_MODE getDaemonMode(String agentArgs) {
-        if (parseAgentArgs(agentArgs).containsKey("mode")) {
-            String mode = parseAgentArgs(agentArgs).get("mode");
-            if (mode.equals("daemon-disabled")) {
-                // Background process is disabled, return :
-                logger.info("Running with background process disabled (mode: daemon-disabled)");
-                return DAEMON_MODE.DAEMON_DISABLED;
-            }
+        if (!isDaemonEnabled(agentArgs)) {
+            // Background process is disabled, return :
+            logger.info("Running with background process disabled (mode: daemon-disabled)");
+            return DAEMON_MODE.DAEMON_DISABLED;
         }
         return DAEMON_MODE.DAEMON_ENABLED;
+    }
+
+    static boolean isDaemonEnabled(String agentArgs) {
+        return !"daemon-disabled".equals(parseAgentArgs(agentArgs).get("mode"));
     }
 }

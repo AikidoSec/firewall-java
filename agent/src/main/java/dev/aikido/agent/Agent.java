@@ -65,7 +65,10 @@ public class Agent {
         }
         logger.info("Zen by Aikido v%s starting.", Config.pkgVersion);
         setAikidoSysProperties();
-        PackageObserver.install(inst);
+        if (DaemonStarter.isDaemonEnabled(agentArgs)) {
+            // Packages are only reported through heartbeats, which need the background process.
+            PackageObserver.install(inst);
+        }
 
         // Load the zen-internals WASM module.
         initialize();
