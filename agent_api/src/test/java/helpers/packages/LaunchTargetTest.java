@@ -1,5 +1,6 @@
 package helpers.packages;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -9,6 +10,10 @@ import dev.aikido.agent_api.helpers.packages.LaunchTarget;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junitpioneer.jupiter.SetSystemProperty;
 
 class LaunchTargetTest {
     @Test
@@ -16,20 +21,30 @@ class LaunchTargetTest {
         Path directory = Path.of("/srv/app");
         LaunchTarget target = LaunchTarget.parse("build/libs/demo.jar --server.port=8080", directory.toString());
 
-        String key = JarPackageScanner.getJarLocationKey("file:/srv/app/build/libs/demo.jar");
-        assertTrue(target.isMainJar(key, "org/springframework/boot/loader/launch/JarLauncher"));
-        assertFalse(target.isMainJar(JarPackageScanner.getJarLocationKey("file:/srv/app/lib/other.jar"), "x/Y"));
+        assertEquals(JarPackageScanner.getJarLocationKey("file:/srv/app/build/libs/demo.jar"), target.jarKey());
+        assertNull(target.mainClass());
     }
 
-    @Test
-    void detectsJarWithSpacesInPathWhenItExists() throws Exception {
-        Path directory = Files.createTempDirectory("aikido launch");
-        Path jar = Files.createFile(directory.resolve("my app.jar"));
+    @ParameterizedTest
+    @ValueSource(strings = {"app blue.jar", "app.jar blue.jar"})
+    void detectsJarWithSpacesInPathWhenItExists(String filename, @TempDir Path directory) throws Exception {
+        // Make the shorter prefix a real dependency so existence alone can't disambiguate it.
+        Files.createFile(directory.resolve("app.jar"));
+        Path jar = Files.createFile(directory.resolve(filename));
 
         LaunchTarget target = LaunchTarget.parse(jar + " --flag", null);
 
-        assertTrue(
-                target.isMainJar(JarPackageScanner.getJarLocationKey(jar.toUri().toString()), "x/Y"));
+        assertEquals(JarPackageScanner.getJarLocationKey(jar.toUri().toString()), target.jarKey());
+    }
+
+    @Test
+    @SetSystemProperty(key = "sun.java.command", value = "app.jar blue.jar --flag")
+    @SetSystemProperty(key = "java.class.path", value = "app.jar blue.jar")
+    void usesExactLauncherClasspathForJarPathsWithSpaces() {
+        LaunchTarget target = LaunchTarget.fromSystemProperties();
+
+        String jar = Path.of("app.jar blue.jar").toUri().toString();
+        assertEquals(JarPackageScanner.getJarLocationKey(jar), target.jarKey());
     }
 
     @Test
@@ -37,15 +52,22 @@ class LaunchTargetTest {
         LaunchTarget target = LaunchTarget.parse("com.acme.Main --config=settings.jar", "/srv/app");
 
         assertNull(target.jarKey());
-        assertTrue(target.isMainJar("/srv/app/app.jar", "com/acme/Main"));
-        assertTrue(target.isMainJar("/srv/app/app.jar", "com.acme.Main"));
-        assertFalse(target.isMainJar("/srv/app/lib.jar", "com/acme/Other"));
+        assertTrue(target.isMainClass("com/acme/Main"));
+        assertTrue(target.isMainClass("com.acme.Main"));
+        assertFalse(target.isMainClass("com/acme/Other"));
+    }
+
+    @Test
+    void detectsMainClassFromModuleCommand() {
+        LaunchTarget target = LaunchTarget.parse("app.module/com.acme.Main --flag", "/srv/app");
+
+        assertTrue(target.isMainClass("com/acme/Main"));
     }
 
     @Test
     void handlesMissingCommand() {
         LaunchTarget target = LaunchTarget.parse(null, null);
 
-        assertFalse(target.isMainJar("/srv/app/app.jar", "com/acme/Main"));
+        assertFalse(target.isMainClass("com/acme/Main"));
     }
 }

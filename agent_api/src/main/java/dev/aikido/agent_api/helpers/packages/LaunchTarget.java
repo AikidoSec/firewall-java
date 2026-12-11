@@ -12,10 +12,17 @@ public record LaunchTarget(String jarKey, String mainClass) {
     private static final LaunchTarget NONE = new LaunchTarget(null, null);
 
     public static LaunchTarget fromSystemProperties() {
-        return parse(System.getProperty("sun.java.command"), System.getProperty("user.dir"));
+        return parse(
+                System.getProperty("sun.java.command"),
+                System.getProperty("user.dir"),
+                System.getProperty("java.class.path"));
     }
 
     public static LaunchTarget parse(String command, String workingDirectory) {
+        return parse(command, workingDirectory, null);
+    }
+
+    static LaunchTarget parse(String command, String workingDirectory, String classPath) {
         if (command == null || command.isBlank()) {
             return NONE;
         }
@@ -23,21 +30,34 @@ public record LaunchTarget(String jarKey, String mainClass) {
         int firstSpace = trimmed.indexOf(' ');
         String firstToken = firstSpace < 0 ? trimmed : trimmed.substring(0, firstSpace);
         try {
+            // With -jar the launcher sets the classpath to the exact JAR path, without arguments.
+            if (classPath != null && classPath.toLowerCase(Locale.ROOT).endsWith(".jar")) {
+                if (trimmed.equals(classPath) || trimmed.startsWith(classPath + " ")) {
+                    return fromJar(resolve(classPath, workingDirectory));
+                }
+            }
+            // sun.java.command doesn't quote the path. Prefer an existing full path
+            // over a shorter prefix that also happens to end in .jar.
+            for (int end = trimmed.length();
+                    firstSpace >= 0 && end > firstSpace;
+                    end = trimmed.lastIndexOf(' ', end - 1)) {
+                if (trimmed.regionMatches(true, end - 4, ".jar", 0, 4)) {
+                    Path jar = resolve(trimmed.substring(0, end), workingDirectory);
+                    if (Files.isRegularFile(jar)) {
+                        return fromJar(jar);
+                    }
+                }
+            }
             if (firstToken.toLowerCase(Locale.ROOT).endsWith(".jar")) {
                 return fromJar(resolve(firstToken, workingDirectory));
             }
-            // A jar path with spaces gets split up; only accept it if the file actually exists.
-            int jarEnd = findJarEnd(trimmed);
-            if (jarEnd > firstSpace && firstSpace > 0) {
-                Path jar = resolve(trimmed.substring(0, jarEnd), workingDirectory);
-                if (Files.isRegularFile(jar)) {
-                    return fromJar(jar);
-                }
-            }
         } catch (RuntimeException ignored) {
+            // An invalid path must not interfere with application startup.
             return NONE;
         }
-        return new LaunchTarget(null, firstToken.replace('.', '/'));
+        // A module launch can prefix the class name with the module name.
+        String mainClass = firstToken.substring(firstToken.lastIndexOf('/') + 1).replace('.', '/');
+        return new LaunchTarget(null, mainClass);
     }
 
     private static LaunchTarget fromJar(Path jar) {
@@ -52,23 +72,7 @@ public record LaunchTarget(String jarKey, String mainClass) {
         return jar;
     }
 
-    public boolean isMainJar(String locationKey, String className) {
-        if (jarKey != null) {
-            return jarKey.equals(locationKey);
-        }
+    public boolean isMainClass(String className) {
         return mainClass != null && className != null && mainClass.equals(className.replace('.', '/'));
-    }
-
-    private static int findJarEnd(String command) {
-        String lowerCase = command.toLowerCase(Locale.ROOT);
-        int index = lowerCase.indexOf(".jar");
-        while (index >= 0) {
-            int end = index + 4;
-            if (end == command.length() || command.charAt(end) == ' ') {
-                return end;
-            }
-            index = lowerCase.indexOf(".jar", end);
-        }
-        return -1;
     }
 }
