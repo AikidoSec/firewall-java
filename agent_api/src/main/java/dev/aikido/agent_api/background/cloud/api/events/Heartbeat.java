@@ -6,6 +6,7 @@ import static dev.aikido.agent_api.helpers.UnixTimeMS.getUnixTimeMS;
 import dev.aikido.agent_api.background.cloud.GetManagerInfo;
 import dev.aikido.agent_api.context.User;
 import dev.aikido.agent_api.storage.Hostnames;
+import dev.aikido.agent_api.storage.JavaArtifact;
 import dev.aikido.agent_api.storage.RuntimePackage;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.routes.RouteEntry;
@@ -24,6 +25,7 @@ public final class Heartbeat {
             RouteEntry[] routes,
             List<User> users,
             List<RuntimePackage> packages,
+            List<JavaArtifact> javaArtifacts,
             boolean middlewareInstalled)
             implements APIEvent {}
 
@@ -32,11 +34,21 @@ public final class Heartbeat {
             Hostnames.HostnameEntry[] hostnames,
             RouteEntry[] routes,
             List<User> users,
-            List<RuntimePackage> packages) {
+            List<RuntimePackage> packages,
+            List<JavaArtifact> javaArtifacts) {
         long time = getUnixTimeMS(); // Get current time
         GetManagerInfo.ManagerInfo agent = getManagerInfo();
         boolean middlewareInstalled = ServiceConfigStore.getConfig().isMiddlewareInstalled();
         return new HeartbeatEvent(
-                "heartbeat", agent, time, stats, hostnames, routes, users, packages, middlewareInstalled);
+                "heartbeat",
+                agent,
+                time,
+                stats,
+                hostnames,
+                routes,
+                users,
+                packages,
+                javaArtifacts,
+                middlewareInstalled);
     }
 }

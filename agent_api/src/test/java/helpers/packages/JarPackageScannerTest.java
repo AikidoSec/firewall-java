@@ -9,6 +9,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
@@ -20,6 +22,51 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 class JarPackageScannerTest {
+    @ParameterizedTest
+    @CsvSource({"false", "true"})
+    void hashesExactJarBytesWhenCoordinatesAreMissing(boolean nested, @TempDir Path tempDir) throws Exception {
+        Path jar = tempDir.resolve("demo.jar");
+        try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(jar))) {
+            output.putNextEntry(new JarEntry("org/example/Demo.class"));
+            output.write(new byte[] {1, 2, 3});
+            output.setComment("archive comment");
+        }
+
+        String location = jar.toUri().toString();
+        if (nested) {
+            Path outer = tempDir.resolve("app.jar");
+            try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(outer))) {
+                output.putNextEntry(new JarEntry("BOOT-INF/lib/demo.jar"));
+                Files.copy(jar, output);
+            }
+            location = "jar:nested:" + outer.toUri().getRawPath() + "/!BOOT-INF/lib/demo.jar!/";
+        }
+
+        var result = JarPackageScanner.scan(location, 123L);
+        assertEquals(List.of(), result.packages());
+        byte[] hash = MessageDigest.getInstance("SHA-1").digest(Files.readAllBytes(jar));
+        assertEquals(HexFormat.of().formatHex(hash), result.sha1());
+    }
+
+    @Test
+    void readsAllMavenCoordinatesFromFlattenedUberJarWithoutHashingIt(@TempDir Path tempDir) throws IOException {
+        Path jar = tempDir.resolve("uber.jar");
+        try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(jar))) {
+            output.putNextEntry(new JarEntry("META-INF/maven/org.example/first/pom.properties"));
+            output.write("groupId=org.example\nartifactId=first\nversion=1.0.0\n".getBytes(StandardCharsets.UTF_8));
+            output.putNextEntry(new JarEntry("META-INF/maven/org.example/second/pom.properties"));
+            output.write("groupId=org.example\nartifactId=second\nversion=2.0.0\n".getBytes(StandardCharsets.UTF_8));
+        }
+
+        var result = JarPackageScanner.scan(jar.toUri().toString(), 123L);
+        assertEquals(
+                List.of(
+                        new RuntimePackage("org.example:first", "1.0.0", 123L),
+                        new RuntimePackage("org.example:second", "2.0.0", 123L)),
+                result.packages());
+        assertNull(result.sha1());
+    }
+
     @Test
     void readsMavenCoordinates() throws IOException {
         Path jar = Files.createTempFile("aikido-package", ".jar");
@@ -29,10 +76,54 @@ class JarPackageScannerTest {
         }
 
         List<RuntimePackage> packages =
-                JarPackageScanner.findMavenPackages(jar.toUri().toString(), 123L);
+                JarPackageScanner.scan(jar.toUri().toString(), 123L).packages();
 
         assertEquals(List.of(new RuntimePackage("org.example:demo", "1.2.3", 123L)), packages);
         Files.deleteIfExists(jar);
+    }
+
+    @Test
+    void skipsTheAppsOwnDescriptorInThePlainMainJar(@TempDir Path tempDir) throws IOException {
+        Path jar = tempDir.resolve("my-app-0.0.1.jar");
+        try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(jar))) {
+            output.putNextEntry(new JarEntry("META-INF/maven/com.acme/my-app/pom.properties"));
+            output.write("groupId=com.acme\nartifactId=my-app\nversion=0.0.1\n".getBytes(StandardCharsets.UTF_8));
+            output.putNextEntry(new JarEntry("com/acme/App.class"));
+            output.write(new byte[] {0});
+        }
+
+        String url = jar.toUri().toString();
+        var result = JarPackageScanner.scan(url, 123L, true);
+        assertEquals(List.of(), result.packages());
+        assertNull(result.sha1());
+        // The same jar as a regular dependency is still reported.
+        assertEquals(
+                List.of(new RuntimePackage("com.acme:my-app", "0.0.1", 123L)),
+                JarPackageScanner.scan(url, 123L).packages());
+
+        Path renamedJar = Files.move(jar, tempDir.resolve("app.jar"));
+        var renamed = JarPackageScanner.scan(renamedJar.toUri().toString(), 123L, true);
+        assertEquals(List.of(new RuntimePackage("com.acme:my-app", "0.0.1", 123L)), renamed.packages());
+        assertNull(renamed.sha1());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false", "true"})
+    void keepsShadedDependencyInMainJar(boolean appHasDescriptor, @TempDir Path tempDir) throws IOException {
+        Path jar = tempDir.resolve("my-app-0.0.1.jar");
+        try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(jar))) {
+            if (appHasDescriptor) {
+                output.putNextEntry(new JarEntry("META-INF/maven/com.acme/my-app/pom.properties"));
+                output.write("groupId=com.acme\nartifactId=my-app\nversion=0.0.1\n".getBytes(StandardCharsets.UTF_8));
+            }
+            output.putNextEntry(new JarEntry("META-INF/maven/org.example/demo/pom.properties"));
+            output.write("groupId=org.example\nartifactId=demo\nversion=1.2.3\n".getBytes(StandardCharsets.UTF_8));
+        }
+
+        var result = JarPackageScanner.scan(jar.toUri().toString(), 123L, true);
+
+        assertEquals(List.of(new RuntimePackage("org.example:demo", "1.2.3", 123L)), result.packages());
+        assertNull(result.sha1());
     }
 
     @Test
@@ -50,9 +141,10 @@ class JarPackageScannerTest {
         }
 
         String codeSourceUrl = "jar:nested:" + outerJar.toUri().getRawPath() + "/!BOOT-INF/lib/demo.jar!/";
-        List<RuntimePackage> packages = JarPackageScanner.findMavenPackages(codeSourceUrl, 123L);
+        var result = JarPackageScanner.scan(codeSourceUrl, 123L, true);
 
-        assertEquals(List.of(new RuntimePackage("org.example:demo", "1.2.3", 123L)), packages);
+        assertEquals(List.of(new RuntimePackage("org.example:demo", "1.2.3", 123L)), result.packages());
+        assertNull(result.sha1());
         Files.deleteIfExists(nestedJar);
         Files.deleteIfExists(outerJar);
     }
@@ -62,7 +154,8 @@ class JarPackageScannerTest {
         Path outerJar = createSpringBootJar();
 
         String codeSourceUrl = "jar:" + outerJar.toUri() + "!/BOOT-INF/lib/demo.jar!/";
-        List<RuntimePackage> packages = JarPackageScanner.findMavenPackages(codeSourceUrl, 123L);
+        List<RuntimePackage> packages =
+                JarPackageScanner.scan(codeSourceUrl, 123L).packages();
 
         assertEquals(List.of(new RuntimePackage("org.example:demo", "1.2.3", 123L)), packages);
         Files.deleteIfExists(outerJar);
@@ -76,7 +169,9 @@ class JarPackageScannerTest {
                 "jar:nested:" + outerJar.toUri().getRawPath() + "/!BOOT-INF/classes/!/",
                 "jar:" + outerJar.toUri() + "!/BOOT-INF/classes!/");
         for (String codeSourceUrl : codeSourceUrls) {
-            assertEquals(List.of(), JarPackageScanner.findMavenPackages(codeSourceUrl, 123L), codeSourceUrl);
+            var result = JarPackageScanner.scan(codeSourceUrl, 123L);
+            assertEquals(List.of(), result.packages(), codeSourceUrl);
+            assertNull(result.sha1(), codeSourceUrl);
             assertNull(JarPackageScanner.getJarLocationKey(codeSourceUrl), codeSourceUrl);
         }
         Files.deleteIfExists(outerJar);
@@ -86,9 +181,9 @@ class JarPackageScannerTest {
     void ignoresMavenMetadataInTheRootOfAnExecutableSpringBootJar() throws IOException {
         Path outerJar = createSpringBootJar();
         try {
-            assertEquals(
-                    List.of(),
-                    JarPackageScanner.findMavenPackages(outerJar.toUri().toString(), 123L));
+            var result = JarPackageScanner.scan(outerJar.toUri().toString(), 123L);
+            assertEquals(List.of(), result.packages());
+            assertNull(result.sha1());
         } finally {
             Files.deleteIfExists(outerJar);
         }
@@ -110,7 +205,7 @@ class JarPackageScannerTest {
         String url = "jar:nested:" + rawPath + "/!" + entryName.replace("!", "%21") + "!/";
         assertEquals(
                 List.of(new RuntimePackage("org.example:demo", "1.2.3", 123L)),
-                JarPackageScanner.findMavenPackages(url, 123L));
+                JarPackageScanner.scan(url, 123L).packages());
     }
 
     @Test
@@ -119,13 +214,14 @@ class JarPackageScannerTest {
         Path jar = writeMavenJar(directory.resolve("demo.jar"), "1.2.3");
         assertEquals(
                 List.of(new RuntimePackage("org.example:demo", "1.2.3", 123L)),
-                JarPackageScanner.findMavenPackages(jar.toUri().toString(), 123L));
+                JarPackageScanner.scan(jar.toUri().toString(), 123L).packages());
     }
 
     @Test
     void skipsVersionsExceedingTheBackendUtf8Limit(@TempDir Path tempDir) throws IOException {
         Path jar = writeMavenJar(tempDir.resolve("demo.jar"), "\\u00E9".repeat(128));
-        assertEquals(List.of(), JarPackageScanner.findMavenPackages(jar.toUri().toString(), 123L));
+        assertEquals(
+                List.of(), JarPackageScanner.scan(jar.toUri().toString(), 123L).packages());
     }
 
     private static Path writeMavenJar(Path jar, String version) throws IOException {
@@ -145,7 +241,8 @@ class JarPackageScannerTest {
             output.write("groupId=org.example\nartifactId=demo\nversion=1.2.3\n".getBytes(StandardCharsets.UTF_8));
         }
 
-        List<RuntimePackage> packages = JarPackageScanner.findMavenPackages("jar:" + jar.toUri() + "!/", 123L);
+        List<RuntimePackage> packages =
+                JarPackageScanner.scan("jar:" + jar.toUri() + "!/", 123L).packages();
 
         assertEquals(List.of(new RuntimePackage("org.example:demo", "1.2.3", 123L)), packages);
         Files.deleteIfExists(jar);
@@ -181,7 +278,7 @@ class JarPackageScannerTest {
         try (JarOutputStream ignored = new JarOutputStream(Files.newOutputStream(jar), manifest)) {}
 
         List<RuntimePackage> packages =
-                JarPackageScanner.findMavenPackages(jar.toUri().toString(), 456L);
+                JarPackageScanner.scan(jar.toUri().toString(), 456L).packages();
 
         assertEquals(List.of(), packages);
         Files.deleteIfExists(jar);
@@ -196,7 +293,7 @@ class JarPackageScannerTest {
         }
 
         List<RuntimePackage> packages =
-                JarPackageScanner.findMavenPackages(jar.toUri().toString(), 123L);
+                JarPackageScanner.scan(jar.toUri().toString(), 123L).packages();
 
         assertEquals(List.of(), packages);
         Files.deleteIfExists(jar);
@@ -212,7 +309,7 @@ class JarPackageScannerTest {
         }
 
         List<RuntimePackage> packages =
-                JarPackageScanner.findMavenPackages(jar.toUri().toString(), 123L);
+                JarPackageScanner.scan(jar.toUri().toString(), 123L).packages();
 
         assertEquals(List.of(), packages);
         Files.deleteIfExists(jar);

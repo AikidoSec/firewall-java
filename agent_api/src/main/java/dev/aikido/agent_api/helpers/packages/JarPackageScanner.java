@@ -1,16 +1,21 @@
 package dev.aikido.agent_api.helpers.packages;
 
+import dev.aikido.agent_api.helpers.Hashing;
 import dev.aikido.agent_api.storage.RuntimePackage;
 import dev.aikido.agent_api.storage.RuntimePackagesStore;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.DigestInputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -26,30 +31,54 @@ public final class JarPackageScanner {
     private static final int MAX_METADATA_BYTES = 1024 * 1024;
     private static final int MAX_COORDINATE_BYTES = 255;
     private static final Pattern MAVEN_PACKAGE_NAME = Pattern.compile("[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+");
+    private static final JarScanResult EMPTY_RESULT = new JarScanResult(List.of(), null);
 
     private JarPackageScanner() {}
 
-    public static List<RuntimePackage> findMavenPackages(String classResourceUrl, long requiredAt) {
+    public static JarScanResult scan(String classResourceUrl, long requiredAt) {
+        return scan(classResourceUrl, requiredAt, false);
+    }
+
+    public static JarScanResult scan(String classResourceUrl, long requiredAt, boolean mainJar) {
+        return scan(classResourceUrl, requiredAt, mainJar, null);
+    }
+
+    static JarScanResult scan(String classResourceUrl, long requiredAt, String launchJarKey) {
+        return scan(classResourceUrl, requiredAt, false, launchJarKey);
+    }
+
+    private static JarScanResult scan(String classResourceUrl, long requiredAt, boolean mainJar, String launchJarKey) {
         try {
             JarLocation location = JarLocation.parse(classResourceUrl);
             if (location == null) {
-                return List.of();
+                return EMPTY_RESULT;
             }
             try (JarFile outerJar = new JarFile(location.outerJar().toFile(), false)) {
                 if (location.nestedEntry() == null) {
-                    return findMavenPackages(outerJar, requiredAt);
+                    return scanOuterJar(
+                            outerJar, location.outerJar(), requiredAt, mainJar || location.isSameJar(launchJarKey));
                 }
                 JarEntry nestedJar = outerJar.getJarEntry(location.nestedEntry());
-                if (nestedJar == null) {
-                    return List.of();
+                if (nestedJar == null || nestedJar.isDirectory()) {
+                    return EMPTY_RESULT;
                 }
-                try (InputStream input = new BufferedInputStream(outerJar.getInputStream(nestedJar))) {
-                    return findMavenPackages(input, requiredAt);
+                try (var input = new BufferedInputStream(outerJar.getInputStream(nestedJar))) {
+                    return scanNestedJar(input, requiredAt);
                 }
             }
         } catch (IOException | RuntimeException ignored) {
-            return List.of();
+            return EMPTY_RESULT;
         }
+    }
+
+    public record JarScanResult(List<RuntimePackage> packages, String sha1) {}
+
+    static boolean isLaunchJar(String classResourceUrl, String launchJarKey) {
+        if (launchJarKey == null) {
+            return false;
+        }
+        JarLocation location = JarLocation.parse(classResourceUrl);
+        return location != null && location.nestedEntry() == null && location.isSameJar(launchJarKey);
     }
 
     public static String getJarLocationKey(String classResourceUrl) {
@@ -64,12 +93,13 @@ public final class JarPackageScanner {
         }
     }
 
-    private static List<RuntimePackage> findMavenPackages(JarFile jar, long requiredAt) throws IOException {
+    private static JarScanResult scanOuterJar(JarFile jar, Path path, long requiredAt, boolean mainJar)
+            throws IOException {
         var manifest = jar.getManifest();
         Attributes attributes = manifest == null ? null : manifest.getMainAttributes();
         if (attributes != null && attributes.getValue("Spring-Boot-Classes") != null) {
             // The launcher is loaded from the outer archive, whose Maven metadata describes the app itself.
-            return List.of();
+            return EMPTY_RESULT;
         }
 
         Map<String, RuntimePackage> packages = new LinkedHashMap<>();
@@ -80,55 +110,101 @@ public final class JarPackageScanner {
             // App layout markers can appear after the metadata entries. Keep checking after
             // the cap so we don't report the application's own coordinates as dependencies.
             if (name.startsWith("BOOT-INF/") || name.startsWith("WEB-INF/classes/")) {
-                return List.of();
+                return EMPTY_RESULT;
             }
             if (packages.size() >= RuntimePackagesStore.MAX_PACKAGES || entry.isDirectory() || !isPomProperties(name)) {
                 continue;
             }
             try (InputStream input = jar.getInputStream(entry)) {
-                addMavenPackage(input, requiredAt, packages);
+                RuntimePackage pkg = readMavenPackage(input, requiredAt);
+                if (pkg == null) {
+                    continue;
+                }
+                if (mainJar && matchesMavenJarName(path, pkg)) {
+                    continue;
+                }
+                addMavenPackage(packages, pkg);
             }
         }
-        return new ArrayList<>(packages.values());
+        if (!packages.isEmpty()) {
+            return new JarScanResult(new ArrayList<>(packages.values()), null);
+        }
+        if (mainJar) {
+            return EMPTY_RESULT;
+        }
+        if (!JarLocation.hasExtension(path.getFileName().toString(), ".jar")) {
+            return EMPTY_RESULT;
+        }
+        try (InputStream input = Files.newInputStream(path)) {
+            return new JarScanResult(List.of(), Hashing.sha1(input));
+        }
     }
 
-    private static List<RuntimePackage> findMavenPackages(InputStream input, long requiredAt) throws IOException {
-        Map<String, RuntimePackage> packages = new LinkedHashMap<>();
+    private static boolean matchesMavenJarName(Path path, RuntimePackage pkg) {
+        // A shaded JAR can contain only a dependency's descriptor. Match the conventional
+        // Maven filename before treating a descriptor as belonging to the application.
+        String artifactId = pkg.name().substring(pkg.name().indexOf(':') + 1);
+        return path.getFileName().toString().equals(artifactId + "-" + pkg.version() + ".jar");
+    }
 
-        try (JarInputStream jar = new JarInputStream(input, false)) {
+    private static JarScanResult scanNestedJar(BufferedInputStream input, long requiredAt) throws IOException {
+        input.mark(Integer.BYTES);
+        byte[] signature = input.readNBytes(Integer.BYTES);
+        input.reset();
+        // A nested entry must start with a ZIP local header or the end record of an empty ZIP.
+        if (!Arrays.equals(signature, new byte[] {'P', 'K', 3, 4})
+                && !Arrays.equals(signature, new byte[] {'P', 'K', 5, 6})) {
+            return EMPTY_RESULT;
+        }
+
+        Map<String, RuntimePackage> packages = new LinkedHashMap<>();
+        var digest = Hashing.sha1Digest();
+        var digestInput = new DigestInputStream(input, digest);
+        try (JarInputStream jar = new JarInputStream(digestInput, false)) {
             JarEntry entry;
             while (packages.size() < RuntimePackagesStore.MAX_PACKAGES && (entry = jar.getNextJarEntry()) != null) {
                 if (entry.isDirectory() || !isPomProperties(entry.getName())) {
                     continue;
                 }
-                addMavenPackage(jar, requiredAt, packages);
+                RuntimePackage pkg = readMavenPackage(jar, requiredAt);
+                if (pkg != null) {
+                    addMavenPackage(packages, pkg);
+                }
             }
+            if (!packages.isEmpty()) {
+                return new JarScanResult(new ArrayList<>(packages.values()), null);
+            }
+            // JarInputStream stops at the central directory; hash the rest of the original archive too.
+            digestInput.transferTo(OutputStream.nullOutputStream());
+            return new JarScanResult(List.of(), Hashing.toHex(digest.digest()));
         }
-
-        return new ArrayList<>(packages.values());
     }
 
     private static boolean isPomProperties(String name) {
         return name.startsWith("META-INF/maven/") && name.endsWith("/pom.properties");
     }
 
-    private static void addMavenPackage(InputStream input, long requiredAt, Map<String, RuntimePackage> packages)
-            throws IOException {
+    private static void addMavenPackage(Map<String, RuntimePackage> packages, RuntimePackage pkg) {
+        packages.putIfAbsent(pkg.name() + '\0' + pkg.version(), pkg);
+    }
+
+    private static RuntimePackage readMavenPackage(InputStream input, long requiredAt) throws IOException {
         byte[] metadata = input.readNBytes(MAX_METADATA_BYTES + 1);
         if (metadata.length > MAX_METADATA_BYTES) {
-            return;
+            return null;
         }
         Properties properties = new Properties();
         try {
             properties.load(new ByteArrayInputStream(metadata));
         } catch (IllegalArgumentException ignored) {
-            return;
+            // Invalid property escapes make this descriptor unusable.
+            return null;
         }
         String groupId = clean(properties.getProperty("groupId"));
         String artifactId = clean(properties.getProperty("artifactId"));
         String version = clean(properties.getProperty("version"));
         if (groupId == null || artifactId == null || version == null) {
-            return;
+            return null;
         }
         String packageName = groupId + ":" + artifactId;
         if (packageName.length() > MAX_COORDINATE_BYTES
@@ -136,9 +212,9 @@ public final class JarPackageScanner {
                 || version.length() > MAX_COORDINATE_BYTES
                 || version.indexOf('\0') >= 0
                 || version.getBytes(StandardCharsets.UTF_8).length > MAX_COORDINATE_BYTES) {
-            return;
+            return null;
         }
-        packages.putIfAbsent(packageName + '\0' + version, new RuntimePackage(packageName, version, requiredAt));
+        return new RuntimePackage(packageName, version, requiredAt);
     }
 
     private static String clean(String value) {
@@ -149,6 +225,21 @@ public final class JarPackageScanner {
     }
 
     private record JarLocation(Path outerJar, String nestedEntry) {
+        private boolean isSameJar(String launchJarKey) {
+            if (launchJarKey == null) {
+                return false;
+            }
+            if (getKey().equals(launchJarKey)) {
+                return true;
+            }
+            try {
+                return Files.isSameFile(outerJar, Path.of(launchJarKey));
+            } catch (IOException | RuntimeException ignored) {
+                // File identity may be unavailable for a removed or inaccessible launch path.
+                return false;
+            }
+        }
+
         private static JarLocation parse(String url) {
             if (url == null) {
                 return null;

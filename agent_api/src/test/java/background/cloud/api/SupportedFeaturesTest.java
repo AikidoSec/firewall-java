@@ -18,8 +18,8 @@ class SupportedFeaturesTest {
     void reportsCapabilitiesOnlyAtTheTopLevelOfTheStartedEvent() {
         Gson gson = new Gson();
         JsonObject started = gson.toJsonTree(Started.get()).getAsJsonObject();
-        JsonObject heartbeat = gson.toJsonTree(
-                        Heartbeat.get(null, new Hostnames.HostnameEntry[0], new RouteEntry[0], List.of(), List.of()))
+        JsonObject heartbeat = gson.toJsonTree(Heartbeat.get(
+                        null, new Hostnames.HostnameEntry[0], new RouteEntry[0], List.of(), List.of(), List.of()))
                 .getAsJsonObject();
 
         assertEquals("started", started.get("type").getAsString());
