@@ -19,7 +19,7 @@ public class RuntimePackagesStoreTest {
     @AfterEach
     public void tearDown() {
         List<RuntimePackage> batch;
-        while (!(batch = RuntimePackagesStore.getPackagesAsList()).isEmpty()) {
+        while (!(batch = RuntimePackagesStore.nextBatch()).isEmpty()) {
             RuntimePackagesStore.acknowledge(batch);
         }
     }
@@ -35,7 +35,7 @@ public class RuntimePackagesStoreTest {
         assertEquals(Set.of(
                 new RuntimePackage("org.example:demo", "1.0.0", 1L),
                 new RuntimePackage("org.example:demo", "2.0.0", 3L)
-        ), new HashSet<>(RuntimePackagesStore.getPackagesAsList()));
+        ), new HashSet<>(RuntimePackagesStore.nextBatch()));
     }
 
     @Test
@@ -46,11 +46,11 @@ public class RuntimePackagesStoreTest {
         }
 
         RuntimePackagesStore.addAll(packages);
-        assertEquals(5000, RuntimePackagesStore.getPackagesAsList().size());
+        assertEquals(5000, RuntimePackagesStore.nextBatch().size());
 
-        RuntimePackagesStore.acknowledge(RuntimePackagesStore.getPackagesAsList());
+        RuntimePackagesStore.acknowledge(RuntimePackagesStore.nextBatch());
         RuntimePackagesStore.addAll(List.of(new RuntimePackage("org.example:after-clear", "1.0.0", 2L)));
-        assertEquals(1, RuntimePackagesStore.getPackagesAsList().size());
+        assertEquals(1, RuntimePackagesStore.nextBatch().size());
     }
 
     @Test
@@ -64,7 +64,7 @@ public class RuntimePackagesStoreTest {
         List<RuntimePackage> reported = new ArrayList<>();
         Gson gson = new Gson();
         while (reported.size() < packages.size()) {
-            List<RuntimePackage> batch = RuntimePackagesStore.getPackagesAsList();
+            List<RuntimePackage> batch = RuntimePackagesStore.nextBatch();
             assertTrue(!batch.isEmpty() && batch.size() < packages.size());
             assertTrue(gson.toJson(batch).getBytes(StandardCharsets.UTF_8).length <= 2 * 1024 * 1024);
             reported.addAll(batch);

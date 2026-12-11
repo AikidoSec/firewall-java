@@ -96,7 +96,7 @@ class JarPackageScannerTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"app.jar, BOOT-INF/lib/demo.jar", "app.war, WEB-INF/lib/demo.jar"})
+    @CsvSource({"app.jar, BOOT-INF/lib/demo!+.jar", "app.war, WEB-INF/lib/demo!+.jar"})
     void readsNestedDependenciesFromEncodedPaths(String archiveName, String entryName, @TempDir Path tempDir)
             throws IOException {
         Path directory = Files.createDirectory(tempDir.resolve("release café!"));
@@ -108,7 +108,7 @@ class JarPackageScannerTest {
         }
 
         String rawPath = archive.toUri().getRawPath().replace("!", "%21");
-        String url = "jar:nested:" + rawPath + "/!" + entryName + "!/";
+        String url = "jar:nested:" + rawPath + "/!" + entryName.replace("!", "%21") + "!/";
         assertEquals(List.of(new RuntimePackage("org.example:demo", "1.2.3", 123L)),
                 JarPackageScanner.findMavenPackages(url, 123L));
     }

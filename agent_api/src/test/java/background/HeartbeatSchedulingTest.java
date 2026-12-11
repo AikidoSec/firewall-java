@@ -130,9 +130,9 @@ class HeartbeatSchedulingTest {
             for (HeartbeatEvent heartbeat : heartbeats.getAllValues()) {
                 assertEquals(List.of(initial), heartbeat.packages());
             }
-            assertEquals(List.of(discoveredWhileSending), RuntimePackagesStore.getPackagesAsList());
+            assertEquals(List.of(discoveredWhileSending), RuntimePackagesStore.nextBatch());
         } finally {
-            RuntimePackagesStore.acknowledge(RuntimePackagesStore.getPackagesAsList());
+            RuntimePackagesStore.acknowledge(RuntimePackagesStore.nextBatch());
         }
     }
 

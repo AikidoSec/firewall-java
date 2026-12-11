@@ -23,7 +23,11 @@ public final class DaemonStarter {
             logger.info("Failed to start background process due to an invalid token");
             return;
         }
-        PackageObserver.install(instrumentation);
+        try {
+            PackageObserver.install(instrumentation);
+        } catch (Throwable failure) {
+            logger.warn("Could not install runtime package observer: %s", failure.toString());
+        }
         BackgroundProcess backgroundProcess = new BackgroundProcess("main-background-process", token);
         backgroundProcess.setDaemon(true);
         Runtime.getRuntime().addShutdownHook(new Thread(backgroundProcess::shutdown, "zen-background-shutdown"));
