@@ -36,6 +36,10 @@ public final class JarPackageScanner {
     private JarPackageScanner() {}
 
     public static JarScanResult scan(String classResourceUrl, long requiredAt) {
+        return scan(classResourceUrl, requiredAt, false);
+    }
+
+    public static JarScanResult scan(String classResourceUrl, long requiredAt, boolean mainJar) {
         try {
             JarLocation location = JarLocation.parse(classResourceUrl);
             if (location == null) {
@@ -43,7 +47,7 @@ public final class JarPackageScanner {
             }
             try (JarFile outerJar = new JarFile(location.outerJar().toFile(), false)) {
                 if (location.nestedEntry() == null) {
-                    return scanOuterJar(outerJar, location.outerJar(), requiredAt);
+                    return scanOuterJar(outerJar, location.outerJar(), requiredAt, mainJar);
                 }
                 JarEntry nestedJar = outerJar.getJarEntry(location.nestedEntry());
                 if (nestedJar == null || nestedJar.isDirectory()) {
@@ -72,7 +76,8 @@ public final class JarPackageScanner {
         }
     }
 
-    private static JarScanResult scanOuterJar(JarFile jar, Path path, long requiredAt) throws IOException {
+    private static JarScanResult scanOuterJar(JarFile jar, Path path, long requiredAt, boolean mainJar)
+            throws IOException {
         var manifest = jar.getManifest();
         Attributes attributes = manifest == null ? null : manifest.getMainAttributes();
         if (attributes != null && attributes.getValue("Spring-Boot-Classes") != null) {
@@ -96,6 +101,10 @@ public final class JarPackageScanner {
             try (InputStream input = jar.getInputStream(entry)) {
                 addMavenPackage(input, requiredAt, packages);
             }
+        }
+        // A shaded launch JAR can still describe bundled dependencies.
+        if (mainJar && packages.size() <= 1) {
+            return EMPTY_RESULT;
         }
         if (!packages.isEmpty()) {
             return new JarScanResult(new ArrayList<>(packages.values()), null);

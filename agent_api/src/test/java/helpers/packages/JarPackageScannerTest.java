@@ -83,6 +83,42 @@ class JarPackageScannerTest {
     }
 
     @Test
+    void skipsTheAppsOwnDescriptorInThePlainMainJar(@TempDir Path tempDir) throws IOException {
+        Path jar = tempDir.resolve("my-app.jar");
+        try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(jar))) {
+            output.putNextEntry(new JarEntry("META-INF/maven/com.acme/my-app/pom.properties"));
+            output.write("groupId=com.acme\nartifactId=my-app\nversion=0.0.1\n".getBytes(StandardCharsets.UTF_8));
+            output.putNextEntry(new JarEntry("com/acme/App.class"));
+            output.write(new byte[] {0});
+        }
+
+        String url = jar.toUri().toString();
+        var result = JarPackageScanner.scan(url, 123L, true);
+        assertEquals(List.of(), result.packages());
+        assertNull(result.sha1());
+        // The same jar as a regular dependency is still reported.
+        assertEquals(
+                List.of(new RuntimePackage("com.acme:my-app", "0.0.1", 123L)),
+                JarPackageScanner.scan(url, 123L).packages());
+    }
+
+    @Test
+    void keepsAllDescriptorsInAShadedMainJar(@TempDir Path tempDir) throws IOException {
+        Path jar = tempDir.resolve("my-app-all.jar");
+        try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(jar))) {
+            output.putNextEntry(new JarEntry("META-INF/maven/com.acme/my-app/pom.properties"));
+            output.write("groupId=com.acme\nartifactId=my-app\nversion=0.0.1\n".getBytes(StandardCharsets.UTF_8));
+            output.putNextEntry(new JarEntry("META-INF/maven/org.example/demo/pom.properties"));
+            output.write("groupId=org.example\nartifactId=demo\nversion=1.2.3\n".getBytes(StandardCharsets.UTF_8));
+        }
+
+        List<RuntimePackage> packages =
+                JarPackageScanner.scan(jar.toUri().toString(), 123L, true).packages();
+
+        assertEquals(2, packages.size());
+    }
+
+    @Test
     void readsMavenCoordinatesFromSpringBootNestedJar() throws IOException {
         Path nestedJar = Files.createTempFile("aikido-nested-package", ".jar");
         try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(nestedJar))) {
@@ -97,7 +133,7 @@ class JarPackageScannerTest {
         }
 
         String codeSourceUrl = "jar:nested:" + outerJar.toUri().getRawPath() + "/!BOOT-INF/lib/demo.jar!/";
-        var result = JarPackageScanner.scan(codeSourceUrl, 123L);
+        var result = JarPackageScanner.scan(codeSourceUrl, 123L, true);
 
         assertEquals(List.of(new RuntimePackage("org.example:demo", "1.2.3", 123L)), result.packages());
         assertNull(result.sha1());

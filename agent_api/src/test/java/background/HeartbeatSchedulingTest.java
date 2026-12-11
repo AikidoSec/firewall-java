@@ -146,6 +146,31 @@ class HeartbeatSchedulingTest {
     }
 
     @Test
+    void sendsRemainingArtifactsInTheNextHeartbeat() {
+        var artifacts = java.util.stream.IntStream.range(0, 1001)
+                .mapToObj(i -> new JavaArtifact(String.format("%040x", i), 1L))
+                .toList();
+        artifacts.forEach(JavaArtifactsStore::add);
+        when(api.report(any())).thenReturn(Optional.of(config("\"receivedAnyStats\":true")));
+
+        try {
+            new HeartbeatTask(api).run();
+            new HeartbeatTask(api).run();
+
+            ArgumentCaptor<HeartbeatEvent> heartbeats = ArgumentCaptor.forClass(HeartbeatEvent.class);
+            verify(api, times(2)).report(heartbeats.capture());
+            assertEquals(
+                    artifacts.subList(0, 1000), heartbeats.getAllValues().get(0).javaArtifacts());
+            assertEquals(
+                    artifacts.subList(1000, 1001),
+                    heartbeats.getAllValues().get(1).javaArtifacts());
+            assertEquals(List.of(), JavaArtifactsStore.nextBatch());
+        } finally {
+            JavaArtifactsStore.acknowledge(artifacts);
+        }
+    }
+
+    @Test
     void keepsDefaultIntervalWhenSettingIsAbsent() {
         assertEquals(600_000, new ServiceConfiguration().getHeartbeatIntervalInMS());
         ServiceConfigStore.updateFromAPIResponse(config("\"receivedAnyStats\":true"));
