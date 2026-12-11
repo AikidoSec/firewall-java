@@ -67,19 +67,21 @@ public final class JarPackageScanner {
     private static List<RuntimePackage> findMavenPackages(JarFile jar, long requiredAt) throws IOException {
         var manifest = jar.getManifest();
         Attributes attributes = manifest == null ? null : manifest.getMainAttributes();
-        if ((attributes != null && attributes.getValue("Spring-Boot-Classes") != null)
-                || jar.stream()
-                        .anyMatch(entry -> entry.getName().startsWith("BOOT-INF/")
-                                || entry.getName().startsWith("WEB-INF/classes/"))) {
+        if (attributes != null && attributes.getValue("Spring-Boot-Classes") != null) {
             // The launcher is loaded from the outer archive, whose Maven metadata describes the app itself.
             return List.of();
         }
 
         Map<String, RuntimePackage> packages = new LinkedHashMap<>();
         var entries = jar.entries();
-        while (packages.size() < RuntimePackagesStore.MAX_PACKAGES && entries.hasMoreElements()) {
+        while (entries.hasMoreElements()) {
             JarEntry entry = entries.nextElement();
-            if (entry.isDirectory() || !isPomProperties(entry.getName())) {
+            String name = entry.getName();
+            // Keep checking the archive layout even after reaching the package cap.
+            if (name.startsWith("BOOT-INF/") || name.startsWith("WEB-INF/classes/")) {
+                return List.of();
+            }
+            if (packages.size() >= RuntimePackagesStore.MAX_PACKAGES || entry.isDirectory() || !isPomProperties(name)) {
                 continue;
             }
             try (InputStream input = jar.getInputStream(entry)) {
