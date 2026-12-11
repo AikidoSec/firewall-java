@@ -7,7 +7,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -30,10 +32,10 @@ public class RuntimePackagesStoreTest {
                 new RuntimePackage("org.example:demo", "2.0.0", 3L)
         ));
 
-        assertEquals(List.of(
+        assertEquals(Set.of(
                 new RuntimePackage("org.example:demo", "1.0.0", 1L),
                 new RuntimePackage("org.example:demo", "2.0.0", 3L)
-        ), RuntimePackagesStore.getPackagesAsList());
+        ), new HashSet<>(RuntimePackagesStore.getPackagesAsList()));
     }
 
     @Test

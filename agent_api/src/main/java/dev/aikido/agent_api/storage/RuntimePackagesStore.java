@@ -1,6 +1,6 @@
 package dev.aikido.agent_api.storage;
 
-import java.util.Comparator;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -22,12 +22,7 @@ public final class RuntimePackagesStore {
     }
 
     public static List<RuntimePackage> getPackagesAsList() {
-        return PACKAGES.values().stream()
-                .sorted(
-                        Comparator.comparing(RuntimePackage::name)
-                                .thenComparing(RuntimePackage::version)
-                )
-                .toList();
+        return new ArrayList<>(PACKAGES.values());
     }
 
     public static void clear() {
