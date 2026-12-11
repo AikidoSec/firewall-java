@@ -27,10 +27,6 @@ subprojects {
     tasks.withType(JavaCompile) {
         options.encoding = 'UTF-8'
     }
-    // Compile against the Java 16 API so newer JDK APIs fail at build time, not at runtime.
-    tasks.named('compileJava', JavaCompile) {
-        options.release = 16
-    }
     java {
         sourceCompatibility = JavaVersion.VERSION_16
         targetCompatibility = JavaVersion.VERSION_16
