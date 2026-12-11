@@ -9,7 +9,7 @@ import java.io.InputStream;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Comparator;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -84,12 +84,7 @@ public final class JarPackageScanner {
             }
         }
 
-        return packages.values().stream()
-                .sorted(
-                        Comparator.comparing(RuntimePackage::name)
-                                .thenComparing(RuntimePackage::version)
-                )
-                .toList();
+        return new ArrayList<>(packages.values());
     }
 
     private static boolean isPomProperties(String name) {
