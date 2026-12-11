@@ -19,7 +19,7 @@ class BackgroundSchedulerTest {
                     .get(5, TimeUnit.SECONDS);
 
             assertTrue(thread.isDaemon());
-            assertTrue(thread.getName().startsWith("zen-background-"));
+            assertTrue(thread.getName().matches("pool-\\d+-thread-\\d+"), thread.getName());
         } finally {
             scheduler.shutdownNow();
         }

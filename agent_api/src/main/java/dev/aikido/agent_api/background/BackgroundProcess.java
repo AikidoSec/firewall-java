@@ -20,7 +20,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 
 public class BackgroundProcess extends Thread {
     private static final int API_TIMEOUT = 10; // 10 seconds
@@ -84,13 +83,11 @@ public class BackgroundProcess extends Thread {
     }
 
     // Daemon threads, so Zen never keeps the JVM alive after the application's main thread has finished.
-    // Builds on the default factory so threads keep its normal priority instead of inheriting the caller's.
+    // Builds on the default factory so threads keep its names and normal priority.
     private static ThreadFactory daemonThreadFactory() {
         ThreadFactory defaultFactory = Executors.defaultThreadFactory();
-        AtomicInteger threadCount = new AtomicInteger();
         return task -> {
             Thread thread = defaultFactory.newThread(task);
-            thread.setName("zen-background-" + threadCount.incrementAndGet());
             thread.setDaemon(true);
             return thread;
         };
