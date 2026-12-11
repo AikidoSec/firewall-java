@@ -84,10 +84,13 @@ public class BackgroundProcess extends Thread {
     }
 
     // Daemon threads, so Zen never keeps the JVM alive after the application's main thread has finished.
+    // Builds on the default factory so threads keep its normal priority instead of inheriting the caller's.
     private static ThreadFactory daemonThreadFactory() {
+        ThreadFactory defaultFactory = Executors.defaultThreadFactory();
         AtomicInteger threadCount = new AtomicInteger();
         return task -> {
-            Thread thread = new Thread(task, "zen-background-" + threadCount.incrementAndGet());
+            Thread thread = defaultFactory.newThread(task);
+            thread.setName("zen-background-" + threadCount.incrementAndGet());
             thread.setDaemon(true);
             return thread;
         };
