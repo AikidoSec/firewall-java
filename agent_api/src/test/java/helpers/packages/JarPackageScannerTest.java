@@ -3,6 +3,9 @@ package helpers.packages;
 import dev.aikido.agent_api.helpers.packages.JarPackageScanner;
 import dev.aikido.agent_api.storage.RuntimePackage;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -48,7 +51,7 @@ class JarPackageScannerTest {
             output.write(Files.readAllBytes(nestedJar));
         }
 
-        String codeSourceUrl = "nested:" + outerJar + "/!BOOT-INF/lib/demo.jar";
+        String codeSourceUrl = "jar:nested:" + outerJar.toUri().getRawPath() + "/!BOOT-INF/lib/demo.jar!/";
         List<RuntimePackage> packages = JarPackageScanner.findMavenPackages(codeSourceUrl, 123L);
 
         assertEquals(List.of(new RuntimePackage("org.example:demo", "1.2.3", 123L)), packages);
@@ -72,7 +75,7 @@ class JarPackageScannerTest {
         Path outerJar = createSpringBootJar();
 
         List<String> codeSourceUrls = List.of(
-                "nested:" + outerJar + "/!BOOT-INF/classes/",
+                "jar:nested:" + outerJar.toUri().getRawPath() + "/!BOOT-INF/classes/!/",
                 "jar:" + outerJar.toUri() + "!/BOOT-INF/classes!/"
         );
         for (String codeSourceUrl : codeSourceUrls) {
@@ -80,6 +83,57 @@ class JarPackageScannerTest {
             assertNull(JarPackageScanner.getJarLocationKey(codeSourceUrl), codeSourceUrl);
         }
         Files.deleteIfExists(outerJar);
+    }
+
+    @Test
+    void ignoresMavenMetadataInTheRootOfAnExecutableSpringBootJar() throws IOException {
+        Path outerJar = createSpringBootJar();
+        try {
+            assertEquals(List.of(), JarPackageScanner.findMavenPackages(outerJar.toUri().toString(), 123L));
+        } finally {
+            Files.deleteIfExists(outerJar);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"app.jar, BOOT-INF/lib/demo.jar", "app.war, WEB-INF/lib/demo.jar"})
+    void readsNestedDependenciesFromEncodedPaths(String archiveName, String entryName, @TempDir Path tempDir)
+            throws IOException {
+        Path directory = Files.createDirectory(tempDir.resolve("release café!"));
+        Path dependency = writeMavenJar(directory.resolve("demo.jar"), "1.2.3");
+        Path archive = directory.resolve(archiveName);
+        try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(archive))) {
+            output.putNextEntry(new JarEntry(entryName));
+            Files.copy(dependency, output);
+        }
+
+        String rawPath = archive.toUri().getRawPath().replace("!", "%21");
+        String url = "jar:nested:" + rawPath + "/!" + entryName + "!/";
+        assertEquals(List.of(new RuntimePackage("org.example:demo", "1.2.3", 123L)),
+                JarPackageScanner.findMavenPackages(url, 123L));
+    }
+
+    @Test
+    void readsAJarInsideADirectoryWithDotJarInItsName(@TempDir Path tempDir) throws IOException {
+        Path directory = Files.createDirectory(tempDir.resolve("my.jars"));
+        Path jar = writeMavenJar(directory.resolve("demo.jar"), "1.2.3");
+        assertEquals(List.of(new RuntimePackage("org.example:demo", "1.2.3", 123L)),
+                JarPackageScanner.findMavenPackages(jar.toUri().toString(), 123L));
+    }
+
+    @Test
+    void skipsVersionsExceedingTheBackendUtf8Limit(@TempDir Path tempDir) throws IOException {
+        Path jar = writeMavenJar(tempDir.resolve("demo.jar"), "\\u00E9".repeat(128));
+        assertEquals(List.of(), JarPackageScanner.findMavenPackages(jar.toUri().toString(), 123L));
+    }
+
+    private static Path writeMavenJar(Path jar, String version) throws IOException {
+        try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(jar))) {
+            output.putNextEntry(new JarEntry("META-INF/maven/org.example/demo/pom.properties"));
+            output.write(("groupId=org.example\nartifactId=demo\nversion=" + version + "\n")
+                    .getBytes(StandardCharsets.UTF_8));
+        }
+        return jar;
     }
 
     @Test

@@ -41,11 +41,13 @@ public class HeartbeatTask extends TimerTask {
         HostnamesStore.clear();
         RoutesStore.clear();
         UsersStore.clear();
-        RuntimePackagesStore.clear();
 
         // Create and send event :
         Heartbeat.HeartbeatEvent event = Heartbeat.get(stats, hostnames, routes, users, packages);
         Optional<APIResponse> res = api.report(event);
+        if (res.filter(APIResponse::success).isPresent()) {
+            RuntimePackagesStore.acknowledge(packages);
+        }
         res.ifPresent(ServiceConfigStore::updateFromAPIResponse);
     }
 }

@@ -7,9 +7,13 @@ import static org.mockito.Mockito.*;
 import com.google.gson.Gson;
 import dev.aikido.agent_api.background.cloud.api.APIResponse;
 import dev.aikido.agent_api.background.cloud.api.ReportingApiHTTP;
+import dev.aikido.agent_api.background.cloud.api.events.Heartbeat.HeartbeatEvent;
 import dev.aikido.agent_api.helpers.env.Token;
+import dev.aikido.agent_api.storage.RuntimePackage;
+import dev.aikido.agent_api.storage.RuntimePackagesStore;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.ServiceConfiguration;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -102,6 +106,34 @@ class HeartbeatSchedulingTest {
         scheduledTask(120_000).run();
         verify(api, times(2)).report(any());
         scheduledTask(600_000);
+    }
+
+    @Test
+    void retriesPackagesAndKeepsDiscoveriesMadeDuringTheReport() {
+        var initial = new RuntimePackage("org.example:initial", "1.0", 1L);
+        var discoveredWhileSending = new RuntimePackage("org.example:new", "1.0", 2L);
+        RuntimePackagesStore.addAll(List.of(initial));
+        when(api.report(any()))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(new Gson().fromJson("{\"success\":false}", APIResponse.class)))
+                .thenAnswer(invocation -> {
+                    RuntimePackagesStore.addAll(List.of(discoveredWhileSending));
+                    return Optional.of(config("\"receivedAnyStats\":true"));
+                });
+
+        try {
+            for (int i = 0; i < 3; i++) {
+                new HeartbeatTask(api).run();
+            }
+            ArgumentCaptor<HeartbeatEvent> heartbeats = ArgumentCaptor.forClass(HeartbeatEvent.class);
+            verify(api, times(3)).report(heartbeats.capture());
+            for (HeartbeatEvent heartbeat : heartbeats.getAllValues()) {
+                assertEquals(List.of(initial), heartbeat.packages());
+            }
+            assertEquals(List.of(discoveredWhileSending), RuntimePackagesStore.getPackagesAsList());
+        } finally {
+            RuntimePackagesStore.acknowledge(RuntimePackagesStore.getPackagesAsList());
+        }
     }
 
     @Test
