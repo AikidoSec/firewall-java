@@ -12,6 +12,7 @@ public class StringExtractor {
     private static final int MAX_TRAVERSAL_DEPTH = 64;
 
     // Collection and map hash codes can recurse through their contents.
+    // Only a strictly shallower visit can have more depth remaining, so retries are bounded by the depth limit.
     private final Map<Object, Integer> scannedObjects = new IdentityHashMap<>();
     private final Map<String, Integer> scannedStrings = new HashMap<>();
 
@@ -70,22 +71,13 @@ public class StringExtractor {
             return result;
         }
 
-        // Extract JWT Tokens :
-        LooksLikeJWT.Result jwtResult = LooksLikeJWT.tryDecodeAsJwt(target);
-        if (jwtResult.success()) {
+        Map<String, Object> claims = LooksLikeJWT.tryDecodeAsJwt(target).payload();
+        if (claims != null) {
+            // Skip the issuer before traversal so it cannot mark a value elsewhere as already scanned.
+            claims.remove("iss");
             ArrayList<PathBuilder.PathPart> newPathToPayload = new ArrayList<>(pathToPayload);
             newPathToPayload.add(new PathBuilder.PathPart("jwt"));
-            Map<String, String> resultsFromJWT = extractStringsRecursive(jwtResult.payload(), newPathToPayload);
-            for (Map.Entry<String, String> entry : resultsFromJWT.entrySet()) {
-                String key = entry.getKey();
-                String value = entry.getValue();
-                if (key.equals("iss") || value.endsWith("<jwt>.iss")) {
-                    // Do not add the issuer of the JWT as a string because it can contain a
-                    // domain / url and produce false positives
-                    continue;
-                }
-                result.put(key, value);
-            }
+            result.putAll(extractStringsRecursive(claims, newPathToPayload));
         }
         return result;
     }

@@ -7,7 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.aikido.agent_api.vulnerabilities.StringsFromContext;
 import dev.aikido.agent_api.vulnerabilities.path_traversal.PathTraversalDetector;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +63,24 @@ class StringExtractorTraversalTest {
 
         assertEquals(".token<jwt>.sub", result.get("sample"));
         assertEquals(".nested" + ".[0]".repeat(62), result.get(token));
+    }
+
+    @Test
+    void testIgnoredJwtIssuerDoesNotSuppressSameValueInAnotherField() {
+        String value = "shared value";
+        String claims = "{\"iss\":\"" + value + "\",\"sub\":\"sample\"}";
+        String token = "header."
+                + Base64.getUrlEncoder().withoutPadding().encodeToString(claims.getBytes(StandardCharsets.UTF_8))
+                + ".signature";
+        Map<String, String> input = new LinkedHashMap<>();
+        input.put("token", token);
+        input.put("label", value);
+
+        Map<String, String> result = extractStringsFromObject(input);
+
+        assertEquals(".label", result.get(value));
+        assertEquals(".token<jwt>.sub", result.get("sample"));
+        assertFalse(result.containsKey("iss"));
     }
 
     @Test
