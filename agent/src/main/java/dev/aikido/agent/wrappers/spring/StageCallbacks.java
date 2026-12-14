@@ -85,7 +85,9 @@ public final class StageCallbacks {
     private static final class Scope {
         private volatile SpringRequestSnapshot snapshot;
         private volatile WeakReference<ContextObject> registering;
-        // Set only while the stage method that registers this callback is still running.
+        // Bypassed requests have no context object to compare, so this is how a bypassed callback can tell that
+        // it runs inline on its registering request. Cleared once the stage method returns, because after that
+        // the same thread may already be serving another request.
         private volatile Thread registrationThread = Thread.currentThread();
 
         Scope(SpringRequestSnapshot snapshot, ContextObject registering) {
@@ -128,10 +130,8 @@ public final class StageCallbacks {
             if (live != null) {
                 return Context.get() == live;
             }
-            // Bypassed requests have no live context to tell them apart. Only a run inside the registration
-            // call itself, such as thenApply on a completed future, is known to be on the registering request;
-            // it shares that request's state, like pending outbound hostnames. Later runs stay isolated, since
-            // the thread may serve another bypassed request by then.
+            // Inline runs (thenApply on a completed future) share the request's thread state so that outbound
+            // ports recorded in the callback are still pending for the request's later DNS lookup.
             return registrationThread == Thread.currentThread();
         }
 
