@@ -115,6 +115,46 @@ class StageCallbacksTest {
     }
 
     @Test
+    void composeReleasesItsRequestWhenTheCallbackReturnsWhileTheInnerStageIsPending() {
+        setRequest();
+        var inner = new CompletableFuture<Object>();
+        Function<Object, Object> compose = value -> inner;
+        Object callback = StageCallbacks.wrap(compose, FUNCTION);
+        var source = new CompletableFuture<String>();
+        @SuppressWarnings("unchecked")
+        var dependent = source.thenCompose(
+                value -> (CompletableFuture<Object>) function(callback).apply(value));
+        StageCallbacks.track(callback, dependent);
+        Context.reset();
+
+        source.complete("value");
+        assertFalse(dependent.isDone());
+        assertFalse(StageCallbacks.holdsRequest(callback));
+        inner.complete("done");
+        assertEquals("done", dependent.join());
+    }
+
+    @Test
+    void exceptionallyComposeReleasesItsRequestWhenTheCallbackReturnsWhileTheInnerStageIsPending() {
+        setRequest();
+        var inner = new CompletableFuture<Object>();
+        Function<Object, Object> recover = failure -> inner;
+        Object callback = StageCallbacks.wrap(recover, FUNCTION);
+        var source = new CompletableFuture<Object>();
+        @SuppressWarnings("unchecked")
+        var dependent = source.exceptionallyCompose(
+                failure -> (CompletableFuture<Object>) function(callback).apply(failure));
+        StageCallbacks.track(callback, dependent);
+        Context.reset();
+
+        source.completeExceptionally(new IllegalStateException("failed"));
+        assertFalse(dependent.isDone());
+        assertFalse(StageCallbacks.holdsRequest(callback));
+        inner.complete("recovered");
+        assertEquals("recovered", dependent.join());
+    }
+
+    @Test
     void callbackEnteredAfterItsStageCompletedDoesNotRunUnscoped() {
         setRequest();
         var ran = new AtomicBoolean();

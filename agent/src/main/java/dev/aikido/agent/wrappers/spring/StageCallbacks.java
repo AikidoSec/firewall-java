@@ -59,8 +59,9 @@ public final class StageCallbacks {
     }
 
     /**
-     * Releases the request snapshot once the dependent stage reaches a terminal state. A cancelled
-     * dependent stays attached to an incomplete source, so its callback alone cannot release it.
+     * Releases the request snapshot once the dependent stage reaches a terminal state, for callbacks that
+     * never run. A cancelled dependent stays attached to an incomplete source, so the callback cannot
+     * release it.
      */
     public static void track(Object callback, Object dependent) {
         if (!(callback instanceof ScopedCallback scoped)) {
@@ -92,19 +93,25 @@ public final class StageCallbacks {
         <T> T run(Supplier<T> callback) {
             SpringRequestSnapshot current = snapshot;
             if (current == null) {
-                // Released only once the dependent is complete, so the JDK discards this result. Skipping the
-                // callback matches the outcome where that completion won the race, and nothing runs unscoped.
+                // The JDK invokes a stage callback at most once, so a released scope means the callback already
+                // ran or the dependent is complete and the JDK discards this result. Skipping it matches the
+                // outcome where that completion won the race, and nothing runs unscoped.
                 throw new CancellationException("CompletableFuture dependent stage already completed");
             }
-            if (isRunningUnderRegisteringRequest(current)) {
-                // Inline completion on the registering request: updates such as setUser must reach it.
-                return callback.get();
-            }
-            Runnable restore = current.open();
             try {
-                return callback.get();
+                if (isRunningUnderRegisteringRequest(current)) {
+                    // Inline completion on the registering request: updates such as setUser must reach it.
+                    return callback.get();
+                }
+                Runnable restore = current.open();
+                try {
+                    return callback.get();
+                } finally {
+                    restore.run();
+                }
             } finally {
-                restore.run();
+                // thenCompose can return while its dependent waits on a long-lived inner stage.
+                release();
             }
         }
 
