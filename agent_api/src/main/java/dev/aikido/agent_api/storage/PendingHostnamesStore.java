@@ -40,6 +40,14 @@ public final class PendingHostnamesStore {
         store.get().clear();
     }
 
+    /**
+     * Opaque identity of the current thread's hostname scope. Every switch to another request goes through
+     * openScope, which replaces it, so callers can tell whether they still run in the scope they captured.
+     */
+    public static Object currentScope() {
+        return store.get();
+    }
+
     public static Runnable openScope() {
         Map<String, Set<Integer>> previous = store.get();
         store.remove();

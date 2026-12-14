@@ -23,11 +23,13 @@ import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -39,6 +41,8 @@ import org.junit.jupiter.api.Test;
 class StageCallbacksTest {
     private static final String FUNCTION = "(Ljava/util/function/Function;)Ljava/util/concurrent/CompletableFuture;";
     private static final String CONSUMER = "(Ljava/util/function/Consumer;)Ljava/util/concurrent/CompletableFuture;";
+    private static final String CONSUMER_WITH_EXECUTOR =
+            "(Ljava/util/function/Consumer;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;";
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
@@ -147,6 +151,54 @@ class StageCallbacksTest {
         assertEquals(Set.of(8443), PendingHostnamesStore.getPorts("api.example"));
         assertTrue(Context.isBypassed());
         assertFalse(StageCallbacks.holdsRequest(callback));
+    }
+
+    @Test
+    void bypassedCallbackOnDirectExecutorKeepsPendingHostnamesOnTheRegisteringRequest() {
+        Context.markBypassed();
+        Consumer<Object> recordUrl = value -> PendingHostnamesStore.add("api.example", 8443);
+        Object callback = StageCallbacks.wrap(recordUrl, CONSUMER_WITH_EXECUTOR);
+        Executor direct = Runnable::run;
+        var dependent = CompletableFuture.completedFuture("value").thenAcceptAsync(consumer(callback), direct);
+        StageCallbacks.track(callback, dependent);
+
+        assertEquals(Set.of(8443), PendingHostnamesStore.getPorts("api.example"));
+        assertTrue(Context.isBypassed());
+    }
+
+    @Test
+    void bypassedCallbackIsIsolatedWhenASynchronousExecutorSwitchesToAnotherRequest() {
+        Context.markBypassed();
+        var sawOtherHostname = new AtomicBoolean(true);
+        Consumer<Object> recordUrl = value -> {
+            sawOtherHostname.set(
+                    !PendingHostnamesStore.getPorts("other.example").isEmpty());
+            PendingHostnamesStore.add("callback.example", 8443);
+        };
+        Object callback = StageCallbacks.wrap(recordUrl, CONSUMER_WITH_EXECUTOR);
+        var otherRequestHostnames = new AtomicReference<Map<String, Set<Integer>>>();
+        Executor switchesRequest = command -> {
+            // Runs the command synchronously, but on another bypassed request's thread state.
+            Runnable restore = Context.openAsyncScope(null, true);
+            try {
+                PendingHostnamesStore.add("other.example", 80);
+                command.run();
+                otherRequestHostnames.set(Map.of(
+                        "other.example", PendingHostnamesStore.getPorts("other.example"),
+                        "callback.example", PendingHostnamesStore.getPorts("callback.example")));
+            } finally {
+                restore.run();
+            }
+        };
+        var dependent = CompletableFuture.completedFuture("value").thenAcceptAsync(consumer(callback), switchesRequest);
+        StageCallbacks.track(callback, dependent);
+
+        assertTrue(dependent.isDone());
+        assertFalse(sawOtherHostname.get());
+        assertEquals(Set.of(80), otherRequestHostnames.get().get("other.example"));
+        assertTrue(otherRequestHostnames.get().get("callback.example").isEmpty());
+        assertTrue(Context.isBypassed());
+        assertTrue(PendingHostnamesStore.getPorts("other.example").isEmpty());
     }
 
     @Test

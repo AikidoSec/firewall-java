@@ -29,6 +29,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
 import java.util.concurrent.Future;
@@ -36,6 +37,7 @@ import java.util.concurrent.RecursiveAction;
 import java.util.concurrent.RecursiveTask;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.stream.IntStream;
@@ -195,6 +197,38 @@ class SpringMvcForkJoinContextTest {
             source.complete("value");
             await(later);
             assertTrue(PendingHostnamesStore.getPorts("later.example").isEmpty());
+            assertTrue(Context.isBypassed());
+        } finally {
+            PendingHostnamesStore.clear();
+        }
+    }
+
+    @Test
+    void bypassedDependentStageIsIsolatedWhenASynchronousExecutorSwitchesToAnotherRequest() throws Exception {
+        try {
+            Context.markBypassed();
+            var otherRequestSawCallbackHostname = new AtomicBoolean(true);
+            Executor switchesRequest = command -> {
+                Runnable restore = Context.openAsyncScope(null, true);
+                try {
+                    PendingHostnamesStore.add("other.example", 80);
+                    command.run();
+                    otherRequestSawCallbackHostname.set(
+                            !PendingHostnamesStore.getPorts("callback.example").isEmpty());
+                } finally {
+                    restore.run();
+                }
+            };
+            var sawOtherHostname = await(CompletableFuture.completedFuture("value")
+                    .thenApplyAsync(
+                            value -> {
+                                PendingHostnamesStore.add("callback.example", 8443);
+                                return !PendingHostnamesStore.getPorts("other.example")
+                                        .isEmpty();
+                            },
+                            switchesRequest));
+            assertFalse(sawOtherHostname);
+            assertFalse(otherRequestSawCallbackHostname.get());
             assertTrue(Context.isBypassed());
         } finally {
             PendingHostnamesStore.clear();

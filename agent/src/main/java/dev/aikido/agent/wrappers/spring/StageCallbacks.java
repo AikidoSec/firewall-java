@@ -4,6 +4,7 @@ import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
+import dev.aikido.agent_api.storage.PendingHostnamesStore;
 import java.lang.ref.WeakReference;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -86,9 +87,10 @@ public final class StageCallbacks {
         private volatile SpringRequestSnapshot snapshot;
         private volatile WeakReference<ContextObject> registering;
         // Bypassed requests have no context object to compare, so this is how a bypassed callback can tell that
-        // it runs inline on its registering request. Cleared once the stage method returns, because after that
-        // the same thread may already be serving another request.
-        private volatile Thread registrationThread = Thread.currentThread();
+        // it runs inline on its registering request. The hostname scope is thread-local and replaced by every
+        // switch to another request, including one made by an executor that runs the callback synchronously.
+        // Cleared once the stage method returns, because after that the thread may serve another request.
+        private volatile Object registrationScope = PendingHostnamesStore.currentScope();
 
         Scope(SpringRequestSnapshot snapshot, ContextObject registering) {
             this.snapshot = snapshot;
@@ -96,7 +98,7 @@ public final class StageCallbacks {
         }
 
         void registrationReturned() {
-            registrationThread = null;
+            registrationScope = null;
         }
 
         <T> T run(Supplier<T> callback) {
@@ -132,13 +134,14 @@ public final class StageCallbacks {
             }
             // Inline runs (thenApply on a completed future) share the request's thread state so that outbound
             // ports recorded in the callback are still pending for the request's later DNS lookup.
-            return registrationThread == Thread.currentThread();
+            Object scope = registrationScope;
+            return scope != null && scope == PendingHostnamesStore.currentScope();
         }
 
         void release() {
             snapshot = null;
             registering = null;
-            registrationThread = null;
+            registrationScope = null;
         }
     }
 
