@@ -9,8 +9,11 @@ import java.lang.reflect.Modifier;
 import java.util.*;
 
 public class StringExtractor {
-    // Ensures that we don't get recursion :
-    private final Set<Object> scanned = new HashSet<>();
+    private static final int MAX_TRAVERSAL_DEPTH = 64;
+
+    // Collection and map hash codes can recurse through their contents.
+    private final Set<Object> scannedObjects = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<String> scannedStrings = new HashSet<>();
     // Reused for the whole traversal so the path isn't copied at every level :
     private final ArrayList<PathBuilder.PathPart> path = new ArrayList<>();
 
@@ -21,13 +24,17 @@ public class StringExtractor {
     }
 
     private void extractStringsRecursive(Object target, Map<String, String> results) {
-        if (target == null || scanned.contains(target)) {
-            return; // Do not rescan objects, because this might lead to recursion.
+        // Each descent adds a path part, including the transition into a decoded JWT.
+        if (target == null || path.size() > MAX_TRAVERSAL_DEPTH) {
+            return;
         }
-        scanned.add(target);
 
         if (target instanceof String targetString) {
-            extractStringsFromString(targetString, results);
+            if (scannedStrings.add(targetString)) {
+                extractStringsFromString(targetString, results);
+            }
+        } else if (!scannedObjects.add(target)) {
+            return;
         } else if (target instanceof Collection<?> || target.getClass().isArray()) {
             extractStringsFromArray(target, results);
         } else if (target instanceof Map<?, ?> targetMap) {
@@ -39,6 +46,9 @@ public class StringExtractor {
 
     private void extractStringsFromString(String target, Map<String, String> results) {
         results.put(target, buildPathToPayload(path));
+        if (path.size() == MAX_TRAVERSAL_DEPTH) {
+            return;
+        }
 
         // Extract JWT Tokens :
         LooksLikeJWT.Result jwtResult = LooksLikeJWT.tryDecodeAsJwt(target);
