@@ -6,8 +6,10 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.aikido.agent.wrappers.spring.SpringWebfluxWrapper;
+import dev.aikido.agent_api.background.cloud.api.ReportingApi.APIListsResponse;
 import dev.aikido.agent_api.background.cloud.api.ReportingApiHTTP;
 import dev.aikido.agent_api.sidequest.Sidequest;
+import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.statistics.StatisticsStore;
 import java.io.ByteArrayInputStream;
 import java.net.Socket;
@@ -262,6 +264,31 @@ class WebFluxSidequestHttpTest extends SidequestFormTestSupport {
                 200,
                 request("/fallback", "GET", HttpRequest.BodyPublishers.noBody()).statusCode());
         assertEquals(1, appCalls.get());
+    }
+
+    @Test
+    void blockedRequestsAreNotCounted() throws Exception {
+        ServiceConfigStore.updateFromAPIListsResponse(new APIListsResponse(null, null, null, "test-bot", null, null));
+        try {
+            startServer(exchange -> {
+                fail("App ran after blocking");
+                return exchange.getResponse().setComplete();
+            });
+            long hitsBefore = StatisticsStore.getStatsRecord().requests().total();
+
+            var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/blocked"))
+                    .header("User-Agent", "test-bot")
+                    .timeout(Duration.ofSeconds(5))
+                    .GET()
+                    .build();
+            var response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+
+            assertEquals(403, response.statusCode());
+            assertTrue(response.body().contains("identified as a bot"), response.body());
+            assertEquals(hitsBefore, StatisticsStore.getStatsRecord().requests().total());
+        } finally {
+            ServiceConfigStore.updateFromAPIListsResponse(new APIListsResponse(null, null, null, null, null, null));
+        }
     }
 
     private void startServer(WebHandler handler) {

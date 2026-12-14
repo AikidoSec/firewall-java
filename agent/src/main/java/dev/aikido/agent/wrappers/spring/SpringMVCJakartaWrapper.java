@@ -117,7 +117,6 @@ public class SpringMVCJakartaWrapper implements Wrapper {
             // The collector's entry checks use metadata; form parameters are filled in after the lookup.
             WebRequestCollector.Res res = WebRequestCollector.reportWithoutCounting(contextObject);
             if (res != null) {
-                WebRequestCollector.countRequest(contextObject);
                 logger.trace("Writing a new response");
                 response.setStatus(res.status());
                 response.setContentType("text/plain");

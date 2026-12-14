@@ -126,9 +126,9 @@ dependencies {
     testImplementation 'com.fasterxml.jackson.core:jackson-databind:2.18.2'
     testImplementation 'org.hamcrest:hamcrest:2.2'
     testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-reactor:1.10.2'
-    testImplementation 'org.jetbrains.kotlin:kotlin-reflect:2.1.0'
+    testImplementation 'org.jetbrains.kotlin:kotlin-reflect:2.5.0'
 
-    testImplementation platform('org.jetbrains.kotlin:kotlin-bom:2.1.0') // OkHttp
+    testImplementation platform('org.jetbrains.kotlin:kotlin-bom:2.5.0') // OkHttp
     constraints {
         testImplementation 'com.google.protobuf:protobuf-java:3.25.5' // MySQL Connector/J
     }

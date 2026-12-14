@@ -74,8 +74,9 @@ public class SpringMVCExecutorWrapper implements Wrapper {
         private interface ScopedTask {}
 
         public static Object wrap(Object task, String descriptor) {
-            // Root computations are wrapped at supplyAsync/runAsync. Dependent stages are out of scope:
-            // the thread that dispatches them may be completing a future for another request.
+            // Root computations are wrapped at supplyAsync/runAsync. Dependent stages are dispatched by the
+            // thread completing the previous stage, which may serve another request, so their callbacks
+            // are wrapped when they are registered instead (see StageCallbacks).
             if (!canWrap(task)) {
                 return task;
             }

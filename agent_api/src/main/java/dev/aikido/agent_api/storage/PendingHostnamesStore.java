@@ -37,7 +37,18 @@ public final class PendingHostnamesStore {
     }
 
     public static void clear() {
-        store.get().clear();
+        // Replace rather than empty the map, so that a request starting on this thread also changes currentScope.
+        // Javalin starts requests here without opening a scope.
+        store.remove();
+    }
+
+    /**
+     * Opaque identity of the current thread's hostname scope. Every request start (clear) and every switch to
+     * another request (openScope) replaces it, so callers can tell whether they still run in the scope they
+     * captured.
+     */
+    public static Object currentScope() {
+        return store.get();
     }
 
     public static Runnable openScope() {

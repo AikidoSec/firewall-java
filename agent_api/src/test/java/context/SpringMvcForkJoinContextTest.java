@@ -11,21 +11,25 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static utils.EmptyAPIResponses.emptyAPIResponse;
 
+import dev.aikido.agent_api.SetUser;
 import dev.aikido.agent_api.collectors.SQLCollector;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.context.SpringMVCContextObject;
+import dev.aikido.agent_api.storage.PendingHostnamesStore;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.routes.RoutesStore;
 import dev.aikido.agent_api.vulnerabilities.sql_injection.SQLInjectionException;
 import java.lang.reflect.InaccessibleObjectException;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
 import java.util.concurrent.Future;
@@ -33,6 +37,9 @@ import java.util.concurrent.RecursiveAction;
 import java.util.concurrent.RecursiveTask;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -88,6 +95,218 @@ class SpringMvcForkJoinContextTest {
         }));
     }
 
+    enum DependentStage {
+        THEN_APPLY_ASYNC,
+        THEN_ACCEPT_ASYNC,
+        THEN_RUN_ASYNC,
+        THEN_COMPOSE_ASYNC,
+        HANDLE_ASYNC,
+        WHEN_COMPLETE_ASYNC,
+        EXCEPTIONALLY_ASYNC,
+        THEN_COMBINE_ASYNC,
+        THEN_ACCEPT_BOTH_ASYNC,
+        RUN_AFTER_BOTH_ASYNC,
+        APPLY_TO_EITHER_ASYNC,
+        ACCEPT_EITHER_ASYNC,
+        RUN_AFTER_EITHER_ASYNC
+    }
+
+    @ParameterizedTest
+    @EnumSource(DependentStage.class)
+    void propagatesDefaultDependentStages(DependentStage stage) throws Exception {
+        var observed = new CompletableFuture<String>();
+        var source = new CompletableFuture<String>();
+        var other = CompletableFuture.completedFuture("other");
+        setRequest();
+        switch (stage) {
+            case THEN_APPLY_ASYNC -> source.thenApplyAsync(value -> observed.complete(marker()));
+            case THEN_ACCEPT_ASYNC -> source.thenAcceptAsync(value -> observed.complete(marker()));
+            case THEN_RUN_ASYNC -> source.thenRunAsync(() -> observed.complete(marker()));
+            case THEN_COMPOSE_ASYNC ->
+                source.thenComposeAsync(value -> CompletableFuture.completedFuture(observed.complete(marker())));
+            case HANDLE_ASYNC -> source.handleAsync((value, error) -> observed.complete(marker()));
+            case WHEN_COMPLETE_ASYNC -> source.whenCompleteAsync((value, error) -> observed.complete(marker()));
+            case EXCEPTIONALLY_ASYNC ->
+                source.exceptionallyAsync(error -> {
+                    observed.complete(marker());
+                    return null;
+                });
+            case THEN_COMBINE_ASYNC -> source.thenCombineAsync(other, (a, b) -> observed.complete(marker()));
+            case THEN_ACCEPT_BOTH_ASYNC -> source.thenAcceptBothAsync(other, (a, b) -> observed.complete(marker()));
+            case RUN_AFTER_BOTH_ASYNC -> source.runAfterBothAsync(other, () -> observed.complete(marker()));
+            case APPLY_TO_EITHER_ASYNC ->
+                source.applyToEitherAsync(new CompletableFuture<>(), value -> observed.complete(marker()));
+            case ACCEPT_EITHER_ASYNC ->
+                source.acceptEitherAsync(new CompletableFuture<>(), value -> observed.complete(marker()));
+            case RUN_AFTER_EITHER_ASYNC ->
+                source.runAfterEitherAsync(new CompletableFuture<>(), () -> observed.complete(marker()));
+        }
+        Context.reset();
+        // Complete from a worker without a request, as an unrelated completion would.
+        await(pool.submit(() -> {
+            if (stage == DependentStage.EXCEPTIONALLY_ASYNC) {
+                source.completeExceptionally(new IllegalStateException("failed"));
+            } else {
+                source.complete("value");
+            }
+        }));
+        assertEquals("request-marker", await(observed));
+        assertNull(marker());
+    }
+
+    @Test
+    void propagatesChainedDefaultAsyncStages() throws Exception {
+        setRequest();
+        var chained = CompletableFuture.supplyAsync(SpringMvcForkJoinContextTest::marker)
+                .thenApplyAsync(first -> first + "," + marker())
+                .thenApplyAsync(second -> second + "," + marker());
+        Context.reset();
+        assertEquals("request-marker,request-marker,request-marker", await(chained));
+    }
+
+    @Test
+    void synchronousDependentStageKeepsTheRegisteringRequestOnCompletingThread() throws Exception {
+        var source = new CompletableFuture<String>();
+        setRequest();
+        var observed = source.thenApply(value -> marker());
+        Context.reset();
+        await(pool.submit(() -> source.complete("value")));
+        assertEquals("request-marker", await(observed));
+    }
+
+    @Test
+    void inlineDependentStageUpdatesTheLiveRequest() throws Exception {
+        setRequest();
+        ContextObject live = Context.get();
+        await(CompletableFuture.completedFuture("value")
+                .thenAccept(value -> SetUser.setUser(new SetUser.UserObject("user-id", "User"))));
+        assertSame(live, Context.get());
+        assertEquals("user-id", live.getUser().id());
+    }
+
+    @Test
+    void bypassedDependentStageSharesPendingHostnamesOnlyWhenRunInline() throws Exception {
+        try {
+            Context.markBypassed();
+            await(CompletableFuture.completedFuture("value")
+                    .thenAccept(value -> PendingHostnamesStore.add("inline.example", 8443)));
+            assertEquals(Set.of(8443), PendingHostnamesStore.getPorts("inline.example"));
+
+            var source = new CompletableFuture<String>();
+            var later = source.thenAccept(value -> PendingHostnamesStore.add("later.example", 8443));
+            source.complete("value");
+            await(later);
+            assertTrue(PendingHostnamesStore.getPorts("later.example").isEmpty());
+            assertTrue(Context.isBypassed());
+        } finally {
+            PendingHostnamesStore.clear();
+        }
+    }
+
+    @Test
+    void bypassedDependentStageIsIsolatedWhenASynchronousExecutorSwitchesToAnotherRequest() throws Exception {
+        try {
+            Context.markBypassed();
+            var otherRequestSawCallbackHostname = new AtomicBoolean(true);
+            Executor switchesRequest = command -> {
+                Runnable restore = Context.openAsyncScope(null, true);
+                try {
+                    PendingHostnamesStore.add("other.example", 80);
+                    command.run();
+                    otherRequestSawCallbackHostname.set(
+                            !PendingHostnamesStore.getPorts("callback.example").isEmpty());
+                } finally {
+                    restore.run();
+                }
+            };
+            var sawOtherHostname = await(CompletableFuture.completedFuture("value")
+                    .thenApplyAsync(
+                            value -> {
+                                PendingHostnamesStore.add("callback.example", 8443);
+                                return !PendingHostnamesStore.getPorts("other.example")
+                                        .isEmpty();
+                            },
+                            switchesRequest));
+            assertFalse(sawOtherHostname);
+            assertFalse(otherRequestSawCallbackHostname.get());
+            assertTrue(Context.isBypassed());
+        } finally {
+            PendingHostnamesStore.clear();
+        }
+    }
+
+    @Test
+    void dependentStageOnAnotherThreadDoesNotUpdateTheLiveRequest() throws Exception {
+        setRequest();
+        ContextObject live = Context.get();
+        var source = new CompletableFuture<String>();
+        var observed = source.thenApply(value -> {
+            SetUser.setUser(new SetUser.UserObject("user-id", "User"));
+            return Context.get();
+        });
+        await(pool.submit(() -> source.complete("value")));
+        assertNotSame(live, await(observed));
+        assertEquals("user-id", await(observed).getUser().id());
+        assertNull(live.getUser());
+    }
+
+    @Test
+    void dependentStageOnSubclassDoesNotCallItsOverrides() throws Exception {
+        var source = new CountingFuture<String>();
+        setRequest();
+        var dependent = (CountingFuture<String>) source.thenApply(value -> marker());
+        Context.reset();
+        await(pool.submit(() -> source.complete("value")));
+        assertEquals("request-marker", dependent.join());
+        assertEquals(1, source.newIncompleteFutureCalls.get());
+        assertEquals(0, dependent.newIncompleteFutureCalls.get());
+        assertEquals(0, dependent.whenCompleteCalls.get());
+        assertEquals(0, dependent.isDoneCalls.get());
+    }
+
+    @Test
+    void dependentStageOnMinimalCompletionStageKeepsTheRegisteringRequest() throws Exception {
+        var source = new CompletableFuture<String>();
+        setRequest();
+        var dependent = source.minimalCompletionStage().thenApply(value -> marker());
+        Context.reset();
+        await(pool.submit(() -> source.complete("value")));
+        assertEquals("request-marker", await(dependent.toCompletableFuture()));
+    }
+
+    private static final class CountingFuture<T> extends CompletableFuture<T> {
+        final AtomicInteger newIncompleteFutureCalls = new AtomicInteger();
+        final AtomicInteger whenCompleteCalls = new AtomicInteger();
+        final AtomicInteger isDoneCalls = new AtomicInteger();
+
+        @Override
+        public <U> CompletableFuture<U> newIncompleteFuture() {
+            newIncompleteFutureCalls.incrementAndGet();
+            return new CountingFuture<>();
+        }
+
+        @Override
+        public CompletableFuture<T> whenComplete(BiConsumer<? super T, ? super Throwable> action) {
+            whenCompleteCalls.incrementAndGet();
+            return super.whenComplete(action);
+        }
+
+        @Override
+        public boolean isDone() {
+            isDoneCalls.incrementAndGet();
+            return super.isDone();
+        }
+    }
+
+    @Test
+    void dependentStageRegisteredWithoutRequestDoesNotPickUpACompletingRequest() throws Exception {
+        var source = new CompletableFuture<String>();
+        var observed = source.thenApplyAsync(value -> marker(), pool);
+        setRequest();
+        source.complete("value");
+        assertNull(await(observed));
+    }
+
     @Test
     void propagatesExplicitRunAsyncAndRestoresBeforeCompletion() throws Exception {
         var release = new CountDownLatch(1);
@@ -107,6 +326,8 @@ class SpringMvcForkJoinContextTest {
                         throw new IllegalStateException("failed");
                     },
                     pool);
+            // Register without a request, so the callback observes the worker's own restored context.
+            Context.reset();
             var after = failed.handle((result, error) -> Context.get());
             release.countDown();
             // A thread waiting in get() can help run handle(); wait for the callback first.
@@ -338,6 +559,16 @@ class SpringMvcForkJoinContextTest {
                             .join());
             assertEquals(sync.getClass(), async.getCause().getClass());
             assertEquals(sync.getMessage(), async.getCause().getMessage());
+            var dependent = assertThrows(
+                    CompletionException.class,
+                    () -> CompletableFuture.supplyAsync(() -> "value")
+                            .thenApplyAsync(value -> {
+                                check.run();
+                                return null;
+                            })
+                            .join());
+            assertEquals(sync.getClass(), dependent.getCause().getClass());
+            assertEquals(sync.getMessage(), dependent.getCause().getMessage());
         }
     }
 

@@ -6,9 +6,11 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.aikido.agent.wrappers.sidequest.JavaxSidequestRequest;
 import dev.aikido.agent.wrappers.sidequest.SidequestFormTestSupport;
+import dev.aikido.agent_api.background.cloud.api.ReportingApi.APIListsResponse;
 import dev.aikido.agent_api.background.cloud.api.ReportingApiHTTP;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.sidequest.Sidequest;
+import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.statistics.StatisticsStore;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
@@ -243,6 +245,26 @@ class SpringMVCJavaxSidequestTest extends SidequestFormTestSupport {
         assertEquals(0, response.getContentAsByteArray().length);
         assertNull(response.getHeader("X-Decoy"));
         assertEquals("nosniff", response.getHeader("X-Content-Type-Options"));
+    }
+
+    @Test
+    void blockedRequestsAreNotCounted() throws Exception {
+        ServiceConfigStore.updateFromAPIListsResponse(new APIListsResponse(null, null, null, "test-bot", null, null));
+        try {
+            var request = new MockHttpServletRequest("GET", "/blocked");
+            request.setRemoteAddr("127.0.0.1");
+            request.addHeader("User-Agent", "test-bot");
+            var response = new MockHttpServletResponse();
+            long hitsBefore = StatisticsStore.getStatsRecord().requests().total();
+
+            instrumentedFilter().doFilter(request, response, (req, res) -> fail("Application ran after blocking"));
+
+            assertEquals(403, response.getStatus());
+            assertTrue(response.getContentAsString().contains("identified as a bot"));
+            assertEquals(hitsBefore, StatisticsStore.getStatsRecord().requests().total());
+        } finally {
+            ServiceConfigStore.updateFromAPIListsResponse(new APIListsResponse(null, null, null, null, null, null));
+        }
     }
 
     private static Filter instrumentedFilter() throws ReflectiveOperationException {

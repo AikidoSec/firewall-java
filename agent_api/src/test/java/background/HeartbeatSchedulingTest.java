@@ -7,12 +7,19 @@ import static org.mockito.Mockito.*;
 import com.google.gson.Gson;
 import dev.aikido.agent_api.background.cloud.api.APIResponse;
 import dev.aikido.agent_api.background.cloud.api.ReportingApiHTTP;
+import dev.aikido.agent_api.background.cloud.api.events.Heartbeat.HeartbeatEvent;
 import dev.aikido.agent_api.helpers.env.Token;
+import dev.aikido.agent_api.storage.JavaArtifact;
+import dev.aikido.agent_api.storage.JavaArtifactsStore;
+import dev.aikido.agent_api.storage.RuntimePackage;
+import dev.aikido.agent_api.storage.RuntimePackagesStore;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.ServiceConfiguration;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -59,7 +66,9 @@ class HeartbeatSchedulingTest {
                         (client, context) -> when(client.report(any()))
                                 .thenReturn(Optional.of(config("\"heartbeatIntervalInMS\":" + interval
                                         + ",\"enabledFeatures\":[],\"receivedAnyStats\":" + receivedAnyStats))))) {
-            executors.when(() -> Executors.newScheduledThreadPool(3)).thenReturn(scheduler);
+            executors
+                    .when(() -> Executors.newScheduledThreadPool(eq(3), any(ThreadFactory.class)))
+                    .thenReturn(scheduler);
 
             new BackgroundProcess("heartbeat-test", new Token("token")).run();
 
@@ -102,6 +111,66 @@ class HeartbeatSchedulingTest {
         scheduledTask(120_000).run();
         verify(api, times(2)).report(any());
         scheduledTask(600_000);
+    }
+
+    @Test
+    void retriesPackagesAndArtifactsAndKeepsDiscoveriesMadeDuringTheReport() {
+        var initial = new RuntimePackage("org.example:initial", "1.0", 1L);
+        var discoveredWhileSending = new RuntimePackage("org.example:new", "1.0", 2L);
+        var artifact = new JavaArtifact("0123456789012345678901234567890123456789", 1L);
+        var newArtifact = new JavaArtifact("1234567890123456789012345678901234567890", 2L);
+        RuntimePackagesStore.addAll(List.of(initial));
+        JavaArtifactsStore.add(artifact);
+        when(api.report(any()))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(new Gson().fromJson("{\"success\":false}", APIResponse.class)))
+                .thenAnswer(invocation -> {
+                    RuntimePackagesStore.addAll(List.of(discoveredWhileSending));
+                    JavaArtifactsStore.add(newArtifact);
+                    return Optional.of(config("\"receivedAnyStats\":true"));
+                });
+
+        try {
+            for (int i = 0; i < 3; i++) {
+                new HeartbeatTask(api).run();
+            }
+            ArgumentCaptor<HeartbeatEvent> heartbeats = ArgumentCaptor.forClass(HeartbeatEvent.class);
+            verify(api, times(3)).report(heartbeats.capture());
+            for (HeartbeatEvent heartbeat : heartbeats.getAllValues()) {
+                assertEquals(List.of(initial), heartbeat.packages());
+                assertEquals(List.of(artifact), heartbeat.javaArtifacts());
+            }
+            assertEquals(List.of(discoveredWhileSending), RuntimePackagesStore.nextBatch());
+            assertEquals(List.of(newArtifact), JavaArtifactsStore.nextBatch());
+        } finally {
+            RuntimePackagesStore.acknowledge(RuntimePackagesStore.nextBatch());
+            JavaArtifactsStore.acknowledge(JavaArtifactsStore.nextBatch());
+        }
+    }
+
+    @Test
+    void sendsRemainingArtifactsInTheNextHeartbeat() {
+        var artifacts = java.util.stream.IntStream.range(0, 1001)
+                .mapToObj(i -> new JavaArtifact(String.format("%040x", i), 1L))
+                .toList();
+        artifacts.forEach(JavaArtifactsStore::add);
+        when(api.report(any())).thenReturn(Optional.of(config("\"receivedAnyStats\":true")));
+
+        try {
+            new HeartbeatTask(api).run();
+            new HeartbeatTask(api).run();
+
+            ArgumentCaptor<HeartbeatEvent> heartbeats = ArgumentCaptor.forClass(HeartbeatEvent.class);
+            verify(api, times(2)).report(heartbeats.capture());
+            assertEquals(
+                    artifacts.subList(0, 1000), heartbeats.getAllValues().get(0).javaArtifacts());
+            assertEquals(
+                    artifacts.subList(1000, 1001),
+                    heartbeats.getAllValues().get(1).javaArtifacts());
+            assertEquals(List.of(), JavaArtifactsStore.nextBatch());
+        } finally {
+            JavaArtifactsStore.acknowledge(artifacts);
+        }
     }
 
     @Test

@@ -18,13 +18,14 @@ class SupportedFeaturesTest {
     void reportsCapabilitiesOnlyAtTheTopLevelOfTheStartedEvent() {
         Gson gson = new Gson();
         JsonObject started = gson.toJsonTree(Started.get()).getAsJsonObject();
-        JsonObject heartbeat = gson.toJsonTree(
-                        Heartbeat.get(null, new Hostnames.HostnameEntry[0], new RouteEntry[0], List.of()))
+        JsonObject heartbeat = gson.toJsonTree(Heartbeat.get(
+                        null, new Hostnames.HostnameEntry[0], new RouteEntry[0], List.of(), List.of(), List.of()))
                 .getAsJsonObject();
 
         assertEquals("started", started.get("type").getAsString());
         assertEquals(
-                JsonParser.parseString("[\"sidequest\",\"request_count_exclusions\",\"rate_limit_user_exclusions\"]"),
+                JsonParser.parseString(
+                        "[\"sidequest\",\"request_count_exclusions\",\"rate_limit_user_exclusions\",\"packages\"]"),
                 started.get("supportedFeatures"));
         assertFalse(started.getAsJsonObject("agent").has("supportedFeatures"));
         assertFalse(heartbeat.has("supportedFeatures"));
