@@ -99,7 +99,7 @@ public final class StageCallbacks {
                 throw new CancellationException("CompletableFuture dependent stage already completed");
             }
             try {
-                if (isRunningUnderRegisteringRequest(current)) {
+                if (isRunningUnderRegisteringRequest()) {
                     // Inline completion on the registering request: updates such as setUser must reach it.
                     return callback.get();
                 }
@@ -115,13 +115,12 @@ public final class StageCallbacks {
             }
         }
 
-        private boolean isRunningUnderRegisteringRequest(SpringRequestSnapshot current) {
+        private boolean isRunningUnderRegisteringRequest() {
             WeakReference<ContextObject> reference = registering;
             ContextObject live = reference == null ? null : reference.get();
-            if (live != null) {
-                return Context.get() == live;
-            }
-            return current.bypassed() && Context.isBypassed();
+            // Bypassed requests have no live context to tell them apart, and nothing like setUser to keep.
+            // They always run in their own snapshot so they never share another request's thread state.
+            return live != null && Context.get() == live;
         }
 
         void release() {

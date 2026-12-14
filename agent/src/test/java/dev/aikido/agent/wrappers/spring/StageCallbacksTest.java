@@ -14,10 +14,12 @@ import dev.aikido.agent_api.SetUser;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.context.SpringMVCContextObject;
+import dev.aikido.agent_api.storage.PendingHostnamesStore;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -90,6 +92,44 @@ class StageCallbacksTest {
         assertEquals("request-marker", observed.getQuery().get("marker").get(0));
         assertNull(live.getUser());
         assertNull(executor.submit(Context::get).get(5, TimeUnit.SECONDS));
+        assertFalse(StageCallbacks.holdsRequest(callback));
+    }
+
+    @Test
+    void bypassedCallbackDoesNotShareAnotherBypassedRequestsThreadState() throws Exception {
+        Context.markBypassed();
+        var source = new CompletableFuture<String>();
+        Function<Object, Object> observe = value -> {
+            boolean sawOtherHostname =
+                    !PendingHostnamesStore.getPorts("other.example").isEmpty();
+            PendingHostnamesStore.add("callback.example", 443);
+            return List.of(sawOtherHostname, Context.isBypassed(), Context.get() == null);
+        };
+        Object callback = StageCallbacks.wrap(observe, FUNCTION);
+        assertNotSame(observe, callback);
+        var dependent = source.thenApply(function(callback));
+        StageCallbacks.track(callback, dependent);
+        Context.reset();
+
+        executor.submit(() -> {
+                    // A different bypassed request owns this thread when it completes the stage.
+                    Context.markBypassed();
+                    PendingHostnamesStore.add("other.example", 80);
+                    try {
+                        source.complete("value");
+                        assertTrue(Context.isBypassed());
+                        assertNull(Context.get());
+                        assertEquals(Set.of(80), PendingHostnamesStore.getPorts("other.example"));
+                        assertTrue(PendingHostnamesStore.getPorts("callback.example")
+                                .isEmpty());
+                    } finally {
+                        PendingHostnamesStore.clear();
+                        Context.reset();
+                    }
+                    return null;
+                })
+                .get(5, TimeUnit.SECONDS);
+        assertEquals(List.of(false, true, true), dependent.get(5, TimeUnit.SECONDS));
         assertFalse(StageCallbacks.holdsRequest(callback));
     }
 
