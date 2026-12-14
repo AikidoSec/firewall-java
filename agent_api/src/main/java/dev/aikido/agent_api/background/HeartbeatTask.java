@@ -34,6 +34,7 @@ public class HeartbeatTask extends TimerTask {
         RouteEntry[] routes = RoutesStore.getRoutesAsList();
         List<User> users = UsersStore.getUsersAsList();
         List<RuntimePackage> packages = RuntimePackagesStore.nextBatch();
+        List<JavaArtifact> javaArtifacts = JavaArtifactsStore.nextBatch();
 
         // Clear data :
         StatisticsStore.clear();
@@ -42,10 +43,11 @@ public class HeartbeatTask extends TimerTask {
         UsersStore.clear();
 
         // Create and send event :
-        Heartbeat.HeartbeatEvent event = Heartbeat.get(stats, hostnames, routes, users, packages);
+        Heartbeat.HeartbeatEvent event = Heartbeat.get(stats, hostnames, routes, users, packages, javaArtifacts);
         Optional<APIResponse> res = api.report(event);
         if (res.filter(APIResponse::success).isPresent()) {
             RuntimePackagesStore.acknowledge(packages);
+            JavaArtifactsStore.acknowledge(javaArtifacts);
         }
         res.ifPresent(ServiceConfigStore::updateFromAPIResponse);
     }
