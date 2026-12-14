@@ -67,6 +67,7 @@ public final class StageCallbacks {
         if (!(callback instanceof ScopedCallback scoped)) {
             return;
         }
+        scoped.scope.registrationReturned();
         if (!(dependent instanceof CompletableFuture<?> stage)) {
             // The stage method threw. Releasing could leave a callback the JDK still holds unscoped.
             return;
@@ -84,10 +85,16 @@ public final class StageCallbacks {
     private static final class Scope {
         private volatile SpringRequestSnapshot snapshot;
         private volatile WeakReference<ContextObject> registering;
+        // Set only while the stage method that registers this callback is still running.
+        private volatile Thread registrationThread = Thread.currentThread();
 
         Scope(SpringRequestSnapshot snapshot, ContextObject registering) {
             this.snapshot = snapshot;
             this.registering = registering == null ? null : new WeakReference<>(registering);
+        }
+
+        void registrationReturned() {
+            registrationThread = null;
         }
 
         <T> T run(Supplier<T> callback) {
@@ -118,14 +125,20 @@ public final class StageCallbacks {
         private boolean isRunningUnderRegisteringRequest() {
             WeakReference<ContextObject> reference = registering;
             ContextObject live = reference == null ? null : reference.get();
-            // Bypassed requests have no live context to tell them apart, and nothing like setUser to keep.
-            // They always run in their own snapshot so they never share another request's thread state.
-            return live != null && Context.get() == live;
+            if (live != null) {
+                return Context.get() == live;
+            }
+            // Bypassed requests have no live context to tell them apart. Only a run inside the registration
+            // call itself, such as thenApply on a completed future, is known to be on the registering request;
+            // it shares that request's state, like pending outbound hostnames. Later runs stay isolated, since
+            // the thread may serve another bypassed request by then.
+            return registrationThread == Thread.currentThread();
         }
 
         void release() {
             snapshot = null;
             registering = null;
+            registrationThread = null;
         }
     }
 

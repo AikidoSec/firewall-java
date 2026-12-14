@@ -55,6 +55,7 @@ class StageCallbacksTest {
     @AfterEach
     void tearDown() {
         executor.shutdownNow();
+        PendingHostnamesStore.clear();
         Context.reset();
     }
 
@@ -131,6 +132,37 @@ class StageCallbacksTest {
                 .get(5, TimeUnit.SECONDS);
         assertEquals(List.of(false, true, true), dependent.get(5, TimeUnit.SECONDS));
         assertFalse(StageCallbacks.holdsRequest(callback));
+    }
+
+    @Test
+    void inlineBypassedCallbackKeepsPendingHostnamesOnTheRegisteringRequest() {
+        Context.markBypassed();
+        Consumer<Object> recordUrl = value -> PendingHostnamesStore.add("api.example", 8443);
+        Object callback = StageCallbacks.wrap(recordUrl, CONSUMER);
+        assertNotSame(recordUrl, callback);
+        var dependent = CompletableFuture.completedFuture("value").thenAccept(consumer(callback));
+        StageCallbacks.track(callback, dependent);
+
+        // A DNS lookup later in the same request must still find the port recorded inside the callback.
+        assertEquals(Set.of(8443), PendingHostnamesStore.getPorts("api.example"));
+        assertTrue(Context.isBypassed());
+        assertFalse(StageCallbacks.holdsRequest(callback));
+    }
+
+    @Test
+    void bypassedCallbackRunAfterRegistrationReturnedIsIsolatedEvenOnTheSameThread() {
+        Context.markBypassed();
+        var source = new CompletableFuture<String>();
+        Consumer<Object> recordUrl = value -> PendingHostnamesStore.add("api.example", 8443);
+        Object callback = StageCallbacks.wrap(recordUrl, CONSUMER);
+        var dependent = source.thenAccept(consumer(callback));
+        StageCallbacks.track(callback, dependent);
+
+        // The thread may serve another bypassed request by now, so the callback gets its own state.
+        source.complete("value");
+        assertTrue(dependent.isDone());
+        assertTrue(PendingHostnamesStore.getPorts("api.example").isEmpty());
+        assertTrue(Context.isBypassed());
     }
 
     @Test

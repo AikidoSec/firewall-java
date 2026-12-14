@@ -16,12 +16,14 @@ import dev.aikido.agent_api.collectors.SQLCollector;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.context.SpringMVCContextObject;
+import dev.aikido.agent_api.storage.PendingHostnamesStore;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.routes.RoutesStore;
 import dev.aikido.agent_api.vulnerabilities.sql_injection.SQLInjectionException;
 import java.lang.reflect.InaccessibleObjectException;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -178,6 +180,25 @@ class SpringMvcForkJoinContextTest {
                 .thenAccept(value -> SetUser.setUser(new SetUser.UserObject("user-id", "User"))));
         assertSame(live, Context.get());
         assertEquals("user-id", live.getUser().id());
+    }
+
+    @Test
+    void bypassedDependentStageSharesPendingHostnamesOnlyWhenRunInline() throws Exception {
+        try {
+            Context.markBypassed();
+            await(CompletableFuture.completedFuture("value")
+                    .thenAccept(value -> PendingHostnamesStore.add("inline.example", 8443)));
+            assertEquals(Set.of(8443), PendingHostnamesStore.getPorts("inline.example"));
+
+            var source = new CompletableFuture<String>();
+            var later = source.thenAccept(value -> PendingHostnamesStore.add("later.example", 8443));
+            source.complete("value");
+            await(later);
+            assertTrue(PendingHostnamesStore.getPorts("later.example").isEmpty());
+            assertTrue(Context.isBypassed());
+        } finally {
+            PendingHostnamesStore.clear();
+        }
     }
 
     @Test
