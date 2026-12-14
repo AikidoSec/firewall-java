@@ -165,11 +165,21 @@ class SpringMvcExecutorContextTest {
     }
 
     @Test
-    void scheduledDependentStageDoesNotInheritTheCompletingRequest() throws Exception {
+    void scheduledDependentStageKeepsTheRegisteringRequest() throws Exception {
         setUp(new ScheduledThreadPoolExecutor(1));
         performRequest("register-stage", "registering-request");
         performRequest("complete-stage", "completing-request");
-        assertEquals(new Observation(worker, null, false), await(dependentStage));
+        assertEquals(new Observation(worker, "registering-request", false), await(dependentStage));
+    }
+
+    @ParameterizedTest
+    @EnumSource(Pool.class)
+    void dependentStageOnExplicitExecutorKeepsTheRegisteringRequest(Pool pool) throws Exception {
+        setUp(pool);
+        performRequest("register-stage", "registering-request");
+        performRequest("complete-stage", "completing-request");
+        assertEquals(new Observation(worker, "registering-request", false), await(dependentStage));
+        assertNull(await(executor.submit(Context::get)));
     }
 
     @Test

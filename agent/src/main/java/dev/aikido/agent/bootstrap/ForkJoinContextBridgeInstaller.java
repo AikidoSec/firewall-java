@@ -3,6 +3,7 @@ package dev.aikido.agent.bootstrap;
 import dev.aikido.agent.wrappers.spring.SpringMVCExecutorWrapper.TaskContext;
 import dev.aikido.agent.wrappers.spring.SpringMVCForkJoinWrapper.TaskContexts;
 import dev.aikido.agent.wrappers.spring.SpringMVCSpringTaskExecutorWrapper.Decorators;
+import dev.aikido.agent.wrappers.spring.StageCallbacks;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import java.io.IOException;
 import java.lang.instrument.Instrumentation;
@@ -10,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ForkJoinTask;
 import java.util.concurrent.ThreadPoolExecutor;
+import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -44,9 +46,17 @@ public final class ForkJoinContextBridgeInstaller {
             BiFunction<Object, String, Object> wrap = TaskContext::wrap;
             BiFunction<ThreadPoolExecutor, Runnable, Runnable> command = Decorators::poolCommand;
             BiFunction<ThreadPoolExecutor, Runnable, Boolean> remove = TaskContext::removeWrappedCommand;
+            BiFunction<Object, String, Object> stageCallback = StageCallbacks::wrap;
+            BiConsumer<Object, Object> stageRegistered = StageCallbacks::track;
             definer.getMethod(
-                            "defineExecutorBridge", byte[].class, BiFunction.class, BiFunction.class, BiFunction.class)
-                    .invoke(null, bridge, wrap, command, remove);
+                            "defineExecutorBridge",
+                            byte[].class,
+                            BiFunction.class,
+                            BiFunction.class,
+                            BiFunction.class,
+                            BiFunction.class,
+                            BiConsumer.class)
+                    .invoke(null, bridge, wrap, command, remove, stageCallback, stageRegistered);
             return true;
         } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
             LogManager.getLogger(ForkJoinContextBridgeInstaller.class)
