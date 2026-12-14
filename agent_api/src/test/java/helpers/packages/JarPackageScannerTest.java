@@ -42,7 +42,7 @@ class JarPackageScannerTest {
             location = "jar:nested:" + outer.toUri().getRawPath() + "/!BOOT-INF/lib/demo.jar!/";
         }
 
-        var result = JarPackageScanner.scan(location, 123L);
+        var result = JarPackageScanner.scan(location, 123L, null);
         assertEquals(List.of(), result.packages());
         byte[] hash = MessageDigest.getInstance("SHA-1").digest(Files.readAllBytes(jar));
         assertEquals(HexFormat.of().formatHex(hash), result.sha1());
@@ -58,7 +58,7 @@ class JarPackageScannerTest {
             output.write("groupId=org.example\nartifactId=second\nversion=2.0.0\n".getBytes(StandardCharsets.UTF_8));
         }
 
-        var result = JarPackageScanner.scan(jar.toUri().toString(), 123L);
+        var result = JarPackageScanner.scan(jar.toUri().toString(), 123L, null);
         assertEquals(
                 List.of(
                         new RuntimePackage("org.example:first", "1.0.0", 123L),
@@ -76,7 +76,7 @@ class JarPackageScannerTest {
         }
 
         List<RuntimePackage> packages =
-                JarPackageScanner.scan(jar.toUri().toString(), 123L).packages();
+                JarPackageScanner.scan(jar.toUri().toString(), 123L, null).packages();
 
         assertEquals(List.of(new RuntimePackage("org.example:demo", "1.2.3", 123L)), packages);
         Files.deleteIfExists(jar);
@@ -93,16 +93,16 @@ class JarPackageScannerTest {
         }
 
         String url = jar.toUri().toString();
-        var result = JarPackageScanner.scan(url, 123L, true);
+        var result = JarPackageScanner.scan(url, 123L, JarPackageScanner.getJarLocationKey(url));
         assertEquals(List.of(), result.packages());
         assertNull(result.sha1());
         // The same jar as a regular dependency is still reported.
         assertEquals(
                 List.of(new RuntimePackage("com.acme:my-app", "0.0.1", 123L)),
-                JarPackageScanner.scan(url, 123L).packages());
+                JarPackageScanner.scan(url, 123L, null).packages());
 
         Path renamedJar = Files.move(jar, tempDir.resolve("app.jar"));
-        var renamed = JarPackageScanner.scan(renamedJar.toUri().toString(), 123L, true);
+        var renamed = JarPackageScanner.scan(renamedJar.toUri().toString(), 123L, renamedJar.toString());
         assertEquals(List.of(new RuntimePackage("com.acme:my-app", "0.0.1", 123L)), renamed.packages());
         assertNull(renamed.sha1());
     }
@@ -120,7 +120,7 @@ class JarPackageScannerTest {
             output.write("groupId=org.example\nartifactId=demo\nversion=1.2.3\n".getBytes(StandardCharsets.UTF_8));
         }
 
-        var result = JarPackageScanner.scan(jar.toUri().toString(), 123L, true);
+        var result = JarPackageScanner.scan(jar.toUri().toString(), 123L, jar.toString());
 
         assertEquals(List.of(new RuntimePackage("org.example:demo", "1.2.3", 123L)), result.packages());
         assertNull(result.sha1());
@@ -141,7 +141,7 @@ class JarPackageScannerTest {
         }
 
         String codeSourceUrl = "jar:nested:" + outerJar.toUri().getRawPath() + "/!BOOT-INF/lib/demo.jar!/";
-        var result = JarPackageScanner.scan(codeSourceUrl, 123L, true);
+        var result = JarPackageScanner.scan(codeSourceUrl, 123L, outerJar.toString());
 
         assertEquals(List.of(new RuntimePackage("org.example:demo", "1.2.3", 123L)), result.packages());
         assertNull(result.sha1());
@@ -155,7 +155,7 @@ class JarPackageScannerTest {
 
         String codeSourceUrl = "jar:" + outerJar.toUri() + "!/BOOT-INF/lib/demo.jar!/";
         List<RuntimePackage> packages =
-                JarPackageScanner.scan(codeSourceUrl, 123L).packages();
+                JarPackageScanner.scan(codeSourceUrl, 123L, null).packages();
 
         assertEquals(List.of(new RuntimePackage("org.example:demo", "1.2.3", 123L)), packages);
         Files.deleteIfExists(outerJar);
@@ -169,7 +169,7 @@ class JarPackageScannerTest {
                 "jar:nested:" + outerJar.toUri().getRawPath() + "/!BOOT-INF/classes/!/",
                 "jar:" + outerJar.toUri() + "!/BOOT-INF/classes!/");
         for (String codeSourceUrl : codeSourceUrls) {
-            var result = JarPackageScanner.scan(codeSourceUrl, 123L);
+            var result = JarPackageScanner.scan(codeSourceUrl, 123L, null);
             assertEquals(List.of(), result.packages(), codeSourceUrl);
             assertNull(result.sha1(), codeSourceUrl);
             assertNull(JarPackageScanner.getJarLocationKey(codeSourceUrl), codeSourceUrl);
@@ -181,7 +181,7 @@ class JarPackageScannerTest {
     void ignoresMavenMetadataInTheRootOfAnExecutableSpringBootJar() throws IOException {
         Path outerJar = createSpringBootJar();
         try {
-            var result = JarPackageScanner.scan(outerJar.toUri().toString(), 123L);
+            var result = JarPackageScanner.scan(outerJar.toUri().toString(), 123L, null);
             assertEquals(List.of(), result.packages());
             assertNull(result.sha1());
         } finally {
@@ -205,7 +205,7 @@ class JarPackageScannerTest {
         String url = "jar:nested:" + rawPath + "/!" + entryName.replace("!", "%21") + "!/";
         assertEquals(
                 List.of(new RuntimePackage("org.example:demo", "1.2.3", 123L)),
-                JarPackageScanner.scan(url, 123L).packages());
+                JarPackageScanner.scan(url, 123L, null).packages());
     }
 
     @Test
@@ -214,14 +214,15 @@ class JarPackageScannerTest {
         Path jar = writeMavenJar(directory.resolve("demo.jar"), "1.2.3");
         assertEquals(
                 List.of(new RuntimePackage("org.example:demo", "1.2.3", 123L)),
-                JarPackageScanner.scan(jar.toUri().toString(), 123L).packages());
+                JarPackageScanner.scan(jar.toUri().toString(), 123L, null).packages());
     }
 
     @Test
     void skipsVersionsExceedingTheBackendUtf8Limit(@TempDir Path tempDir) throws IOException {
         Path jar = writeMavenJar(tempDir.resolve("demo.jar"), "\\u00E9".repeat(128));
         assertEquals(
-                List.of(), JarPackageScanner.scan(jar.toUri().toString(), 123L).packages());
+                List.of(),
+                JarPackageScanner.scan(jar.toUri().toString(), 123L, null).packages());
     }
 
     private static Path writeMavenJar(Path jar, String version) throws IOException {
@@ -242,7 +243,7 @@ class JarPackageScannerTest {
         }
 
         List<RuntimePackage> packages =
-                JarPackageScanner.scan("jar:" + jar.toUri() + "!/", 123L).packages();
+                JarPackageScanner.scan("jar:" + jar.toUri() + "!/", 123L, null).packages();
 
         assertEquals(List.of(new RuntimePackage("org.example:demo", "1.2.3", 123L)), packages);
         Files.deleteIfExists(jar);
@@ -278,7 +279,7 @@ class JarPackageScannerTest {
         try (JarOutputStream ignored = new JarOutputStream(Files.newOutputStream(jar), manifest)) {}
 
         List<RuntimePackage> packages =
-                JarPackageScanner.scan(jar.toUri().toString(), 456L).packages();
+                JarPackageScanner.scan(jar.toUri().toString(), 456L, null).packages();
 
         assertEquals(List.of(), packages);
         Files.deleteIfExists(jar);
@@ -293,7 +294,7 @@ class JarPackageScannerTest {
         }
 
         List<RuntimePackage> packages =
-                JarPackageScanner.scan(jar.toUri().toString(), 123L).packages();
+                JarPackageScanner.scan(jar.toUri().toString(), 123L, null).packages();
 
         assertEquals(List.of(), packages);
         Files.deleteIfExists(jar);
@@ -309,7 +310,7 @@ class JarPackageScannerTest {
         }
 
         List<RuntimePackage> packages =
-                JarPackageScanner.scan(jar.toUri().toString(), 123L).packages();
+                JarPackageScanner.scan(jar.toUri().toString(), 123L, null).packages();
 
         assertEquals(List.of(), packages);
         Files.deleteIfExists(jar);

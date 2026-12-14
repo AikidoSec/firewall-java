@@ -35,19 +35,7 @@ public final class JarPackageScanner {
 
     private JarPackageScanner() {}
 
-    public static JarScanResult scan(String classResourceUrl, long requiredAt) {
-        return scan(classResourceUrl, requiredAt, false);
-    }
-
-    public static JarScanResult scan(String classResourceUrl, long requiredAt, boolean mainJar) {
-        return scan(classResourceUrl, requiredAt, mainJar, null);
-    }
-
-    static JarScanResult scan(String classResourceUrl, long requiredAt, String launchJarKey) {
-        return scan(classResourceUrl, requiredAt, false, launchJarKey);
-    }
-
-    private static JarScanResult scan(String classResourceUrl, long requiredAt, boolean mainJar, String launchJarKey) {
+    public static JarScanResult scan(String classResourceUrl, long requiredAt, String launchJarKey) {
         try {
             JarLocation location = JarLocation.parse(classResourceUrl);
             if (location == null) {
@@ -55,8 +43,7 @@ public final class JarPackageScanner {
             }
             try (JarFile outerJar = new JarFile(location.outerJar().toFile(), false)) {
                 if (location.nestedEntry() == null) {
-                    return scanOuterJar(
-                            outerJar, location.outerJar(), requiredAt, mainJar || location.isSameJar(launchJarKey));
+                    return scanOuterJar(outerJar, location.outerJar(), requiredAt, location.isSameJar(launchJarKey));
                 }
                 JarEntry nestedJar = outerJar.getJarEntry(location.nestedEntry());
                 if (nestedJar == null || nestedJar.isDirectory()) {
