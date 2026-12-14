@@ -12,8 +12,8 @@ public class StringExtractor {
     private static final int MAX_TRAVERSAL_DEPTH = 64;
 
     // Collection and map hash codes can recurse through their contents.
-    private final Set<Object> scannedObjects = Collections.newSetFromMap(new IdentityHashMap<>());
-    private final Set<String> scannedStrings = new HashSet<>();
+    private final Map<Object, Integer> scannedObjects = new IdentityHashMap<>();
+    private final Map<String, Integer> scannedStrings = new HashMap<>();
     // Reused for the whole traversal so the path isn't copied at every level :
     private final ArrayList<PathBuilder.PathPart> path = new ArrayList<>();
 
@@ -25,28 +25,45 @@ public class StringExtractor {
 
     private void extractStringsRecursive(Object target, Map<String, String> results) {
         // Each descent adds a path part, including the transition into a decoded JWT.
-        if (target == null || path.size() > MAX_TRAVERSAL_DEPTH) {
+        int depth = path.size();
+        if (target == null || depth >= MAX_TRAVERSAL_DEPTH) {
             return;
         }
 
         if (target instanceof String targetString) {
-            if (scannedStrings.add(targetString)) {
-                extractStringsFromString(targetString, results);
+            Integer previousDepth = scannedStrings.get(targetString);
+            if (previousDepth != null && previousDepth <= depth) {
+                return;
             }
-        } else if (!scannedObjects.add(target)) {
+            scannedStrings.put(targetString, depth);
+            extractStringsFromString(targetString, results, previousDepth == null);
+        } else if (isPrimitiveType(target) || !shouldScan(scannedObjects, target, depth)) {
             return;
         } else if (target instanceof Collection<?> || target.getClass().isArray()) {
             extractStringsFromArray(target, results);
         } else if (target instanceof Map<?, ?> targetMap) {
             extractStringsFromMap(targetMap, results);
-        } else if (!isPrimitiveType(target)) { // Stop algorithm if it's a primitive type.
+        } else {
             extractStringsFromStructure(target, results);
         }
     }
 
-    private void extractStringsFromString(String target, Map<String, String> results) {
-        results.put(target, buildPathToPayload(path));
-        if (path.size() == MAX_TRAVERSAL_DEPTH) {
+    private static <T> boolean shouldScan(Map<T, Integer> scanned, T target, int depth) {
+        // A shallower occurrence can expose descendants that were previously beyond the limit.
+        Integer previousDepth = scanned.get(target);
+        if (previousDepth != null && previousDepth <= depth) {
+            return false;
+        }
+        scanned.put(target, depth);
+        return true;
+    }
+
+    private void extractStringsFromString(String target, Map<String, String> results, boolean firstOccurrence) {
+        // Revisiting a JWT can reveal more claims, but keep the first path for its raw string.
+        if (firstOccurrence) {
+            results.put(target, buildPathToPayload(path));
+        }
+        if (path.size() + 1 == MAX_TRAVERSAL_DEPTH) {
             return;
         }
 
