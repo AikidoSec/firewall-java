@@ -73,8 +73,6 @@ public class StringExtractor {
 
         Map<String, Object> claims = LooksLikeJWT.tryDecodeAsJwt(target).payload();
         if (claims != null) {
-            // Skip the issuer before traversal so it cannot mark a value elsewhere as already scanned.
-            claims.remove("iss");
             ArrayList<PathBuilder.PathPart> newPathToPayload = new ArrayList<>(pathToPayload);
             newPathToPayload.add(new PathBuilder.PathPart("jwt"));
             result.putAll(extractStringsRecursive(claims, newPathToPayload));
@@ -104,9 +102,17 @@ public class StringExtractor {
 
     private Map<String, String> extractStringsFromMap(Map<?, ?> target, ArrayList<PathBuilder.PathPart> pathToPayload) {
         HashMap<String, String> result = new HashMap<>();
+        boolean jwtClaims = !pathToPayload.isEmpty()
+                && "jwt".equals(pathToPayload.get(pathToPayload.size() - 1).getType());
         for (Map.Entry<?, ?> entry : target.entrySet()) {
             Object key = entry.getKey();
-            if (key instanceof String stringKey) {
+            Object value = entry.getValue();
+            if (jwtClaims && "iss".equals(key)) {
+                // Ignore scalar issuers before deduplication, but still inspect nonstandard structured claims.
+                if (!(value instanceof Map<?, ?>) && !(value instanceof Collection<?>)) {
+                    continue;
+                }
+            } else if (key instanceof String stringKey) {
                 result.put(stringKey, buildPathToPayload(pathToPayload));
             }
             ArrayList<PathBuilder.PathPart> newPathToPayload = new ArrayList<>(pathToPayload);
@@ -115,7 +121,7 @@ public class StringExtractor {
             } else {
                 newPathToPayload.add(new PathBuilder.PathPart("object", key.toString()));
             }
-            result.putAll(extractStringsRecursive(entry.getValue(), newPathToPayload));
+            result.putAll(extractStringsRecursive(value, newPathToPayload));
         }
         return result;
     }
