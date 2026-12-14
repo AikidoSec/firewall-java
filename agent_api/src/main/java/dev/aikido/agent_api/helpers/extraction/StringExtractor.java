@@ -139,6 +139,8 @@ public class StringExtractor {
         }
         Map<String, Object> claims = LooksLikeJWT.tryDecodeAsJwt(target).payload();
         if (claims != null) {
+            // Skip the issuer before traversal so it cannot mark a value elsewhere as already scanned.
+            claims.remove("iss");
             extractChild(claims, new PathBuilder.PathPart("jwt"));
         }
     }
