@@ -32,7 +32,7 @@ public class StringExtractor {
 
         if (target instanceof String targetString) {
             Integer previousDepth = scannedStrings.get(targetString);
-            if (previousDepth != null && previousDepth <= depth) {
+            if (wasScannedAtEqualOrShallowerDepth(previousDepth, depth)) {
                 return;
             }
             scannedStrings.put(targetString, depth);
@@ -51,11 +51,15 @@ public class StringExtractor {
     private static <T> boolean shouldScan(Map<T, Integer> scanned, T target, int depth) {
         // A shallower occurrence can expose descendants that were previously beyond the limit.
         Integer previousDepth = scanned.get(target);
-        if (previousDepth != null && previousDepth <= depth) {
+        if (wasScannedAtEqualOrShallowerDepth(previousDepth, depth)) {
             return false;
         }
         scanned.put(target, depth);
         return true;
+    }
+
+    private static boolean wasScannedAtEqualOrShallowerDepth(Integer previousDepth, int depth) {
+        return previousDepth != null && previousDepth <= depth;
     }
 
     private void extractStringsFromString(String target, Map<String, String> results, boolean firstOccurrence) {

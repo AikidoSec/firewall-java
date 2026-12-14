@@ -57,7 +57,10 @@ class StringExtractorTraversalTest {
         input.put("nested", nested);
         input.put("token", token);
 
-        assertEquals(".token<jwt>.sub", extractStringsFromObject(input).get("sample"));
+        Map<String, String> result = extractStringsFromObject(input);
+
+        assertEquals(".token<jwt>.sub", result.get("sample"));
+        assertEquals(".nested" + ".[0]".repeat(62), result.get(token));
     }
 
     @Test
