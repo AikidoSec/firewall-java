@@ -8,7 +8,7 @@ import java.util.List;
 
 public final class Started {
     private static final List<String> SUPPORTED_FEATURES =
-            List.of("sidequest", "request_count_exclusions", "rate_limit_user_exclusions");
+            List.of("sidequest", "request_count_exclusions", "rate_limit_user_exclusions", "packages");
 
     private Started() {}
 
