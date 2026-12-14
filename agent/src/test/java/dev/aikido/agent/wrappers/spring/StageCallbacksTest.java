@@ -202,6 +202,36 @@ class StageCallbacksTest {
     }
 
     @Test
+    void bypassedCallbackIsIsolatedWhenASynchronousExecutorStartsAnotherRequestWithoutAScope() {
+        Context.markBypassed();
+        var sawOtherHostname = new AtomicBoolean(true);
+        Consumer<Object> recordUrl = value -> {
+            sawOtherHostname.set(
+                    !PendingHostnamesStore.getPorts("other.example").isEmpty());
+            PendingHostnamesStore.add("callback.example", 8443);
+        };
+        Object callback = StageCallbacks.wrap(recordUrl, CONSUMER_WITH_EXECUTOR);
+        var otherRequestSawCallbackHostname = new AtomicBoolean(true);
+        Executor startsRequest = command -> {
+            // Javalin starts a request by resetting the thread's state in place, without opening a scope.
+            Context.reset();
+            PendingHostnamesStore.clear();
+            Context.markBypassed();
+            PendingHostnamesStore.add("other.example", 80);
+            command.run();
+            otherRequestSawCallbackHostname.set(
+                    !PendingHostnamesStore.getPorts("callback.example").isEmpty());
+        };
+        var dependent = CompletableFuture.completedFuture("value").thenAcceptAsync(consumer(callback), startsRequest);
+        StageCallbacks.track(callback, dependent);
+
+        assertTrue(dependent.isDone());
+        assertFalse(sawOtherHostname.get());
+        assertFalse(otherRequestSawCallbackHostname.get());
+        assertEquals(Set.of(80), PendingHostnamesStore.getPorts("other.example"));
+    }
+
+    @Test
     void bypassedCallbackRunAfterRegistrationReturnedIsIsolatedEvenOnTheSameThread() {
         Context.markBypassed();
         var source = new CompletableFuture<String>();
