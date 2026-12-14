@@ -27,6 +27,9 @@ subprojects {
     tasks.withType(JavaCompile) {
         options.encoding = 'UTF-8'
     }
+    tasks.named('compileJava', JavaCompile) {
+        options.release = 16
+    }
     java {
         sourceCompatibility = JavaVersion.VERSION_16
         targetCompatibility = JavaVersion.VERSION_16
