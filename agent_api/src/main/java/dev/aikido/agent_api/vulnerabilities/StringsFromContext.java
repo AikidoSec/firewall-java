@@ -2,46 +2,63 @@ package dev.aikido.agent_api.vulnerabilities;
 
 import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.helpers.extraction.StringExtractor;
+import dev.aikido.agent_api.helpers.extraction.StringExtractor.Extraction;
+import dev.aikido.agent_api.helpers.logging.LogManager;
+import dev.aikido.agent_api.helpers.logging.Logger;
 import java.util.Map;
+import java.util.function.Supplier;
 
 public class StringsFromContext {
-    private final Map<String, String> bodyStrings;
-    private final Map<String, String> queryStrings;
-    private final Map<String, String> headersStrings;
-    private final Map<String, String> cookieStrings;
-    private final Map<String, String> routeParamStrings;
+    private static final Logger logger = LogManager.getLogger(StringsFromContext.class);
+    private static final Extraction FAILED_EXTRACTION = new Extraction(Map.of(), true);
+    private final Map<String, Extraction> sources;
 
     public StringsFromContext(ContextObject contextObject) {
         synchronized (contextObject) {
-            bodyStrings = loadFromCache(contextObject, "body", contextObject.getBody());
-            queryStrings = loadFromCache(contextObject, "query", contextObject.getQuery());
-            headersStrings = loadFromCache(contextObject, "headers", contextObject.getHeaders());
-            cookieStrings = loadFromCache(contextObject, "cookies", contextObject.getCookies());
-            routeParamStrings = loadFromCache(contextObject, "routeParams", contextObject.getParams());
+            Extraction body = contextObject.didBodyExtractionFail()
+                    ? FAILED_EXTRACTION
+                    : loadFromCache(contextObject, "body", contextObject::getBody);
+            sources = Map.of(
+                    "body", body,
+                    "query", loadFromCache(contextObject, "query", contextObject::getQuery),
+                    "headers", loadFromCache(contextObject, "headers", contextObject::getHeaders),
+                    "cookies", loadFromCache(contextObject, "cookies", contextObject::getCookies),
+                    "routeParams", loadFromCache(contextObject, "routeParams", contextObject::getParams));
         }
     }
 
-    private static Map<String, String> loadFromCache(ContextObject contextObject, String prop, Object data) {
-        Map<String, String> cached = contextObject.getCache().get(prop);
+    private static Extraction loadFromCache(ContextObject contextObject, String prop, Supplier<?> source) {
+        Map<String, Extraction> cache = contextObject.getCache();
+        Extraction cached = cache.get(prop);
         if (cached != null) {
             return cached;
         }
 
-        Map<String, String> extractedStrings = StringExtractor.extractStringsFromObject(data);
-        if (extractedStrings != null) {
-            contextObject.getCache().put(prop, extractedStrings);
-            return extractedStrings;
+        // Extraction can re-enter instrumentation on this thread and populate the request cache.
+        Extraction extracted;
+        try {
+            extracted = StringExtractor.extract(source.get());
+        } catch (Throwable failure) {
+            logger.debug(
+                    "Could not extract request source %s: %s",
+                    prop, failure.getClass().getName());
+            // A later scan can retry the failed source without re-extracting the other sources.
+            return FAILED_EXTRACTION;
         }
-
-        return Map.of();
+        cache.put(prop, extracted);
+        return extracted;
     }
 
     public Map<String, Map<String, String>> getAll() {
         return Map.of(
-                "body", bodyStrings,
-                "query", queryStrings,
-                "headers", headersStrings,
-                "cookies", cookieStrings,
-                "routeParams", routeParamStrings);
+                "body", sources.get("body").strings(),
+                "query", sources.get("query").strings(),
+                "headers", sources.get("headers").strings(),
+                "cookies", sources.get("cookies").strings(),
+                "routeParams", sources.get("routeParams").strings());
+    }
+
+    public boolean isIncomplete() {
+        return sources.values().stream().anyMatch(Extraction::incomplete);
     }
 }

@@ -3,6 +3,8 @@ package dev.aikido.agent_api.helpers.extraction;
 import static dev.aikido.agent_api.helpers.extraction.PathBuilder.buildPathToPayload;
 import static dev.aikido.agent_api.helpers.patterns.PrimitiveType.isPrimitiveType;
 
+import dev.aikido.agent_api.helpers.logging.LogManager;
+import dev.aikido.agent_api.helpers.logging.Logger;
 import dev.aikido.agent_api.helpers.patterns.LooksLikeJWT;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
@@ -10,40 +12,53 @@ import java.util.*;
 
 public class StringExtractor {
     private static final int MAX_TRAVERSAL_DEPTH = 64;
+    private static final Logger logger = LogManager.getLogger(StringExtractor.class);
 
     // Collection and map hash codes can recurse through their contents.
     // Only a strictly shallower visit can have more depth remaining, so retries are bounded by the depth limit.
     private final Map<Object, Integer> scannedObjects = new IdentityHashMap<>();
     private final Map<String, Integer> scannedStrings = new HashMap<>();
+    // Keep strings found before a branch fails, including values already marked as visited.
+    private final Map<String, String> strings = new HashMap<>();
+    private boolean incomplete;
+
+    public record Extraction(Map<String, String> strings, boolean incomplete) {}
 
     public static Map<String, String> extractStringsFromObject(Object obj) {
-        return new StringExtractor().extractStringsRecursive(obj, new ArrayList<>());
+        return extract(obj).strings();
     }
 
-    private Map<String, String> extractStringsRecursive(Object target, ArrayList<PathBuilder.PathPart> pathToPayload) {
+    public static Extraction extract(Object obj) {
+        StringExtractor extractor = new StringExtractor();
+        extractor.extractStringsRecursive(obj, new ArrayList<>());
+        return new Extraction(extractor.strings, extractor.incomplete);
+    }
+
+    private void extractStringsRecursive(Object target, ArrayList<PathBuilder.PathPart> pathToPayload) {
         // Each descent adds a path part, including the transition into a decoded JWT.
         int depth = pathToPayload.size();
-        if (target == null || depth >= MAX_TRAVERSAL_DEPTH) {
-            return Map.of();
+        if (target == null) {
+            return;
+        }
+        if (depth >= MAX_TRAVERSAL_DEPTH) {
+            return;
         }
         if (target instanceof String targetString) {
             Integer previousDepth = scannedStrings.get(targetString);
             if (wasScannedAtEqualOrShallowerDepth(previousDepth, depth)) {
-                return Map.of();
+                return;
             }
             scannedStrings.put(targetString, depth);
-            return extractStringsFromString(targetString, pathToPayload, previousDepth == null);
+            extractStringsFromString(targetString, pathToPayload, previousDepth == null);
+        } else if (isPrimitiveType(target) || !shouldScan(scannedObjects, target, depth)) {
+            return;
+        } else if (target instanceof Collection<?> || target.getClass().isArray()) {
+            extractStringsFromArray(target, pathToPayload);
+        } else if (target instanceof Map<?, ?> targetMap) {
+            extractStringsFromMap(targetMap, pathToPayload);
+        } else {
+            extractStringsFromStructure(target, pathToPayload);
         }
-        if (isPrimitiveType(target) || !shouldScan(scannedObjects, target, depth)) {
-            return Map.of();
-        }
-        if (target instanceof Collection<?> || target.getClass().isArray()) {
-            return extractStringsFromArray(target, pathToPayload);
-        }
-        if (target instanceof Map<?, ?> targetMap) {
-            return extractStringsFromMap(targetMap, pathToPayload);
-        }
-        return extractStringsFromStructure(target, pathToPayload);
     }
 
     private static <T> boolean shouldScan(Map<T, Integer> scanned, T target, int depth) {
@@ -60,48 +75,39 @@ public class StringExtractor {
         return previousDepth != null && previousDepth <= depth;
     }
 
-    private Map<String, String> extractStringsFromString(
+    private void extractStringsFromString(
             String target, ArrayList<PathBuilder.PathPart> pathToPayload, boolean firstOccurrence) {
-        HashMap<String, String> result = new HashMap<>();
         // Revisiting a JWT can reveal more claims, but keep the first path for its raw string.
         if (firstOccurrence) {
-            result.put(target, buildPathToPayload(pathToPayload));
+            strings.put(target, buildPathToPayload(pathToPayload));
         }
-        if (pathToPayload.size() + 1 == MAX_TRAVERSAL_DEPTH) {
-            return result;
-        }
-
         Map<String, Object> claims = LooksLikeJWT.tryDecodeAsJwt(target).payload();
         if (claims != null) {
             ArrayList<PathBuilder.PathPart> newPathToPayload = new ArrayList<>(pathToPayload);
             newPathToPayload.add(new PathBuilder.PathPart("jwt"));
-            result.putAll(extractStringsRecursive(claims, newPathToPayload));
+            extractStringsRecursive(claims, newPathToPayload);
         }
-        return result;
     }
 
-    private Map<String, String> extractStringsFromArray(Object target, ArrayList<PathBuilder.PathPart> pathToPayload) {
-        HashMap<String, String> result = new HashMap<>();
+    private void extractStringsFromArray(Object target, ArrayList<PathBuilder.PathPart> pathToPayload) {
         if (target instanceof Collection<?> targetCollection) {
             int index = 0;
             for (Object element : (Collection<?>) targetCollection) {
                 ArrayList<PathBuilder.PathPart> newPathToPayload = new ArrayList<>(pathToPayload);
                 newPathToPayload.add(new PathBuilder.PathPart("array", index));
-                result.putAll(extractStringsRecursive(element, newPathToPayload));
+                extractStringsRecursive(element, newPathToPayload);
                 index++;
             }
         } else if (target instanceof Object[] targetArray) {
             for (int i = 0; i < targetArray.length; i++) {
                 ArrayList<PathBuilder.PathPart> newPathToPayload = new ArrayList<>(pathToPayload);
                 newPathToPayload.add(new PathBuilder.PathPart("array", i));
-                result.putAll(extractStringsRecursive(targetArray[i], newPathToPayload));
+                extractStringsRecursive(targetArray[i], newPathToPayload);
             }
         }
-        return result;
     }
 
-    private Map<String, String> extractStringsFromMap(Map<?, ?> target, ArrayList<PathBuilder.PathPart> pathToPayload) {
-        HashMap<String, String> result = new HashMap<>();
+    private void extractStringsFromMap(Map<?, ?> target, ArrayList<PathBuilder.PathPart> pathToPayload) {
         boolean jwtClaims = !pathToPayload.isEmpty()
                 && "jwt".equals(pathToPayload.get(pathToPayload.size() - 1).getType());
         for (Map.Entry<?, ?> entry : target.entrySet()) {
@@ -113,7 +119,7 @@ public class StringExtractor {
                     continue;
                 }
             } else if (key instanceof String stringKey) {
-                result.put(stringKey, buildPathToPayload(pathToPayload));
+                strings.put(stringKey, buildPathToPayload(pathToPayload));
             }
             ArrayList<PathBuilder.PathPart> newPathToPayload = new ArrayList<>(pathToPayload);
             if (!isPrimitiveType(key)) {
@@ -121,29 +127,36 @@ public class StringExtractor {
             } else {
                 newPathToPayload.add(new PathBuilder.PathPart("object", key.toString()));
             }
-            result.putAll(extractStringsRecursive(value, newPathToPayload));
+            extractStringsRecursive(value, newPathToPayload);
         }
-        return result;
     }
 
-    private Map<String, String> extractStringsFromStructure(
-            Object target, ArrayList<PathBuilder.PathPart> pathToPayload) {
-        HashMap<String, String> result = new HashMap<>();
+    private void extractStringsFromStructure(Object target, ArrayList<PathBuilder.PathPart> pathToPayload) {
         Field[] fields = target.getClass().getDeclaredFields();
         for (Field field : fields) {
+            if (Modifier.isTransient(field.getModifiers())) {
+                continue;
+            }
+            Object fieldValue;
             try {
-                if (Modifier.isTransient(field.getModifiers())) {
-                    continue; // Do not scan transient fields.
+                if (!field.trySetAccessible()) {
+                    continue; // Closed modules can prevent access to implementation details.
                 }
-                field.setAccessible(true); // Allow access to private fields
-                Object fieldValue = field.get(target);
-                ArrayList<PathBuilder.PathPart> newPathToPayload = new ArrayList<>(pathToPayload);
-                newPathToPayload.add(new PathBuilder.PathPart("object", field.getName()));
-                result.putAll(extractStringsRecursive(fieldValue, newPathToPayload));
-            } catch (IllegalAccessException | RuntimeException e) {
-                // pass-through
+                fieldValue = field.get(target);
+            } catch (IllegalAccessException | SecurityException ignored) {
+                // A host access restriction can prevent inspection of an individual field.
+                continue;
+            }
+            ArrayList<PathBuilder.PathPart> newPathToPayload = new ArrayList<>(pathToPayload);
+            newPathToPayload.add(new PathBuilder.PathPart("object", field.getName()));
+            try {
+                extractStringsRecursive(fieldValue, newPathToPayload);
+            } catch (RuntimeException failure) {
+                incomplete = true;
+                logger.debug(
+                        "Could not traverse request field %s: %s",
+                        field.getName(), failure.getClass().getName());
             }
         }
-        return result;
     }
 }

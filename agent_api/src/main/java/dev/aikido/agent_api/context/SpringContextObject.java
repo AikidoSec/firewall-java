@@ -1,6 +1,7 @@
 package dev.aikido.agent_api.context;
 
 import dev.aikido.agent_api.helpers.extraction.StringExtractor;
+import dev.aikido.agent_api.helpers.extraction.StringExtractor.Extraction;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.storage.RedirectNode;
 import java.util.ArrayList;
@@ -28,6 +29,7 @@ public class SpringContextObject extends ContextObject {
 
     public void setBodyElement(String key, Object value) {
         bodyMap.put(key, value);
+        bodyExtractionFailed = false;
         cache.remove("body"); // Reset body cache.
     }
 
@@ -47,22 +49,22 @@ public class SpringContextObject extends ContextObject {
         executedMiddleware = request.executedMiddleware;
         forcedProtectionOff = request.forcedProtectionOff;
         trackedEventCount = request.trackedEventCount;
+        bodyExtractionFailed = request.bodyExtractionFailed;
         for (RedirectNode start : request.redirectStartNodes) {
             redirectStartNodes.add(start.copyChain());
         }
 
         // Keep extracted strings and paths rather than sharing the request's body object.
         try {
-            Map<String, String> bodyStrings = request.cache.get("body");
-            if (bodyStrings == null) {
-                bodyStrings = request.body == null && request.bodyMap.isEmpty()
-                        ? Map.of()
-                        : StringExtractor.extractStringsFromObject(request.getBody());
-            } else {
-                bodyStrings = new HashMap<>(bodyStrings);
+            Extraction bodyExtraction = request.cache.get("body");
+            if (bodyExtraction == null && !bodyExtractionFailed) {
+                bodyExtraction = StringExtractor.extract(request.getBody());
             }
-            cache.put("body", bodyStrings);
+            if (bodyExtraction != null) {
+                cache.put("body", new Extraction(new HashMap<>(bodyExtraction.strings()), bodyExtraction.incomplete()));
+            }
         } catch (Throwable failure) {
+            bodyExtractionFailed = true;
             LogManager.getLogger(SpringContextObject.class).debug(failure);
         }
     }
