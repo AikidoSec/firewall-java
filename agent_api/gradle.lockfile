@@ -5,7 +5,8 @@
 com.android.tools:r8:9.1.31=shadowR8
 com.dylibso.chicory:runtime:1.7.5=compileClasspath,implementationDependenciesMetadata,runtimeClasspath,spring5TestClasspath,testCompileClasspath,testImplementationDependenciesMetadata,testRuntimeClasspath
 com.dylibso.chicory:wasm:1.7.5=compileClasspath,implementationDependenciesMetadata,runtimeClasspath,spring5TestClasspath,testCompileClasspath,testImplementationDependenciesMetadata,testRuntimeClasspath
-com.fasterxml.jackson.core:jackson-annotations:2.18.2=testCompileClasspath,testImplementationDependenciesMetadata,testRuntimeClasspath
+com.fasterxml.jackson.core:jackson-annotations:2.18.2=testImplementationDependenciesMetadata
+com.fasterxml.jackson.core:jackson-annotations:2.20=testCompileClasspath,testRuntimeClasspath
 com.fasterxml.jackson.core:jackson-core:2.18.2=testCompileClasspath,testImplementationDependenciesMetadata,testRuntimeClasspath
 com.fasterxml.jackson.core:jackson-databind:2.18.2=testCompileClasspath,testImplementationDependenciesMetadata,testRuntimeClasspath
 com.fasterxml.jackson:jackson-bom:2.18.2=testCompileClasspath,testImplementationDependenciesMetadata,testRuntimeClasspath
@@ -168,4 +169,7 @@ org.springframework:spring-web:6.1.13=testCompileClasspath,testImplementationDep
 org.springframework:spring-webflux:6.1.13=testCompileClasspath,testImplementationDependenciesMetadata,testRuntimeClasspath
 org.springframework:spring-webmvc:5.3.39=spring5TestClasspath
 org.springframework:spring-webmvc:6.1.13=testCompileClasspath,testImplementationDependenciesMetadata,testRuntimeClasspath
+tools.jackson.core:jackson-core:3.0.4=testCompileClasspath,testRuntimeClasspath
+tools.jackson.core:jackson-databind:3.0.4=testCompileClasspath,testRuntimeClasspath
+tools.jackson:jackson-bom:3.0.4=testCompileClasspath,testRuntimeClasspath
 empty=annotationProcessor,apiDependenciesMetadata,intransitiveDependenciesMetadata,kotlinCompilerPluginClasspath,kotlinNativeCompilerPluginClasspath,kotlinScriptDefExtensions,shadow,testAnnotationProcessor,testApiDependenciesMetadata,testCompileOnlyDependenciesMetadata,testIntransitiveDependenciesMetadata,testKotlinScriptDefExtensions

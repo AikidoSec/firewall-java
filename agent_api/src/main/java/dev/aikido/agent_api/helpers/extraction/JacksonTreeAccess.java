@@ -10,7 +10,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 // Jackson belongs to the host application. Resolve its public API once per node type without linking against it.
-record JacksonTreeAccess(MethodHandle fields, MethodHandle isTextual, MethodHandle textValue) {
+record JacksonTreeAccess(MethodHandle fields, MethodHandle isTextual, MethodHandle textValue, MethodHandle pojo) {
     private static final Logger logger = LogManager.getLogger(JacksonTreeAccess.class);
 
     private static final ClassValue<JacksonTreeAccess> accessors = new ClassValue<>() {
@@ -18,6 +18,10 @@ record JacksonTreeAccess(MethodHandle fields, MethodHandle isTextual, MethodHand
         protected JacksonTreeAccess computeValue(Class<?> type) {
             for (Class<?> nodeType = type; nodeType != null; nodeType = nodeType.getSuperclass()) {
                 String name = nodeType.getName();
+                if (name.equals("tools.jackson.databind.node.POJONode")
+                        || name.equals("com.fasterxml.jackson.databind.node.POJONode")) {
+                    return baseAccessors.get(nodeType).get();
+                }
                 if (name.equals("tools.jackson.databind.JsonNode")
                         || name.equals("com.fasterxml.jackson.databind.JsonNode")) {
                     return baseAccessors.get(nodeType).get();
@@ -54,10 +58,14 @@ record JacksonTreeAccess(MethodHandle fields, MethodHandle isTextual, MethodHand
     }
 
     private static JacksonTreeAccess create(Class<?> type, boolean jackson3) throws ReflectiveOperationException {
+        if (type.getSimpleName().equals("POJONode")) {
+            return new JacksonTreeAccess(null, null, null, accessor(type, "getPojo", Object.class));
+        }
         return new JacksonTreeAccess(
                 accessor(type, jackson3 ? "properties" : "fields", Object.class),
                 accessor(type, jackson3 ? "isString" : "isTextual", boolean.class),
-                accessor(type, jackson3 ? "stringValue" : "textValue", String.class));
+                accessor(type, jackson3 ? "stringValue" : "textValue", String.class),
+                null);
     }
 
     private static MethodHandle accessor(Class<?> type, String name, Class<?> returnType)
@@ -65,6 +73,16 @@ record JacksonTreeAccess(MethodHandle fields, MethodHandle isTextual, MethodHand
         return MethodHandles.publicLookup()
                 .unreflect(type.getMethod(name))
                 .asType(MethodType.methodType(returnType, Object.class));
+    }
+
+    Object readPojo(Object node) {
+        try {
+            return pojo.invokeExact(node);
+        } catch (RuntimeException | Error failure) {
+            throw failure;
+        } catch (Throwable failure) {
+            throw new IllegalStateException("Cannot read Jackson wrapped object", failure);
+        }
     }
 
     String readText(Object node) {
