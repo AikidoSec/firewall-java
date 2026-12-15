@@ -6,6 +6,7 @@ import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
 import dev.aikido.agent_api.storage.RedirectNode;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
@@ -30,6 +31,7 @@ public class ContextObject {
     protected volatile boolean executedMiddleware;
     protected transient List<RedirectNode> redirectStartNodes;
     protected transient Map<String, Extraction> cache = new HashMap<>();
+    protected transient AtomicBoolean reportedDeepNesting = new AtomicBoolean();
     protected transient volatile Optional<Boolean> forcedProtectionOff = Optional.empty();
     protected transient AtomicInteger trackedEventCount = new AtomicInteger();
 
@@ -164,6 +166,10 @@ public class ContextObject {
             }
         }
         return result;
+    }
+
+    public boolean markDeepNestingReported() {
+        return reportedDeepNesting.compareAndSet(false, true);
     }
 
     public void setForcedProtectionOff(boolean forcedProtectionOff) {

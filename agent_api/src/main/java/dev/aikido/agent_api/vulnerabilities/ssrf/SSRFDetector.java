@@ -58,6 +58,7 @@ public final class SSRFDetector {
                 // Use the same extraction for all ports, including partial results after an overflow.
                 if (inputs == null) {
                     inputs = new StringsFromContext(context);
+                    inputs.reportDeepNesting(operation, context);
                 }
                 var match = directMatchEligible ? findHostnameInInputs(hostname, port, inputs) : null;
                 if (match == null && directMatchEligible) {

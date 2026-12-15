@@ -46,6 +46,7 @@ public class SpringContextObject extends ContextObject {
         executedMiddleware = request.executedMiddleware;
         forcedProtectionOff = request.forcedProtectionOff;
         trackedEventCount = request.trackedEventCount;
+        reportedDeepNesting = request.reportedDeepNesting;
         for (RedirectNode start : request.redirectStartNodes) {
             redirectStartNodes.add(start.copyChain());
         }
