@@ -12,6 +12,7 @@ import dev.aikido.agent_api.storage.HostnamesStore;
 import dev.aikido.agent_api.storage.PendingHostnamesStore;
 import dev.aikido.agent_api.storage.RedirectNode;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
+import dev.aikido.agent_api.storage.statistics.StatisticsStore;
 import dev.aikido.agent_api.vulnerabilities.Scanner;
 import dev.aikido.agent_api.vulnerabilities.StringsFromContext;
 import dev.aikido.agent_api.vulnerabilities.Vulnerabilities;
@@ -266,6 +267,7 @@ class ScannerIncompleteInputTest {
     @ValueSource(booleans = {true, false})
     void testReportsDeepNestingOnceAcrossAsyncSnapshots(boolean blocking) throws InterruptedException {
         ServiceConfigStore.updateBlocking(blocking);
+        var attackCounts = StatisticsStore.getStatsRecord().requests().attacksDetected();
         var request = new SpringWebfluxContextObject(
                 "POST", "http://localhost/test", null, new HashMap<>(), Map.of(), Map.of());
         request.setBody(Map.of("nested", deepValue()));
@@ -282,6 +284,7 @@ class ScannerIncompleteInputTest {
                 Map.of("type", "deep_nesting", "isBeta", "true", "maxDepth", "64"),
                 event.attack().metadata());
         assertFalse(event.attack().blocked());
+        assertEquals(attackCounts, StatisticsStore.getStatsRecord().requests().attacksDetected());
     }
 
     @ParameterizedTest

@@ -8,22 +8,22 @@ import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
 import dev.aikido.agent_api.storage.statistics.StatisticsStore;
 import dev.aikido.agent_api.vulnerabilities.Attack;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.LinkedBlockingQueue;
+import java.util.ArrayDeque;
+import java.util.Queue;
 
 public final class AttackQueue {
     private static final Logger logger = LogManager.getLogger(AttackQueue.class);
     // Keeps memory bounded when our API is slow or down. add() drops new events when the queue is full.
     private static final int MAX_QUEUE_SIZE = 100;
-    private static final BlockingQueue<APIEvent> queue = new LinkedBlockingQueue<>(MAX_QUEUE_SIZE);
+    private static final int MAX_BETA_QUEUE_SIZE = 10;
+    private static final Object queueLock = new Object();
+    private static final Queue<APIEvent> queue = new ArrayDeque<>();
+    private static final Queue<APIEvent> betaQueue = new ArrayDeque<>();
 
     private AttackQueue() {}
 
     public static void attackDetected(Attack attack, ContextObject context) {
-        attackDetected(attack, context, ServiceConfigStore.getConfig().isBlockingEnabled());
-    }
-
-    public static void attackDetected(Attack attack, ContextObject context, boolean blocked) {
+        boolean blocked = ServiceConfigStore.getConfig().isBlockingEnabled();
         // increment statistics
         StatisticsStore.incrementAttacksDetected(attack.operation);
         if (blocked) {
@@ -46,20 +46,48 @@ public final class AttackQueue {
     }
 
     public static void add(APIEvent attack) {
-        if (!queue.offer(attack)) {
-            logger.debug("Failed to add attack to queue: %s", attack);
+        synchronized (queueLock) {
+            if (queue.size() < MAX_QUEUE_SIZE) {
+                queue.add(attack);
+                queueLock.notifyAll();
+                return;
+            }
+        }
+        logger.debug("Failed to add attack to queue: %s", attack);
+    }
+
+    public static void addBetaReport(APIEvent report) {
+        synchronized (queueLock) {
+            if (betaQueue.size() < MAX_BETA_QUEUE_SIZE) {
+                betaQueue.add(report);
+                queueLock.notifyAll();
+            }
         }
     }
 
     public static APIEvent get() throws InterruptedException {
-        return queue.take();
+        synchronized (queueLock) {
+            if (Thread.interrupted()) {
+                throw new InterruptedException();
+            }
+            while (queue.isEmpty() && betaQueue.isEmpty()) {
+                queueLock.wait();
+            }
+            // Beta reports must not delay draining regular events already waiting in the queue.
+            return queue.isEmpty() ? betaQueue.remove() : queue.remove();
+        }
     }
 
     public static int getSize() {
-        return queue.size();
+        synchronized (queueLock) {
+            return queue.size() + betaQueue.size();
+        }
     }
 
     public static void clear() {
-        queue.clear();
+        synchronized (queueLock) {
+            queue.clear();
+            betaQueue.clear();
+        }
     }
 }
