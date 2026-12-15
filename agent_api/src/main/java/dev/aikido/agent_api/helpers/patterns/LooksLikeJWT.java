@@ -19,7 +19,8 @@ public final class LooksLikeJWT {
         int first = jwt.indexOf('.');
         int second = first < 0 ? -1 : jwt.indexOf('.', first + 1);
         int third = second < 0 ? -1 : jwt.indexOf('.', second + 1);
-        return second >= 0 && second < end && (third < 0 || third >= end);
+        boolean hasNoExtraSegment = third < 0 || third >= end;
+        return second >= 0 && second < end && hasNoExtraSegment;
     }
 
     public static Result tryDecodeAsJwt(String jwt) {

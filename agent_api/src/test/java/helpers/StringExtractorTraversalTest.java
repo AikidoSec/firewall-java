@@ -77,14 +77,47 @@ class StringExtractorTraversalTest {
 
     @Test
     void testJacksonTreeCountsLogicalChildren() throws Exception {
-        String json = "{\"child\":[".repeat(128) + "\"visible\"" + "]}".repeat(128);
         var mapper = new ObjectMapper();
-        var within = extractFromDeepCaller(mapper.readTree(json), 320);
-        var beyond = StringExtractor.extract(mapper.readTree("[" + json + "]"));
+        assertJacksonTreeDepth(mapper::readTree);
+    }
+
+    @Test
+    void testJackson3TreeCountsLogicalChildren() throws Exception {
+        var mapper = new tools.jackson.databind.ObjectMapper();
+        assertJacksonTreeDepth(mapper::readTree);
+    }
+
+    @FunctionalInterface
+    private interface TreeParser {
+        Object readTree(String json) throws Exception;
+    }
+
+    private static void assertJacksonTreeDepth(TreeParser parser) throws Exception {
+        String json = "{\"child\":[".repeat(128) + "\"visible\"" + "]}".repeat(128);
+        var within = extractFromDeepCaller(parser.readTree(json), 320);
+        var beyond = StringExtractor.extract(parser.readTree("[" + json + "]"));
 
         assertEquals(".child.[0]".repeat(128), within.strings().get("visible"));
         assertFalse(within.depthLimitReached());
         assertFalse(beyond.strings().containsKey("visible"));
+        assertTrue(beyond.depthLimitReached());
+    }
+
+    @Test
+    void testJacksonPojoWrappersDoNotAddLogicalDepth() {
+        var dto = new Dto(List.of("inside DTO"));
+        Object wrapped =
+                new com.fasterxml.jackson.databind.node.POJONode(new tools.jackson.databind.node.POJONode(dto));
+        for (int i = 0; i < 254; i++) {
+            wrapped = List.of(wrapped);
+        }
+
+        var within = StringExtractor.extract(wrapped);
+        var beyond = StringExtractor.extract(List.of(wrapped));
+
+        assertEquals(".[0]".repeat(254) + ".child.[0]", within.pathFor("inside DTO"));
+        assertFalse(within.depthLimitReached());
+        assertFalse(beyond.values().contains("inside DTO"));
         assertTrue(beyond.depthLimitReached());
     }
 

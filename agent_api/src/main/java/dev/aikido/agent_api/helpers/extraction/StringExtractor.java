@@ -203,6 +203,10 @@ public class StringExtractor {
     }
 
     private void extractStringsFromJackson(Object target, JacksonTreeAccess jackson) {
+        if (jackson.pojo() != null) {
+            extractStringsFromWrappedPojo(target, jackson);
+            return;
+        }
         String text = jackson.readText(target);
         if (text != null) {
             extractStringsFromString(text);
@@ -213,6 +217,22 @@ public class StringExtractor {
             extractStringsFromMap(fields);
         } else {
             extractElements(((Iterable<?>) target).iterator());
+        }
+    }
+
+    private void extractStringsFromWrappedPojo(Object node, JacksonTreeAccess jackson) {
+        Object value = jackson.readPojo(node);
+        while (value != null) {
+            var access = JacksonTreeAccess.forType(value.getClass());
+            if (access == null || access.pojo() == null) {
+                extractStringsRecursive(value);
+                return;
+            }
+            // Consecutive wrappers add no logical depth, so still track cycles without adding stack frames.
+            if (!shouldScan(scannedObjects, value, pathToPayload.depth)) {
+                return;
+            }
+            value = access.readPojo(value);
         }
     }
 
@@ -232,9 +252,10 @@ public class StringExtractor {
                     continue; // Closed modules can prevent access to implementation details.
                 }
                 extractChild(field.get(target), new PathBuilder.PathPart("object", field.getName()));
-            } catch (IllegalAccessException | RuntimeException ignored) {
-                // A host access restriction can prevent inspection of an individual field.
-                logger.debug("Could not extract strings from field %s", field.getName());
+            } catch (IllegalAccessException | RuntimeException failure) {
+                logger.debug(
+                        "Could not extract strings from field %s: %s",
+                        field.getName(), failure.getClass().getName());
             }
         }
     }
