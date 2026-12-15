@@ -35,6 +35,7 @@
          <trusted-key id="28118C070CB22A0175A2E8D43D12CA2AC19F3181">
             <trusting group="org.codehaus.woodstox"/>
             <trusting group="^com[.]fasterxml($|([.].*))" regex="true"/>
+            <trusting group="tools.jackson" name="jackson-base" version="3.0.4"/>
             <trusting group="tools.jackson" name="jackson-bom" version="3.0.4"/>
             <trusting group="tools.jackson.core" name="jackson-core" version="3.0.4"/>
             <trusting group="tools.jackson.core" name="jackson-databind" version="3.0.4"/>
