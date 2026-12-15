@@ -1,40 +1,63 @@
 package dev.aikido.agent_api.helpers.extraction;
 
+import dev.aikido.agent_api.helpers.logging.LogManager;
+import dev.aikido.agent_api.helpers.logging.Logger;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 // Jackson belongs to the host application. Resolve its public API once per node type without linking against it.
 record JacksonTreeAccess(MethodHandle fields, MethodHandle isTextual, MethodHandle textValue) {
+    private static final Logger logger = LogManager.getLogger(JacksonTreeAccess.class);
+
     private static final ClassValue<JacksonTreeAccess> accessors = new ClassValue<>() {
         @Override
         protected JacksonTreeAccess computeValue(Class<?> type) {
             for (Class<?> nodeType = type; nodeType != null; nodeType = nodeType.getSuperclass()) {
                 String name = nodeType.getName();
-                boolean jackson3 = name.equals("tools.jackson.databind.JsonNode");
-                if (jackson3 || name.equals("com.fasterxml.jackson.databind.JsonNode")) {
-                    return create(nodeType, jackson3);
+                if (name.equals("tools.jackson.databind.JsonNode")
+                        || name.equals("com.fasterxml.jackson.databind.JsonNode")) {
+                    return baseAccessors.get(nodeType).get();
                 }
             }
             return null;
         }
     };
 
+    private static final ClassValue<Lookup> baseAccessors = new ClassValue<>() {
+        @Override
+        protected Lookup computeValue(Class<?> type) {
+            try {
+                return new Lookup(create(type, type.getName().equals("tools.jackson.databind.JsonNode")), null);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                return new Lookup(null, new AtomicReference<>(failure.getClass().getName()));
+            }
+        }
+    };
+
+    private record Lookup(JacksonTreeAccess access, AtomicReference<String> lookupFailure) {
+        JacksonTreeAccess get() {
+            // ClassValue can compute concurrently, so log only from the selected cached result.
+            String failure = lookupFailure == null ? null : lookupFailure.getAndSet(null);
+            if (failure != null) {
+                logger.debug("Cannot access Jackson tree nodes: %s", failure);
+            }
+            return access;
+        }
+    }
+
     static JacksonTreeAccess forType(Class<?> type) {
         return accessors.get(type);
     }
 
-    private static JacksonTreeAccess create(Class<?> type, boolean jackson3) {
-        try {
-            return new JacksonTreeAccess(
-                    accessor(type, jackson3 ? "properties" : "fields", Object.class),
-                    accessor(type, jackson3 ? "isString" : "isTextual", boolean.class),
-                    accessor(type, jackson3 ? "stringValue" : "textValue", String.class));
-        } catch (ReflectiveOperationException failure) {
-            throw new IllegalStateException("Cannot access Jackson tree nodes", failure);
-        }
+    private static JacksonTreeAccess create(Class<?> type, boolean jackson3) throws ReflectiveOperationException {
+        return new JacksonTreeAccess(
+                accessor(type, jackson3 ? "properties" : "fields", Object.class),
+                accessor(type, jackson3 ? "isString" : "isTextual", boolean.class),
+                accessor(type, jackson3 ? "stringValue" : "textValue", String.class));
     }
 
     private static MethodHandle accessor(Class<?> type, String name, Class<?> returnType)

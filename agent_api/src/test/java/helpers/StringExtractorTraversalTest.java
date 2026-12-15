@@ -5,11 +5,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.TextNode;
 import dev.aikido.agent_api.helpers.extraction.StringExtractor;
 import dev.aikido.agent_api.vulnerabilities.StringsFromContext;
 import dev.aikido.agent_api.vulnerabilities.path_traversal.PathTraversalDetector;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -59,6 +64,36 @@ class StringExtractorTraversalTest {
         assertFalse(within.depthLimitReached());
         assertFalse(beyond.strings().containsKey("visible"));
         assertTrue(beyond.depthLimitReached());
+    }
+
+    @Test
+    void testJacksonAccessorFailuresDoNotStopScanningSiblings() {
+        var nodes = JsonNodeFactory.instance;
+        var unreadableText = new TextNode("unreadable text") {
+            @Override
+            public String textValue() {
+                throw new IllegalStateException("Cannot read text");
+            }
+        };
+        var unreadableObject = new ObjectNode(nodes) {
+            @Override
+            public Iterator<Map.Entry<String, JsonNode>> fields() {
+                throw new IllegalStateException("Cannot read fields");
+            }
+        };
+        var body = List.of(
+                nodes.arrayNode()
+                        .add("before")
+                        .add(unreadableText)
+                        .add(unreadableObject)
+                        .add("after"),
+                "outside Jackson");
+
+        var extraction = StringExtractor.extract(body);
+
+        assertEquals(
+                Map.of("before", ".[0].[0]", "after", ".[0].[3]", "outside Jackson", ".[1]"), extraction.strings());
+        assertFalse(extraction.depthLimitReached());
     }
 
     private static StringExtractor.Extraction extractFromDeepCaller(Object body, int remainingFrames) {
