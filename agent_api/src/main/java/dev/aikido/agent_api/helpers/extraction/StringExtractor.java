@@ -23,7 +23,35 @@ public class StringExtractor {
     private Path pathToPayload = new Path(null, null, 0, false);
     private boolean depthLimitReached;
 
-    public record Extraction(Map<String, String> strings, boolean depthLimitReached) {}
+    public static final class Extraction {
+        private final Map<String, Path> paths;
+        private final boolean depthLimitReached;
+
+        private Extraction(Map<String, Path> paths, boolean depthLimitReached) {
+            // The extractor hands off ownership when the walk completes. Async snapshots can share it.
+            this.paths = Collections.unmodifiableMap(paths);
+            this.depthLimitReached = depthLimitReached;
+        }
+
+        public Set<String> values() {
+            return paths.keySet();
+        }
+
+        public String pathFor(String value) {
+            Path path = paths.get(value);
+            return path == null ? null : path.render();
+        }
+
+        public Map<String, String> strings() {
+            Map<String, String> strings = new HashMap<>();
+            paths.forEach((value, path) -> strings.put(value, path.render()));
+            return strings;
+        }
+
+        public boolean depthLimitReached() {
+            return depthLimitReached;
+        }
+    }
 
     // Render only paths that survive deduplication. Nested maps often overwrite the same key at every level.
     private record Path(Path parent, PathBuilder.PathPart part, int depth, boolean inJwt) {
@@ -43,9 +71,7 @@ public class StringExtractor {
     public static Extraction extract(Object obj) {
         StringExtractor extractor = new StringExtractor();
         extractor.extractStringsRecursive(obj);
-        Map<String, String> strings = new HashMap<>();
-        extractor.strings.forEach((value, path) -> strings.put(value, path.render()));
-        return new Extraction(strings, extractor.depthLimitReached);
+        return new Extraction(extractor.strings, extractor.depthLimitReached);
     }
 
     private void extractStringsRecursive(Object target) {
