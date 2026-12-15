@@ -54,6 +54,28 @@ class StringExtractorTraversalTest {
     }
 
     @Test
+    void testRequestExtractionKeepsLongSharedPathsUntilNeeded() {
+        List<String> leaves = new ArrayList<>();
+        for (int i = 0; i < 2_000; i++) {
+            leaves.add("leaf " + i);
+        }
+        String key = "k".repeat(1_000);
+        Object body = leaves;
+        for (int i = 0; i < 255; i++) {
+            body = Map.of(key, body);
+        }
+        var context = new EmptySampleContextObject();
+        context.setBody(body);
+
+        var extraction = new StringsFromContext(context).getExtractions().get("body");
+
+        assertEquals(2_001, extraction.values().size());
+        assertTrue(extraction.values().containsAll(leaves));
+        assertFalse(extraction.depthLimitReached());
+        assertEquals(("." + key).repeat(255) + ".[1999]", extraction.pathFor("leaf 1999"));
+    }
+
+    @Test
     void testJacksonTreeCountsLogicalChildren() throws Exception {
         String json = "{\"child\":[".repeat(128) + "\"visible\"" + "]}".repeat(128);
         var mapper = new ObjectMapper();
