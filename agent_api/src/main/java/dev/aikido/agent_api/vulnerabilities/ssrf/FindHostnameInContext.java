@@ -17,23 +17,22 @@ public final class FindHostnameInContext {
 
     public record Res(String source, String pathToPayload, String payload) {}
 
-    public static Res findHostnameInContext(String hostname, ContextObject context, int port) {
+    static boolean canMatchHostnameInContext(String hostname, ContextObject context, int port) {
         // We don't want to block outgoing requests to the same host as the server
         // (often happens that we have a match on headers like `Host`, `Origin`, `Referer`, etc.)
         if (isRequestToItself(context.getUrl(), hostname, port, context.isBehindTrustedProxy())) {
-            return null;
+            return false;
         }
 
         // We don't want to block outgoing requests where the hostname is a service name, even if it's inside user input
-        if (isRequestToServiceHostname(hostname)) {
-            return null;
-        }
+        return !isRequestToServiceHostname(hostname);
+    }
 
+    static Res findHostnameInInputs(String hostname, int port, StringsFromContext inputs) {
         // get hostname options
         List<String> hostnameOptions = getHostnameOptions(hostname);
 
-        Map<String, Extraction> stringsFromContext = new StringsFromContext(context).getExtractions();
-        for (Map.Entry<String, Extraction> sourceEntry : stringsFromContext.entrySet()) {
+        for (Map.Entry<String, Extraction> sourceEntry : inputs.getExtractions().entrySet()) {
             String source = sourceEntry.getKey();
             Extraction extraction = sourceEntry.getValue();
             for (String userInput : extraction.values()) {

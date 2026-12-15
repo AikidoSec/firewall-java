@@ -22,15 +22,22 @@ public class StringExtractor {
     private final Map<String, Path> strings = new HashMap<>();
     private Path pathToPayload = new Path(null, null, 0, false);
     private boolean depthLimitReached;
+    private Throwable traversalFailure;
 
     public static final class Extraction {
         private final Map<String, Path> paths;
         private final boolean depthLimitReached;
+        private final boolean stackOverflow;
 
-        private Extraction(Map<String, Path> paths, boolean depthLimitReached) {
+        private Extraction(Map<String, Path> paths, boolean depthLimitReached, boolean stackOverflow) {
             // The extractor hands off ownership when the walk completes. Async snapshots can share it.
             this.paths = Collections.unmodifiableMap(paths);
             this.depthLimitReached = depthLimitReached;
+            this.stackOverflow = stackOverflow;
+        }
+
+        public static Extraction empty(boolean stackOverflow) {
+            return new Extraction(Map.of(), false, stackOverflow);
         }
 
         public Set<String> values() {
@@ -51,6 +58,10 @@ public class StringExtractor {
         public boolean depthLimitReached() {
             return depthLimitReached;
         }
+
+        public boolean stackOverflow() {
+            return stackOverflow;
+        }
     }
 
     // Render only paths that survive deduplication. Nested maps often overwrite the same key at every level.
@@ -70,11 +81,33 @@ public class StringExtractor {
 
     public static Extraction extract(Object obj) {
         StringExtractor extractor = new StringExtractor();
-        extractor.extractStringsRecursive(obj);
-        return new Extraction(extractor.strings, extractor.depthLimitReached);
+        try {
+            extractor.extractStringsRecursive(obj);
+        } catch (StackOverflowError failure) {
+            // Log after unwinding the traversal, when the thread has stack space again.
+            logger.warn("Stack overflow while traversing request input");
+            return new Extraction(extractor.strings, extractor.depthLimitReached, true);
+        }
+        if (extractor.traversalFailure != null) {
+            logger.debug(
+                    "Could not fully traverse request input: %s",
+                    extractor.traversalFailure.getClass().getName());
+        }
+        return new Extraction(extractor.strings, extractor.depthLimitReached, false);
     }
 
     private void extractStringsRecursive(Object target) {
+        try {
+            extractBranch(target);
+        } catch (RuntimeException | LinkageError failure) {
+            // Keep strings found before the failure and let the caller continue with sibling branches.
+            if (traversalFailure == null) {
+                traversalFailure = failure;
+            }
+        }
+    }
+
+    private void extractBranch(Object target) {
         if (target == null) {
             return;
         }

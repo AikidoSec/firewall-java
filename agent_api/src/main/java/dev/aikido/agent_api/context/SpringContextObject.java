@@ -1,6 +1,5 @@
 package dev.aikido.agent_api.context;
 
-import dev.aikido.agent_api.helpers.extraction.StringExtractor;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.storage.RedirectNode;
 import java.util.ArrayList;
@@ -53,12 +52,7 @@ public class SpringContextObject extends ContextObject {
 
         // Keep extracted strings and paths rather than sharing the request's body object.
         try {
-            var bodyStrings = request.cache.get("body");
-            if (bodyStrings == null) {
-                Object body = request.body == null && request.bodyMap.isEmpty() ? null : request.getBody();
-                bodyStrings = StringExtractor.extract(body);
-            }
-            cache.put("body", bodyStrings);
+            cache.put("body", request.getOrExtractRequestStrings("body", request::getBody));
         } catch (Throwable failure) {
             LogManager.getLogger(SpringContextObject.class).debug(failure);
         }

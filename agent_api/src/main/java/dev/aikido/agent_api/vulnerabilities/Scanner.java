@@ -11,7 +11,6 @@ import dev.aikido.agent_api.helpers.extraction.StringExtractor.Extraction;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
 import java.util.Map;
-import java.util.Optional;
 
 public final class Scanner {
     private Scanner() {}
@@ -20,18 +19,18 @@ public final class Scanner {
 
     public static void scanForGivenVulnerability(
             Vulnerabilities.Vulnerability vulnerability, String operation, String[] arguments) {
-        Detector detector = vulnerability.getDetector();
-        if (detector.returnEarly(arguments)) {
-            return; // If input is in no way dangerous, do not loop oer user input
-        }
         ContextObject ctx = Context.get();
-        if (shouldSkipVulnerabilityScan(ctx)) {
-            return; // Bypassed IPs, protection forced off, ...
-        }
-        Optional<AikidoException> exception = Optional.empty();
+        AikidoException exception = null;
+        boolean extractionOverflow = false;
         try {
-            Map<String, Extraction> stringsFromContext = new StringsFromContext(ctx).getExtractions();
-            for (Map.Entry<String, Extraction> sourceEntry : stringsFromContext.entrySet()) {
+            Detector detector = vulnerability.getDetector();
+            if (detector.returnEarly(arguments) || shouldSkipVulnerabilityScan(ctx)) {
+                return;
+            }
+            StringsFromContext inputs = new StringsFromContext(ctx);
+            extractionOverflow = inputs.hadStackOverflow();
+            for (Map.Entry<String, Extraction> sourceEntry :
+                    inputs.getExtractions().entrySet()) {
                 String source = sourceEntry.getKey();
                 Extraction extraction = sourceEntry.getValue();
                 for (String userInput : extraction.values()) {
@@ -40,15 +39,13 @@ public final class Scanner {
                     if (!detectorResult.isDetectedAttack()) {
                         continue;
                     }
-                    exception = Optional.of(detectorResult.getException());
-                    String path = extraction.pathFor(userInput);
-                    // Report attack :
+                    exception = detectorResult.getException();
                     attackDetected(
                             new Attack(
                                     operation,
                                     vulnerability,
                                     source,
-                                    path,
+                                    extraction.pathFor(userInput),
                                     detectorResult.getMetadata(),
                                     userInput,
                                     getCurrentStackTrace(),
@@ -61,8 +58,15 @@ public final class Scanner {
             logger.debug(e);
         }
         // Run throw code here so it does not get caught :
-        if (exception.isPresent() && shouldBlock()) {
-            throw exception.get();
+        if (exception == null && !extractionOverflow) {
+            return;
         }
+        if (!shouldBlock()) {
+            return;
+        }
+        if (exception != null) {
+            throw exception;
+        }
+        throw new IncompleteScanException();
     }
 }
