@@ -16,11 +16,11 @@ dependencies {
     compileOnly 'org.jetbrains.kotlinx:kotlinx-coroutines-reactor:1.10.2'
 
     // Keep all of Reactor Netty's transitive Netty modules on the patched release.
-    compileOnly platform('io.netty:netty-bom:4.2.19.Final')
+    compileOnly platform('io.netty:netty-bom:4.2.22.Final')
 
     testImplementation 'org.junit.jupiter:junit-jupiter:5.9.2'
     testImplementation 'net.bytebuddy:byte-buddy-agent:1.12.22'
-    testImplementation 'org.apache.tomcat.embed:tomcat-embed-core:10.1.43'
+    testImplementation 'org.apache.tomcat.embed:tomcat-embed-core:10.1.61'
     testImplementation 'javax.servlet:javax.servlet-api:4.0.1'
     testImplementation 'io.javalin:javalin:6.4.0'
     testImplementation platform('org.jetbrains.kotlin:kotlin-bom:2.1.0') // Javalin
@@ -29,7 +29,7 @@ dependencies {
     testImplementation 'org.springframework:spring-context:5.3.39'
     testImplementation 'io.projectreactor:reactor-core:3.8.7'
     testImplementation 'io.projectreactor.netty:reactor-netty-http:1.3.7'
-    testImplementation platform('io.netty:netty-bom:4.2.19.Final')
+    testImplementation platform('io.netty:netty-bom:4.2.22.Final')
     testImplementation 'com.google.code.gson:gson:2.11.0'
     testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.9.2'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.9.2'
@@ -73,9 +73,9 @@ testing {
                 implementation sourceSets.test.output
                 implementation 'net.bytebuddy:byte-buddy:1.18.11'
                 implementation 'net.bytebuddy:byte-buddy-agent:1.12.22'
-                implementation 'org.apache.tomcat.embed:tomcat-embed-core:10.1.43'
-                implementation 'org.springframework:spring-context:6.2.1'
-                implementation 'org.springframework:spring-web:6.2.1'
+                implementation 'org.apache.tomcat.embed:tomcat-embed-core:10.1.61'
+                implementation 'org.springframework:spring-context:6.2.19'
+                implementation 'org.springframework:spring-web:6.2.19'
                 implementation 'io.projectreactor:reactor-core:3.8.7'
                 implementation 'com.google.code.gson:gson:2.11.0'
             }

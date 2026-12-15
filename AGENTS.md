@@ -8,9 +8,10 @@ Zen by Aikido for Java. `agent/` is the Java agent (Byte Buddy wrappers in `agen
 - Any JDK 17+ works for building (CI tests 17 to 27). Main code compiles with `--release 16`, so JDK APIs newer than that fail at build time.
 - Format with `./gradlew spotlessApply` before committing. CI runs `./gradlew spotlessCheck` (palantir-java-format, ratcheted, so only changed files are checked).
 - Run a single test: `AIKIDO_TOKEN=token ./gradlew :agent_api:test --tests 'ClassName'`. Full suite: `make test`. It needs the DBs (`sample-apps/databases`, `docker compose up`) and the mock core (`make mock_init`).
-- Tests launch with `dist/agent.jar`, which includes `agent_api`. Rebuild with `./gradlew :agent:shadowJar` and copy the `agent/build/libs/*-all.jar` to `dist/agent.jar` before testing changes.
+- `make test` uses both `dist/agent.jar` and `dist/agent_api.jar`. Run `make build` first to refresh both.
 - Build jars: `make build`. Fetch the zen-internals WASM: `make wasm`.
 - Dependencies are locked. After changing dependencies, refresh with `./gradlew <task> --write-locks` and commit the `gradle.lockfile` changes.
+- Dependency upgrades can also require updates to `gradle/verification-metadata.xml`. Use `./gradlew --write-verification-metadata pgp,sha256 --dry-run <task>` to generate a candidate, then review it and keep new signing trust scoped to the upgraded coordinates and versions.
 - Add tests for every new wrapper or behavior, and cover each framework variant (javax/jakarta, Spring MVC/WebFlux, Javalin).
 
 ## Code style
