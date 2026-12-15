@@ -25,8 +25,10 @@ public final class Scanner {
             if (detector.returnEarly(arguments) || shouldSkipVulnerabilityScan(ctx)) {
                 return;
             }
-            Map<String, Map<String, String>> inputs = new StringsFromContext(ctx).getAll();
-            for (Map.Entry<String, Map<String, String>> sourceEntry : inputs.entrySet()) {
+            StringsFromContext inputs = new StringsFromContext(ctx);
+            inputs.reportDeepNesting(operation, ctx);
+            for (Map.Entry<String, Map<String, String>> sourceEntry :
+                    inputs.getAll().entrySet()) {
                 String source = sourceEntry.getKey();
                 for (Map.Entry<String, String> entry : sourceEntry.getValue().entrySet()) {
                     // Extract values :

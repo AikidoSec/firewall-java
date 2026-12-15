@@ -264,6 +264,28 @@ class ScannerIncompleteInputTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
+    void testReportsDeepNestingOnceAcrossAsyncSnapshots(boolean blocking) throws InterruptedException {
+        ServiceConfigStore.updateBlocking(blocking);
+        var request = new SpringWebfluxContextObject(
+                "POST", "http://localhost/test", null, new HashMap<>(), Map.of(), Map.of());
+        request.setBody(Map.of("nested", deepValue()));
+        Context.set(request.copyForAsyncTask());
+        assertDoesNotThrow(ScannerIncompleteInputTest::scan);
+        Context.set(request);
+        assertDoesNotThrow(ScannerIncompleteInputTest::scan);
+
+        assertEquals(1, AttackQueue.getSize());
+        var event = (DetectedAttackEvent) AttackQueue.get();
+        assertEquals("suspicious_payload", event.attack().kind());
+        assertEquals("body", event.attack().source());
+        assertEquals(
+                Map.of("type", "deep_nesting", "isBeta", "true", "maxDepth", "64"),
+                event.attack().metadata());
+        assertFalse(event.attack().blocked());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
     void testDnsCollectorStillScansQueryAfterAsyncBodyExtractionFails(boolean blocking) throws Exception {
         ServiceConfigStore.updateBlocking(blocking);
         String hostname = "fixture.example";
@@ -324,6 +346,48 @@ class ScannerIncompleteInputTest {
             PendingHostnamesStore.getAndRemove(hostname);
             HostnamesStore.clear();
         }
+    }
+
+    @Test
+    void testDnsCollectorReportsDeepNestingWithoutBlockingOrReportingTwice() throws InterruptedException {
+        ServiceConfigStore.updateBlocking(true);
+        var request = new EmptySampleContextObject();
+        request.setBody(Map.of("nested", deepValue()));
+        Context.set(request);
+        String hostname = "fixture.example";
+        PendingHostnamesStore.add(hostname, 80);
+        try {
+            InetAddress[] addresses = {InetAddress.getLoopbackAddress()};
+            assertDoesNotThrow(() -> DNSRecordCollector.report(hostname, addresses));
+            assertDoesNotThrow(ScannerIncompleteInputTest::scan);
+            assertEquals(1, AttackQueue.getSize());
+            var event = (DetectedAttackEvent) AttackQueue.get();
+            assertEquals("suspicious_payload", event.attack().kind());
+            assertEquals("deep_nesting", event.attack().metadata().get("type"));
+            assertFalse(event.attack().blocked());
+        } finally {
+            PendingHostnamesStore.getAndRemove(hostname);
+            HostnamesStore.clear();
+        }
+    }
+
+    @Test
+    void testReportsDeepNestingAndStillBlocksDetectedAttack() {
+        ServiceConfigStore.updateBlocking(true);
+        var context = new EmptySampleContextObject();
+        context.setBody(Map.of("nested", deepValue(), "fileName", FILE_NAME));
+        Context.set(context);
+
+        assertThrows(PathTraversalException.class, ScannerIncompleteInputTest::scan);
+        assertEquals(2, AttackQueue.getSize());
+    }
+
+    private static Object deepValue() {
+        Object value = "sample";
+        for (int i = 0; i < 64; i++) {
+            value = List.of(value);
+        }
+        return value;
     }
 
     private static void scan() {

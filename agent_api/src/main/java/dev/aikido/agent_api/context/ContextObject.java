@@ -1,16 +1,19 @@
 package dev.aikido.agent_api.context;
 
 import dev.aikido.agent_api.helpers.extraction.StringExtractor;
+import dev.aikido.agent_api.helpers.extraction.StringExtractor.Extraction;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
 import dev.aikido.agent_api.storage.RedirectNode;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 public class ContextObject {
     private static final Logger logger = LogManager.getLogger(ContextObject.class);
-    private static final Map<String, String> EXTRACTING = Collections.unmodifiableMap(new HashMap<>());
+    private static final Extraction EXTRACTING = new Extraction(Map.of(), false);
+    private static final Extraction FAILED_EXTRACTION = new Extraction(Map.of(), false);
 
     protected String method;
     protected String source;
@@ -28,7 +31,8 @@ public class ContextObject {
     protected volatile String rateLimitGroup;
     protected volatile boolean executedMiddleware;
     protected transient List<RedirectNode> redirectStartNodes;
-    protected transient Map<String, Map<String, String>> cache = new HashMap<>();
+    protected transient Map<String, Extraction> cache = new HashMap<>();
+    protected transient AtomicBoolean reportedDeepNesting = new AtomicBoolean();
     protected transient volatile Optional<Boolean> forcedProtectionOff = Optional.empty();
     protected transient AtomicInteger trackedEventCount = new AtomicInteger();
 
@@ -132,17 +136,17 @@ public class ContextObject {
         return cookies;
     }
 
-    public synchronized Map<String, String> getOrExtractRequestStrings(String name, Supplier<?> source) {
-        Map<String, String> cached = cache.get(name);
+    public synchronized Extraction getOrExtractRequestStrings(String name, Supplier<?> source) {
+        Extraction cached = cache.get(name);
         if (cached != null) {
             return cached;
         }
 
         // Host code can re-enter instrumentation during extraction. Treat only this source as empty in that scan.
         cache.put(name, EXTRACTING);
-        Map<String, String> strings = Map.of();
+        Extraction extraction = FAILED_EXTRACTION;
         try {
-            strings = StringExtractor.extractStringsFromObject(source.get());
+            extraction = StringExtractor.extract(source.get());
         } catch (Throwable failure) {
             logger.debug(
                     "Could not extract request source %s: %s",
@@ -150,10 +154,14 @@ public class ContextObject {
         } finally {
             // A reentrant update can invalidate the source while it is being read.
             if (cache.get(name) == EXTRACTING) {
-                cache.put(name, strings);
+                cache.put(name, extraction);
             }
         }
-        return strings;
+        return extraction;
+    }
+
+    public boolean markDeepNestingReported() {
+        return reportedDeepNesting.compareAndSet(false, true);
     }
 
     public void setForcedProtectionOff(boolean forcedProtectionOff) {

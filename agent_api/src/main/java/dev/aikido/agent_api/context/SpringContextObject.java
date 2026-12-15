@@ -1,5 +1,6 @@
 package dev.aikido.agent_api.context;
 
+import dev.aikido.agent_api.helpers.extraction.StringExtractor.Extraction;
 import dev.aikido.agent_api.storage.RedirectNode;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -45,12 +46,14 @@ public class SpringContextObject extends ContextObject {
         executedMiddleware = request.executedMiddleware;
         forcedProtectionOff = request.forcedProtectionOff;
         trackedEventCount = request.trackedEventCount;
+        reportedDeepNesting = request.reportedDeepNesting;
         for (RedirectNode start : request.redirectStartNodes) {
             redirectStartNodes.add(start.copyChain());
         }
 
         // Keep extracted strings and paths rather than sharing the request's body object.
-        cache.put("body", new HashMap<>(request.getOrExtractRequestStrings("body", request::getBody)));
+        Extraction bodyExtraction = request.getOrExtractRequestStrings("body", request::getBody);
+        cache.put("body", new Extraction(new HashMap<>(bodyExtraction.strings()), bodyExtraction.depthLimitReached()));
     }
 
     protected static HashMap<String, List<String>> copyValues(Map<String, List<String>> values) {

@@ -11,7 +11,7 @@ import java.lang.reflect.Modifier;
 import java.util.*;
 
 public class StringExtractor {
-    private static final int MAX_TRAVERSAL_DEPTH = 64;
+    public static final int MAX_TRAVERSAL_DEPTH = 64;
     private static final Logger logger = LogManager.getLogger(StringExtractor.class);
 
     // Collection and map hash codes can recurse through their contents.
@@ -21,8 +21,15 @@ public class StringExtractor {
     // Keep strings found before a branch fails, including values already marked as visited.
     private final Map<String, String> strings = new HashMap<>();
     private Throwable traversalFailure;
+    private boolean depthLimitReached;
+
+    public record Extraction(Map<String, String> strings, boolean depthLimitReached) {}
 
     public static Map<String, String> extractStringsFromObject(Object obj) {
+        return extract(obj).strings();
+    }
+
+    public static Extraction extract(Object obj) {
         StringExtractor extractor = new StringExtractor();
         extractor.extractStringsRecursive(obj, new ArrayList<>());
         if (extractor.traversalFailure != null) {
@@ -30,7 +37,7 @@ public class StringExtractor {
                     "Could not fully traverse request input: %s",
                     extractor.traversalFailure.getClass().getName());
         }
-        return extractor.strings;
+        return new Extraction(extractor.strings, extractor.depthLimitReached);
     }
 
     private void extractStringsRecursive(Object target, ArrayList<PathBuilder.PathPart> pathToPayload) {
@@ -55,6 +62,7 @@ public class StringExtractor {
             return;
         }
         if (depth >= MAX_TRAVERSAL_DEPTH) {
+            depthLimitReached = true;
             return;
         }
         if (target instanceof String targetString) {

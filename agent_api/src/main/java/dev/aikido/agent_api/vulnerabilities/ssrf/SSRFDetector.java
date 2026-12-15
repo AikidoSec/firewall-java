@@ -36,7 +36,7 @@ public final class SSRFDetector {
         if (shouldSkipVulnerabilityScan(context)) {
             return null;
         }
-        FindHostnameInContext.Res attackFindings = scanRequestInputs(hostname, port, context);
+        FindHostnameInContext.Res attackFindings = scanRequestInputs(hostname, port, operation, context);
         if (attackFindings != null) {
             return new Attack(
                     operation,
@@ -52,7 +52,8 @@ public final class SSRFDetector {
         return null;
     }
 
-    private static FindHostnameInContext.Res scanRequestInputs(String hostname, int port, ContextObject context) {
+    private static FindHostnameInContext.Res scanRequestInputs(
+            String hostname, int port, String operation, ContextObject context) {
         try {
             boolean directMatchEligible = canMatchHostnameInContext(hostname, context, port);
             URL redirectOrigin = directMatchEligible ? null : getMatchableRedirectOrigin(hostname, port, context);
@@ -60,6 +61,7 @@ public final class SSRFDetector {
                 return null;
             }
             StringsFromContext inputs = new StringsFromContext(context);
+            inputs.reportDeepNesting(operation, context);
             if (directMatchEligible) {
                 var match = findHostnameInInputs(hostname, port, inputs);
                 if (match != null) {
