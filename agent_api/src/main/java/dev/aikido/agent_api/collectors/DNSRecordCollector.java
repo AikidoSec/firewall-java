@@ -13,7 +13,6 @@ import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.statistics.OperationKind;
 import dev.aikido.agent_api.storage.statistics.StatisticsStore;
 import dev.aikido.agent_api.vulnerabilities.Attack;
-import dev.aikido.agent_api.vulnerabilities.IncompleteScanException;
 import dev.aikido.agent_api.vulnerabilities.outbound_blocking.BlockedOutboundException;
 import dev.aikido.agent_api.vulnerabilities.ssrf.SSRFDetector;
 import dev.aikido.agent_api.vulnerabilities.ssrf.SSRFException;
@@ -64,18 +63,10 @@ public final class DNSRecordCollector {
             }
 
             // Run SSRF check for all ports found in the pending store (empty = no SSRF check)
-            IncompleteScanException incompleteScan = null;
             for (int port : ports) {
                 logger.debug("Hostname: %s, Port: %s, IPs: %s", hostname, port, ipAddresses);
 
-                Attack attack;
-                try {
-                    attack = SSRFDetector.run(hostname, port, ipAddresses, OPERATION_NAME);
-                } catch (IncompleteScanException failure) {
-                    // Prefer a concrete detection from another port or from the stored SSRF check.
-                    incompleteScan = failure;
-                    continue;
-                }
+                Attack attack = SSRFDetector.run(hostname, port, ipAddresses, OPERATION_NAME);
                 if (attack == null) {
                     continue;
                 }
@@ -103,11 +94,7 @@ public final class DNSRecordCollector {
                     throw StoredSSRFException.get();
                 }
             }
-            if (incompleteScan != null) {
-                throw incompleteScan;
-            }
-
-        } catch (BlockedOutboundException | SSRFException | StoredSSRFException | IncompleteScanException e) {
+        } catch (BlockedOutboundException | SSRFException | StoredSSRFException e) {
             throw e;
         } catch (Throwable e) {
             logger.trace(e);

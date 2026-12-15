@@ -1,6 +1,5 @@
 package dev.aikido.agent_api.vulnerabilities.ssrf;
 
-import static dev.aikido.agent_api.helpers.ShouldBlockHelper.shouldBlock;
 import static dev.aikido.agent_api.helpers.StackTrace.getCurrentStackTrace;
 import static dev.aikido.agent_api.helpers.url.PortParser.getPortFromURL;
 import static dev.aikido.agent_api.vulnerabilities.SkipVulnerabilityScanDecider.shouldSkipVulnerabilityScan;
@@ -14,7 +13,6 @@ import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
 import dev.aikido.agent_api.vulnerabilities.Attack;
-import dev.aikido.agent_api.vulnerabilities.IncompleteScanException;
 import dev.aikido.agent_api.vulnerabilities.StringsFromContext;
 import dev.aikido.agent_api.vulnerabilities.Vulnerabilities;
 import java.net.URL;
@@ -38,7 +36,7 @@ public final class SSRFDetector {
         if (shouldSkipVulnerabilityScan(context)) {
             return null;
         }
-        FindHostnameInContext.Res attackFindings = scanRequestInputs(hostname, port, operation, context);
+        FindHostnameInContext.Res attackFindings = scanRequestInputs(hostname, port, context);
         if (attackFindings != null) {
             return new Attack(
                     operation,
@@ -54,9 +52,7 @@ public final class SSRFDetector {
         return null;
     }
 
-    private static FindHostnameInContext.Res scanRequestInputs(
-            String hostname, int port, String operation, ContextObject context) {
-        boolean incomplete;
+    private static FindHostnameInContext.Res scanRequestInputs(String hostname, int port, ContextObject context) {
         try {
             boolean directMatchEligible = canMatchHostnameInContext(hostname, context, port);
             URL redirectOrigin = directMatchEligible ? null : getMatchableRedirectOrigin(hostname, port, context);
@@ -72,21 +68,10 @@ public final class SSRFDetector {
                 redirectOrigin = getMatchableRedirectOrigin(hostname, port, context);
             }
             if (redirectOrigin != null) {
-                var match = findHostnameInInputs(redirectOrigin.getHost(), getPortFromURL(redirectOrigin), inputs);
-                if (match != null) {
-                    return match;
-                }
+                return findHostnameInInputs(redirectOrigin.getHost(), getPortFromURL(redirectOrigin), inputs);
             }
-            incomplete = inputs.isIncomplete();
         } catch (Throwable failure) {
             logger.debug(failure);
-            incomplete = true;
-        }
-        if (incomplete) {
-            logger.warn("SSRF scan could not complete for %s", operation);
-            if (shouldBlock()) {
-                throw new IncompleteScanException();
-            }
         }
         return null;
     }

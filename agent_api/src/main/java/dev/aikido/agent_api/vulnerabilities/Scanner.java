@@ -20,19 +20,13 @@ public final class Scanner {
             Vulnerabilities.Vulnerability vulnerability, String operation, String[] arguments) {
         ContextObject ctx = Context.get();
         AikidoException exception = null;
-        boolean incomplete = false;
         try {
             Detector detector = vulnerability.getDetector();
             if (detector.returnEarly(arguments) || shouldSkipVulnerabilityScan(ctx)) {
                 return;
             }
-            StringsFromContext inputs = new StringsFromContext(ctx);
-            incomplete = inputs.isIncomplete();
-            if (incomplete) {
-                logger.warn("Some request input could not be scanned for %s", operation);
-            }
-            for (Map.Entry<String, Map<String, String>> sourceEntry :
-                    inputs.getAll().entrySet()) {
+            Map<String, Map<String, String>> inputs = new StringsFromContext(ctx).getAll();
+            for (Map.Entry<String, Map<String, String>> sourceEntry : inputs.entrySet()) {
                 String source = sourceEntry.getKey();
                 for (Map.Entry<String, String> entry : sourceEntry.getValue().entrySet()) {
                     // Extract values :
@@ -59,21 +53,11 @@ public final class Scanner {
                 }
             }
         } catch (Throwable e) {
-            logger.warn(
-                    "Vulnerability scan could not complete for %s: %s",
-                    operation, e.getClass().getName());
-            incomplete = ctx != null;
+            logger.debug(e);
         }
         // Run throw code here so it does not get caught :
-        if (exception == null && !incomplete) {
-            return;
-        }
-        if (!shouldBlock()) {
-            return;
-        }
-        if (exception != null) {
+        if (exception != null && shouldBlock()) {
             throw exception;
         }
-        throw new IncompleteScanException();
     }
 }

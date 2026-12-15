@@ -5,15 +5,15 @@ import static org.junit.jupiter.api.Assertions.*;
 import dev.aikido.agent_api.background.cloud.api.events.DetectedAttack.DetectedAttackEvent;
 import dev.aikido.agent_api.collectors.DNSRecordCollector;
 import dev.aikido.agent_api.context.Context;
+import dev.aikido.agent_api.context.SpringMVCContextObject;
 import dev.aikido.agent_api.context.SpringWebfluxContextObject;
 import dev.aikido.agent_api.storage.AttackQueue;
 import dev.aikido.agent_api.storage.HostnamesStore;
 import dev.aikido.agent_api.storage.PendingHostnamesStore;
 import dev.aikido.agent_api.storage.RedirectNode;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
-import dev.aikido.agent_api.vulnerabilities.AikidoException;
-import dev.aikido.agent_api.vulnerabilities.IncompleteScanException;
 import dev.aikido.agent_api.vulnerabilities.Scanner;
+import dev.aikido.agent_api.vulnerabilities.StringsFromContext;
 import dev.aikido.agent_api.vulnerabilities.Vulnerabilities;
 import dev.aikido.agent_api.vulnerabilities.path_traversal.PathTraversalException;
 import dev.aikido.agent_api.vulnerabilities.ssrf.SSRFDetector;
@@ -25,6 +25,7 @@ import java.util.AbstractList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
@@ -55,7 +56,7 @@ class ScannerIncompleteInputTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void testIncompleteScanRespectsBlockingMode(boolean blocking) {
+    void testUnreadableBodyDoesNotBlock(boolean blocking) {
         ServiceConfigStore.updateBlocking(blocking);
         Context.set(new EmptySampleContextObject() {
             @Override
@@ -64,16 +65,12 @@ class ScannerIncompleteInputTest {
             }
         });
 
-        if (blocking) {
-            AikidoException failure = assertThrows(AikidoException.class, ScannerIncompleteInputTest::scan);
-            assertTrue(failure.getMessage().contains("scan could not complete"));
-        } else {
-            assertDoesNotThrow(ScannerIncompleteInputTest::scan);
-        }
+        assertDoesNotThrow(ScannerIncompleteInputTest::scan);
+        assertEquals(0, AttackQueue.getSize());
     }
 
     @Test
-    void testIncompleteScanBlocksInstrumentedFileOperation() {
+    void testIncompleteScanAllowsInstrumentedFileOperation() {
         Assumptions.assumeFalse("1".equals(System.getProperty("AIK_INTERNAL_coverage_run")));
         ServiceConfigStore.updateBlocking(true);
         Context.set(new EmptySampleContextObject() {
@@ -83,8 +80,8 @@ class ScannerIncompleteInputTest {
             }
         });
 
-        AikidoException failure = assertThrows(AikidoException.class, () -> new File(FILE_NAME));
-        assertTrue(failure.getMessage().contains("scan could not complete"));
+        assertDoesNotThrow(() -> new File(FILE_NAME));
+        assertEquals(0, AttackQueue.getSize());
     }
 
     @Test
@@ -118,26 +115,43 @@ class ScannerIncompleteInputTest {
         assertFalse(event.attack().blocked());
     }
 
-    @Test
-    void testIncompleteReflectedFieldStillBlocksAcrossAsyncSnapshot() {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void testAsyncSnapshotKeepsPartialBodyStrings(boolean webflux) {
         ServiceConfigStore.updateBlocking(true);
-        var request = new SpringWebfluxContextObject(
-                "POST", "http://localhost/test", null, new HashMap<>(), Map.of(), Map.of());
-        request.setBody(new RequestBody(failingList("ordinary value"), "sibling"));
-        Context.set(request.copyForAsyncTask());
+        if (webflux) {
+            var request = new SpringWebfluxContextObject(
+                    "POST", "http://localhost/test", null, new HashMap<>(), Map.of(), Map.of());
+            request.setBody(failingList(FILE_NAME));
+            Context.set(request.copyForAsyncTask());
+        } else {
+            var request = new SpringMVCContextObject(
+                    "POST",
+                    new StringBuffer("http://localhost/test"),
+                    null,
+                    Map.of(),
+                    new HashMap<>(),
+                    new HashMap<>(),
+                    null);
+            request.setBody(failingList(FILE_NAME));
+            Context.set(request.copyForAsyncTask());
+        }
 
-        AikidoException failure = assertThrows(AikidoException.class, ScannerIncompleteInputTest::scan);
-        assertTrue(failure.getMessage().contains("scan could not complete"));
-        assertEquals(0, AttackQueue.getSize());
+        assertThrows(PathTraversalException.class, ScannerIncompleteInputTest::scan);
     }
 
     private static List<String> failingList(String firstValue) {
+        return failingList(firstValue, () -> {});
+    }
+
+    private static List<String> failingList(String firstValue, Runnable onFailure) {
         return new AbstractList<>() {
             @Override
             public String get(int index) {
                 if (index == 0) {
                     return firstValue;
                 }
+                onFailure.run();
                 throw new IllegalStateException("simulated failure while reading a collection");
             }
 
@@ -146,6 +160,56 @@ class ScannerIncompleteInputTest {
                 return 2;
             }
         };
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void testPartialRootCollectionIsScannedAndCached(boolean blocking) throws InterruptedException {
+        ServiceConfigStore.updateBlocking(blocking);
+        var failures = new AtomicInteger();
+        var request = new EmptySampleContextObject();
+        request.setBody(failingList(FILE_NAME, failures::incrementAndGet));
+        Context.set(request);
+
+        assertDoesNotThrow(() -> Scanner.scanForGivenVulnerability(
+                Vulnerabilities.PATH_TRAVERSAL, "java.io.File", new String[] {"../unrelated.txt"}));
+        assertEquals(0, AttackQueue.getSize());
+        if (blocking) {
+            assertThrows(PathTraversalException.class, ScannerIncompleteInputTest::scan);
+        } else {
+            assertDoesNotThrow(ScannerIncompleteInputTest::scan);
+        }
+        assertEquals(1, failures.get());
+        assertEquals(1, AttackQueue.getSize());
+        var event = (DetectedAttackEvent) AttackQueue.get();
+        assertEquals("body", event.attack().source());
+        assertEquals(".[0]", event.attack().path());
+        assertEquals(blocking, event.attack().blocked());
+
+        request.setBody(List.of("replacement"));
+        assertDoesNotThrow(ScannerIncompleteInputTest::scan);
+        assertEquals(0, AttackQueue.getSize());
+    }
+
+    @Test
+    void testNestedScanSkipsInProgressSourceAndScansQuery() throws InterruptedException {
+        ServiceConfigStore.updateBlocking(false);
+        var request = new EmptySampleContextObject(FILE_NAME);
+        Context.set(request);
+        var attempts = new AtomicInteger();
+        request.setBody(failingList("body value", () -> {
+            if (attempts.incrementAndGet() == 1) {
+                scan();
+            }
+        }));
+
+        var sources = new StringsFromContext(request).getAll();
+
+        assertEquals(1, attempts.get());
+        assertEquals(Map.of("body value", ".[0]"), sources.get("body"));
+        assertEquals(1, AttackQueue.getSize());
+        var event = (DetectedAttackEvent) AttackQueue.get();
+        assertEquals("query", event.attack().source());
     }
 
     @ParameterizedTest
@@ -198,22 +262,6 @@ class ScannerIncompleteInputTest {
         assertEquals(origin.toString(), attack.payload);
     }
 
-    @Test
-    void testFailedBodyExtractionIsPreservedAcrossAsyncSnapshot() {
-        ServiceConfigStore.updateBlocking(true);
-        var request =
-                new SpringWebfluxContextObject(
-                        "POST", "http://localhost/test", null, new HashMap<>(), Map.of(), Map.of()) {
-                    @Override
-                    public synchronized Object getBody() {
-                        throw new IllegalStateException("simulated extraction failure");
-                    }
-                };
-        Context.set(request.copyForAsyncTask());
-
-        assertThrows(AikidoException.class, ScannerIncompleteInputTest::scan);
-    }
-
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void testDnsCollectorStillScansQueryAfterAsyncBodyExtractionFails(boolean blocking) throws Exception {
@@ -232,9 +280,7 @@ class ScannerIncompleteInputTest {
                         throw new IllegalStateException("simulated extraction failure");
                     }
                 };
-        var snapshot = request.copyForAsyncTask();
-        assertTrue(snapshot.didBodyExtractionFail());
-        Context.set(snapshot);
+        Context.set(request.copyForAsyncTask());
 
         PendingHostnamesStore.add(hostname, 80);
         try {
@@ -272,11 +318,7 @@ class ScannerIncompleteInputTest {
         PendingHostnamesStore.add(hostname, 80);
         try {
             InetAddress[] addresses = {InetAddress.getLoopbackAddress()};
-            if (blocking) {
-                assertThrows(IncompleteScanException.class, () -> DNSRecordCollector.report(hostname, addresses));
-            } else {
-                assertDoesNotThrow(() -> DNSRecordCollector.report(hostname, addresses));
-            }
+            assertDoesNotThrow(() -> DNSRecordCollector.report(hostname, addresses));
             assertEquals(0, AttackQueue.getSize());
         } finally {
             PendingHostnamesStore.getAndRemove(hostname);

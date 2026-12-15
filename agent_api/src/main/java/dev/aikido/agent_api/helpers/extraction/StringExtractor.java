@@ -20,21 +20,35 @@ public class StringExtractor {
     private final Map<String, Integer> scannedStrings = new HashMap<>();
     // Keep strings found before a branch fails, including values already marked as visited.
     private final Map<String, String> strings = new HashMap<>();
-    private boolean incomplete;
-
-    public record Extraction(Map<String, String> strings, boolean incomplete) {}
+    private Throwable traversalFailure;
 
     public static Map<String, String> extractStringsFromObject(Object obj) {
-        return extract(obj).strings();
-    }
-
-    public static Extraction extract(Object obj) {
         StringExtractor extractor = new StringExtractor();
         extractor.extractStringsRecursive(obj, new ArrayList<>());
-        return new Extraction(extractor.strings, extractor.incomplete);
+        if (extractor.traversalFailure != null) {
+            logger.debug(
+                    "Could not fully traverse request input: %s",
+                    extractor.traversalFailure.getClass().getName());
+        }
+        return extractor.strings;
     }
 
     private void extractStringsRecursive(Object target, ArrayList<PathBuilder.PathPart> pathToPayload) {
+        try {
+            extractBranch(target, pathToPayload);
+        } catch (RuntimeException | LinkageError failure) {
+            // An unreadable branch should not discard strings already found or prevent visiting siblings.
+            recordTraversalFailure(failure);
+        }
+    }
+
+    private void recordTraversalFailure(Throwable failure) {
+        if (traversalFailure == null) {
+            traversalFailure = failure;
+        }
+    }
+
+    private void extractBranch(Object target, ArrayList<PathBuilder.PathPart> pathToPayload) {
         // Each descent adds a path part, including the transition into a decoded JWT.
         int depth = pathToPayload.size();
         if (target == null) {
@@ -146,17 +160,13 @@ public class StringExtractor {
             } catch (IllegalAccessException | SecurityException ignored) {
                 // A host access restriction can prevent inspection of an individual field.
                 continue;
+            } catch (RuntimeException | LinkageError failure) {
+                recordTraversalFailure(failure);
+                continue;
             }
             ArrayList<PathBuilder.PathPart> newPathToPayload = new ArrayList<>(pathToPayload);
             newPathToPayload.add(new PathBuilder.PathPart("object", field.getName()));
-            try {
-                extractStringsRecursive(fieldValue, newPathToPayload);
-            } catch (RuntimeException failure) {
-                incomplete = true;
-                logger.debug(
-                        "Could not traverse request field %s: %s",
-                        field.getName(), failure.getClass().getName());
-            }
+            extractStringsRecursive(fieldValue, newPathToPayload);
         }
     }
 }

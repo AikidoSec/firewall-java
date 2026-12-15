@@ -1,8 +1,5 @@
 package dev.aikido.agent_api.context;
 
-import dev.aikido.agent_api.helpers.extraction.StringExtractor;
-import dev.aikido.agent_api.helpers.extraction.StringExtractor.Extraction;
-import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.storage.RedirectNode;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -29,7 +26,6 @@ public class SpringContextObject extends ContextObject {
 
     public void setBodyElement(String key, Object value) {
         bodyMap.put(key, value);
-        bodyExtractionFailed = false;
         cache.remove("body"); // Reset body cache.
     }
 
@@ -49,24 +45,12 @@ public class SpringContextObject extends ContextObject {
         executedMiddleware = request.executedMiddleware;
         forcedProtectionOff = request.forcedProtectionOff;
         trackedEventCount = request.trackedEventCount;
-        bodyExtractionFailed = request.bodyExtractionFailed;
         for (RedirectNode start : request.redirectStartNodes) {
             redirectStartNodes.add(start.copyChain());
         }
 
         // Keep extracted strings and paths rather than sharing the request's body object.
-        try {
-            Extraction bodyExtraction = request.cache.get("body");
-            if (bodyExtraction == null && !bodyExtractionFailed) {
-                bodyExtraction = StringExtractor.extract(request.getBody());
-            }
-            if (bodyExtraction != null) {
-                cache.put("body", new Extraction(new HashMap<>(bodyExtraction.strings()), bodyExtraction.incomplete()));
-            }
-        } catch (Throwable failure) {
-            bodyExtractionFailed = true;
-            LogManager.getLogger(SpringContextObject.class).debug(failure);
-        }
+        cache.put("body", new HashMap<>(request.getOrExtractRequestStrings("body", request::getBody)));
     }
 
     protected static HashMap<String, List<String>> copyValues(Map<String, List<String>> values) {
