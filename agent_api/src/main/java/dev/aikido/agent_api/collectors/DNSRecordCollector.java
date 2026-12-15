@@ -63,24 +63,17 @@ public final class DNSRecordCollector {
                 ipAddresses.add(inetAddress.getHostAddress());
             }
 
-            // Run SSRF check for all ports found in the pending store (empty = no SSRF check)
             IncompleteScanException incompleteScan = null;
-            for (int port : ports) {
-                logger.debug("Hostname: %s, Port: %s, IPs: %s", hostname, port, ipAddresses);
-
-                Attack attack;
+            Attack attack = null;
+            if (!ports.isEmpty()) {
                 try {
-                    attack = SSRFDetector.run(hostname, port, ipAddresses, OPERATION_NAME);
+                    attack = SSRFDetector.run(hostname, ports, ipAddresses, OPERATION_NAME);
                 } catch (IncompleteScanException failure) {
-                    // Prefer a concrete detection from another port or the stored SSRF check.
+                    // The stored SSRF check can still produce a concrete detection.
                     incompleteScan = failure;
-                    continue;
                 }
-                if (attack == null) {
-                    continue;
-                }
-
-                logger.debug("SSRF Attack detected due to: %s:%s", hostname, port);
+            }
+            if (attack != null) {
                 attackDetected(attack, Context.get());
 
                 if (shouldBlock()) {
@@ -104,6 +97,7 @@ public final class DNSRecordCollector {
                 }
             }
             if (incompleteScan != null) {
+                logger.warn("Blocked %s because request input extraction ran out of stack space", OPERATION_NAME);
                 throw incompleteScan;
             }
         } catch (BlockedOutboundException | SSRFException | StoredSSRFException | IncompleteScanException e) {

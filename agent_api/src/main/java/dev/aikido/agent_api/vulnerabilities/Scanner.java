@@ -67,6 +67,7 @@ public final class Scanner {
         if (exception != null) {
             throw exception;
         }
+        logger.warn("Blocked %s because request input extraction ran out of stack space", operation);
         throw new IncompleteScanException();
     }
 }

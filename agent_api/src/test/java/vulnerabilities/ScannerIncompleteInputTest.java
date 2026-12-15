@@ -170,7 +170,8 @@ class ScannerIncompleteInputTest {
 
     @ParameterizedTest
     @CsvSource({"true, true", "true, false", "false, true", "false, false"})
-    void testPartialRootCollectionIsScannedAndCached(boolean blocking, boolean overflow) throws InterruptedException {
+    void testPartialRootCollectionIsScannedAndOnlyRetriedAfterOverflow(boolean blocking, boolean overflow)
+            throws InterruptedException {
         ServiceConfigStore.updateBlocking(blocking);
         var failures = new AtomicInteger();
         var request = new EmptySampleContextObject();
@@ -193,7 +194,7 @@ class ScannerIncompleteInputTest {
         } else {
             assertDoesNotThrow(ScannerIncompleteInputTest::scan);
         }
-        assertEquals(1, failures.get());
+        assertEquals(overflow ? 2 : 1, failures.get());
         assertEquals(1, AttackQueue.getSize());
         var event = (DetectedAttackEvent) AttackQueue.get();
         assertEquals("body", event.attack().source());
@@ -203,6 +204,58 @@ class ScannerIncompleteInputTest {
         request.setBody(List.of("replacement"));
         assertDoesNotThrow(ScannerIncompleteInputTest::scan);
         assertEquals(0, AttackQueue.getSize());
+    }
+
+    @Test
+    void testOverflowIsRetriedAtNextSinkWithoutChangingBody() {
+        ServiceConfigStore.updateBlocking(true);
+        var reads = new AtomicInteger();
+        Context.set(new EmptySampleContextObject() {
+            @Override
+            public Object getBody() {
+                if (reads.incrementAndGet() == 1) {
+                    stackOverflow();
+                }
+                return List.of(FILE_NAME);
+            }
+        });
+
+        assertThrows(IncompleteScanException.class, ScannerIncompleteInputTest::scanUnrelatedFile);
+        assertDoesNotThrow(ScannerIncompleteInputTest::scanUnrelatedFile);
+        assertThrows(PathTraversalException.class, ScannerIncompleteInputTest::scan);
+        assertEquals(2, reads.get());
+    }
+
+    @Test
+    void testDnsLookupWithMultiplePortsRetriesOnlyOnNextLookup() {
+        ServiceConfigStore.updateBlocking(true);
+        String hostname = "fixture.example";
+        var reads = new AtomicInteger();
+        Context.set(new EmptySampleContextObject() {
+            @Override
+            public Object getBody() {
+                if (reads.incrementAndGet() == 1) {
+                    stackOverflow();
+                }
+                return List.of("ordinary value");
+            }
+        });
+
+        InetAddress[] addresses = {InetAddress.getLoopbackAddress()};
+        try {
+            PendingHostnamesStore.add(hostname, 80);
+            PendingHostnamesStore.add(hostname, 443);
+            assertThrows(IncompleteScanException.class, () -> DNSRecordCollector.report(hostname, addresses));
+            assertEquals(1, reads.get());
+
+            PendingHostnamesStore.add(hostname, 80);
+            assertDoesNotThrow(() -> DNSRecordCollector.report(hostname, addresses));
+            assertEquals(2, reads.get());
+            assertEquals(0, AttackQueue.getSize());
+        } finally {
+            PendingHostnamesStore.getAndRemove(hostname);
+            HostnamesStore.clear();
+        }
     }
 
     @Test

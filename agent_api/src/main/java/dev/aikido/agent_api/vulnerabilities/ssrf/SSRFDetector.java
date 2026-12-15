@@ -25,6 +25,10 @@ public final class SSRFDetector {
     private static final Logger logger = LogManager.getLogger(SSRFDetector.class);
 
     public static Attack run(String hostname, int port, List<String> ipAddresses, String operation) {
+        return run(hostname, List.of(port), ipAddresses, operation);
+    }
+
+    public static Attack run(String hostname, Iterable<Integer> ports, List<String> ipAddresses, String operation) {
         if (hostname == null || hostname.isEmpty()) {
             return null;
         }
@@ -38,49 +42,46 @@ public final class SSRFDetector {
         if (shouldSkipVulnerabilityScan(context)) {
             return null;
         }
-        FindHostnameInContext.Res attackFindings = scanRequestInputs(hostname, port, context);
-        if (attackFindings != null) {
-            return new Attack(
-                    operation,
-                    Vulnerabilities.SSRF,
-                    attackFindings.source(),
-                    attackFindings.pathToPayload(),
-                    /*metadata*/ Map.of("hostname", hostname, "port", String.valueOf(port)),
-                    attackFindings.payload(),
-                    getCurrentStackTrace(),
-                    context.getUser());
-        }
-
-        return null;
+        return scanRequestInputs(hostname, ports, operation, context);
     }
 
-    private static FindHostnameInContext.Res scanRequestInputs(String hostname, int port, ContextObject context) {
-        boolean extractionOverflow = false;
-        try {
-            boolean directMatchEligible = canMatchHostnameInContext(hostname, context, port);
-            URL redirectOrigin = directMatchEligible ? null : getMatchableRedirectOrigin(hostname, port, context);
-            if (!directMatchEligible && redirectOrigin == null) {
-                return null;
-            }
-            StringsFromContext inputs = new StringsFromContext(context);
-            extractionOverflow = inputs.hadStackOverflow();
-            if (directMatchEligible) {
-                var match = findHostnameInInputs(hostname, port, inputs);
-                if (match != null) {
-                    return match;
+    private static Attack scanRequestInputs(
+            String hostname, Iterable<Integer> ports, String operation, ContextObject context) {
+        StringsFromContext inputs = null;
+        for (int port : ports) {
+            try {
+                boolean directMatchEligible = canMatchHostnameInContext(hostname, context, port);
+                URL redirectOrigin = directMatchEligible ? null : getMatchableRedirectOrigin(hostname, port, context);
+                if (!directMatchEligible && redirectOrigin == null) {
+                    continue;
                 }
-                redirectOrigin = getMatchableRedirectOrigin(hostname, port, context);
-            }
-            if (redirectOrigin != null) {
-                var match = findHostnameInInputs(redirectOrigin.getHost(), getPortFromURL(redirectOrigin), inputs);
-                if (match != null) {
-                    return match;
+                // Use the same extraction for all ports, including partial results after an overflow.
+                if (inputs == null) {
+                    inputs = new StringsFromContext(context);
                 }
+                var match = directMatchEligible ? findHostnameInInputs(hostname, port, inputs) : null;
+                if (match == null && directMatchEligible) {
+                    redirectOrigin = getMatchableRedirectOrigin(hostname, port, context);
+                }
+                if (match == null && redirectOrigin != null) {
+                    match = findHostnameInInputs(redirectOrigin.getHost(), getPortFromURL(redirectOrigin), inputs);
+                }
+                if (match != null) {
+                    return new Attack(
+                            operation,
+                            Vulnerabilities.SSRF,
+                            match.source(),
+                            match.pathToPayload(),
+                            Map.of("hostname", hostname, "port", String.valueOf(port)),
+                            match.payload(),
+                            getCurrentStackTrace(),
+                            context.getUser());
+                }
+            } catch (Throwable failure) {
+                logger.debug(failure);
             }
-        } catch (Throwable failure) {
-            logger.debug(failure);
         }
-        if (extractionOverflow && shouldBlock()) {
+        if (inputs != null && inputs.hadStackOverflow() && shouldBlock()) {
             throw new IncompleteScanException();
         }
         return null;

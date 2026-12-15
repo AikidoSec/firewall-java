@@ -155,7 +155,8 @@ public class ContextObject {
         } finally {
             // A reentrant update can invalidate the source while it is being read.
             if (cache.get(name) == EXTRACTING) {
-                if (result == null) {
+                // A later operation on a shallower stack may be able to read this source.
+                if (result == null || result.stackOverflow()) {
                     cache.remove(name);
                 } else {
                     cache.put(name, result);
