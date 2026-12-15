@@ -67,7 +67,14 @@ public class StringExtractor {
             if (jackson == null) {
                 extractStringsFromStructure(target);
             } else {
-                extractStringsFromJackson(target, jackson);
+                try {
+                    extractStringsFromJackson(target, jackson);
+                } catch (RuntimeException | LinkageError failure) {
+                    // A broken node should not prevent scanning the rest of the request input.
+                    logger.debug(
+                            "Could not read Jackson tree node: %s",
+                            failure.getClass().getName());
+                }
             }
         }
     }
