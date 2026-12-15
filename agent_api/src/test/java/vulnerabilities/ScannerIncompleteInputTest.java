@@ -281,7 +281,7 @@ class ScannerIncompleteInputTest {
         assertEquals("suspicious_payload", event.attack().kind());
         assertEquals("body", event.attack().source());
         assertEquals(
-                Map.of("type", "deep_nesting", "isBeta", "true", "maxDepth", "64"),
+                Map.of("type", "deep_nesting", "isBeta", "true", "maxDepth", "256"),
                 event.attack().metadata());
         assertFalse(event.attack().blocked());
         assertEquals(attackCounts, StatisticsStore.getStatsRecord().requests().attacksDetected());
@@ -387,7 +387,7 @@ class ScannerIncompleteInputTest {
 
     private static Object deepValue() {
         Object value = "sample";
-        for (int i = 0; i < 64; i++) {
+        for (int i = 0; i < 256; i++) {
             value = List.of(value);
         }
         return value;

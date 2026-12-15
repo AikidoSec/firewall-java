@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.aikido.agent_api.helpers.extraction.StringExtractor;
 import dev.aikido.agent_api.vulnerabilities.StringsFromContext;
 import dev.aikido.agent_api.vulnerabilities.path_traversal.PathTraversalDetector;
 import java.nio.charset.StandardCharsets;
@@ -22,7 +24,7 @@ class StringExtractorTraversalTest {
     @Test
     void testDepthLimitKeepsScanningSiblingFields() {
         Object nested = "deep leaf";
-        for (int i = 0; i < 63; i++) {
+        for (int i = 0; i < 256; i++) {
             nested = List.of(nested);
         }
         Map<String, Object> input = new LinkedHashMap<>();
@@ -36,25 +38,97 @@ class StringExtractorTraversalTest {
     }
 
     @Test
+    void testMapKeysAndValuesShareInclusiveDepthLimit() {
+        Object nested = Map.of("at limit", "visible", "container", Map.of("past limit", "hidden"));
+        for (int i = 0; i < 255; i++) {
+            nested = Map.of("child", nested);
+        }
+        var extraction = StringExtractor.extract(nested);
+
+        assertEquals(".child".repeat(255), extraction.strings().get("at limit"));
+        assertEquals(".child".repeat(255) + ".at limit", extraction.strings().get("visible"));
+        assertFalse(extraction.strings().containsKey("past limit"));
+        assertFalse(extraction.strings().containsKey("hidden"));
+        assertTrue(extraction.depthLimitReached());
+    }
+
+    @Test
+    void testJacksonTreeCountsLogicalChildren() throws Exception {
+        String json = "{\"child\":[".repeat(128) + "\"visible\"" + "]}".repeat(128);
+        var mapper = new ObjectMapper();
+        var within = extractFromDeepCaller(mapper.readTree(json), 320);
+        var beyond = StringExtractor.extract(mapper.readTree("[" + json + "]"));
+
+        assertEquals(".child.[0]".repeat(128), within.strings().get("visible"));
+        assertFalse(within.depthLimitReached());
+        assertFalse(beyond.strings().containsKey("visible"));
+        assertTrue(beyond.depthLimitReached());
+    }
+
+    private static StringExtractor.Extraction extractFromDeepCaller(Object body, int remainingFrames) {
+        if (remainingFrames == 0) {
+            return StringExtractor.extract(body);
+        }
+        return extractFromDeepCaller(body, remainingFrames - 1);
+    }
+
+    private record Dto(List<Object> child) {}
+
+    @Test
+    void testDtoFieldAndArrayElementEachCountAsOneLevel() {
+        Object dto = "visible";
+        for (int i = 0; i < 128; i++) {
+            dto = new Dto(List.of(dto));
+        }
+        var within = extractFromDeepCaller(dto, 320);
+        var beyond = StringExtractor.extract(new Object[] {dto});
+
+        assertEquals(".child.[0]".repeat(128), within.strings().get("visible"));
+        assertFalse(within.depthLimitReached());
+        assertFalse(beyond.strings().containsKey("visible"));
+        assertTrue(beyond.depthLimitReached());
+    }
+
+    @Test
     void testDecodedJwtSharesTraversalDepthWithItsParent() {
         String token = "header.eyJzdWIiOiJzYW1wbGUifQ.signature"; // {"sub":"sample"}
         Object nested = token;
-        for (int i = 0; i < 62; i++) {
+        for (int i = 0; i < 254; i++) {
             nested = List.of(nested);
         }
 
-        Map<String, String> result = extractStringsFromObject(nested);
+        var within = StringExtractor.extract(nested);
+        var beyond = StringExtractor.extract(List.of(nested));
 
-        assertEquals(".[0]".repeat(62), result.get(token));
-        assertEquals(".[0]".repeat(62) + "<jwt>", result.get("sub"));
-        assertFalse(result.containsKey("sample"));
+        assertEquals(".[0]".repeat(254) + "<jwt>", within.strings().get("sub"));
+        assertEquals(".[0]".repeat(254) + "<jwt>.sub", within.strings().get("sample"));
+        assertFalse(within.depthLimitReached());
+        assertEquals(".[0]".repeat(255), beyond.strings().get(token));
+        assertFalse(beyond.strings().containsKey("sub"));
+        assertFalse(beyond.strings().containsKey("sample"));
+        assertTrue(beyond.depthLimitReached());
+    }
+
+    @Test
+    void testJwtAtLimitIsKeptWithoutVisitingPayload() {
+        String token = tokenWithClaims("{\"sub\":\"sample\"}");
+        Object nested = token;
+        for (int i = 0; i < 256; i++) {
+            nested = List.of(nested);
+        }
+
+        var extraction = StringExtractor.extract(nested);
+
+        assertEquals(".[0]".repeat(256), extraction.strings().get(token));
+        assertFalse(extraction.strings().containsKey("sub"));
+        assertTrue(extraction.depthLimitReached());
     }
 
     @Test
     void testExtractsJwtClaimsFromShallowerOccurrence() {
         String token = "header.eyJzdWIiOiJzYW1wbGUifQ.signature"; // {"sub":"sample"}
         Object nested = token;
-        for (int i = 0; i < 62; i++) {
+        for (int i = 0; i < 255; i++) {
             nested = List.of(nested);
         }
         Map<String, Object> input = new LinkedHashMap<>();
@@ -64,7 +138,7 @@ class StringExtractorTraversalTest {
         Map<String, String> result = extractStringsFromObject(input);
 
         assertEquals(".token<jwt>.sub", result.get("sample"));
-        assertEquals(".nested" + ".[0]".repeat(62), result.get(token));
+        assertEquals(".nested" + ".[0]".repeat(255), result.get(token));
     }
 
     @Test
@@ -103,7 +177,7 @@ class StringExtractorTraversalTest {
     void testScansShallowerOccurrenceOfSharedContainer() {
         List<String> shared = List.of("shared value");
         Object nested = shared;
-        for (int i = 0; i < 62; i++) {
+        for (int i = 0; i < 255; i++) {
             nested = List.of(nested);
         }
         Map<String, Object> input = new LinkedHashMap<>();
@@ -116,7 +190,7 @@ class StringExtractorTraversalTest {
     @Test
     void testPathTraversalDetectionAfterDepthLimitInRequestBody() {
         Object padding = "nested value";
-        for (int i = 0; i < 64; i++) {
+        for (int i = 0; i < 256; i++) {
             padding = List.of(padding);
         }
         String filename = "../fixture.txt";
