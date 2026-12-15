@@ -188,19 +188,17 @@ class SpringMvcTaskExecutorContextTest {
     }
 
     @ParameterizedTest
-    @ValueSource(
-            strings = {"adapter", "decorated adapter", "concurrent executor", "wrapped pool", "decorated wrapped pool"})
+    @ValueSource(strings = {"adapter", "decorated adapter", "concurrent executor"})
     void priorityQueueKeepsComparableCommandsThroughAdapters(String adapterType) throws Exception {
         var pool = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new PriorityBlockingQueue<>());
         var decoratedCommand = new AtomicReference<ComparableCommand>();
         boolean decorate = adapterType.startsWith("decorated");
-        Executor delegate = adapterType.endsWith("wrapped pool") ? Executors.unconfigurableExecutorService(pool) : pool;
         try {
             Executor executor;
-            if (adapterType.equals("concurrent executor") || adapterType.equals("wrapped pool")) {
-                executor = new ConcurrentTaskExecutor(delegate);
+            if (adapterType.equals("concurrent executor")) {
+                executor = new ConcurrentTaskExecutor(pool);
             } else {
-                var adapter = new TaskExecutorAdapter(delegate);
+                var adapter = new TaskExecutorAdapter(pool);
                 if (decorate) {
                     adapter.setTaskDecorator(task -> {
                         var decorated = new ComparableCommand(task);
@@ -229,12 +227,11 @@ class SpringMvcTaskExecutorContextTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void hiddenPriorityPoolRunsCommandsInPriorityOrder(boolean decorate) throws Exception {
+    void visiblePriorityPoolRunsCommandsInPriorityOrder(boolean decorate) throws Exception {
         var pool = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new PriorityBlockingQueue<>());
-        var delegate = Executors.unconfigurableExecutorService(pool);
-        Executor executor = new ConcurrentTaskExecutor(delegate);
+        Executor executor = new ConcurrentTaskExecutor(pool);
         if (decorate) {
-            var adapter = new TaskExecutorAdapter(delegate);
+            var adapter = new TaskExecutorAdapter(pool);
             adapter.setTaskDecorator(task -> {
                 var job = (PriorityJob) task;
                 return new ComparableCommand(job, job.priority());
@@ -334,7 +331,15 @@ class SpringMvcTaskExecutorContextTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"method reference", "unconfigurable", "single thread", "blocking deque", "transfer queue"})
+    @ValueSource(
+            strings = {
+                "method reference",
+                "replacing delegate",
+                "unconfigurable",
+                "single thread",
+                "blocking deque",
+                "transfer queue"
+            })
     void comparableCommandsPropagateThroughFifoAdapters(String executorType) throws Exception {
         ExecutorService pool = switch (executorType) {
             case "single thread" -> Executors.newSingleThreadExecutor();
@@ -344,6 +349,7 @@ class SpringMvcTaskExecutorContextTest {
         };
         Executor delegate = switch (executorType) {
             case "method reference" -> pool::execute;
+            case "replacing delegate" -> task -> pool.execute(() -> task.run());
             case "unconfigurable" -> Executors.unconfigurableExecutorService(pool);
             default -> pool;
         };
@@ -367,26 +373,6 @@ class SpringMvcTaskExecutorContextTest {
             assertEquals(MARKER, await(decorated));
         } finally {
             release.countDown();
-            pool.shutdown();
-        }
-    }
-
-    @Test
-    void failedAdapterDispatchDoesNotLeakComparableCommandContext() throws Exception {
-        var pool = Executors.newFixedThreadPool(1);
-        var adapter = new TaskExecutorAdapter(command -> {
-            throw new IllegalStateException("dispatch failed");
-        });
-        try {
-            await(pool.submit(() -> {}));
-            setRequest();
-            var observed = new CompletableFuture<String>();
-            var command = new ComparableCommand(() -> observed.complete(marker()));
-            assertThrows(IllegalStateException.class, () -> adapter.execute(command));
-            Context.reset();
-            pool.execute(command);
-            assertNull(await(observed));
-        } finally {
             pool.shutdown();
         }
     }
