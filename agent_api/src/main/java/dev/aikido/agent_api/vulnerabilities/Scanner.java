@@ -30,7 +30,8 @@ public final class Scanner {
             StringsFromContext inputs = new StringsFromContext(ctx);
             extractionOverflow = inputs.hadStackOverflow();
             inputs.reportDeepNesting(operation, ctx);
-            for (Map.Entry<String, Extraction> sourceEntry : inputs.getExtractions().entrySet()) {
+            for (Map.Entry<String, Extraction> sourceEntry :
+                    inputs.getExtractions().entrySet()) {
                 String source = sourceEntry.getKey();
                 Extraction extraction = sourceEntry.getValue();
                 for (String userInput : extraction.values()) {

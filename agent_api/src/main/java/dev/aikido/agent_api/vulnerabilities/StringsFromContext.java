@@ -1,8 +1,9 @@
 package dev.aikido.agent_api.vulnerabilities;
 
+import static dev.aikido.agent_api.background.cloud.api.events.DetectedAttack.createAPIEvent;
 import static dev.aikido.agent_api.helpers.StackTrace.getCurrentStackTrace;
 import static dev.aikido.agent_api.helpers.extraction.StringExtractor.MAX_TRAVERSAL_DEPTH;
-import static dev.aikido.agent_api.storage.AttackQueue.attackDetected;
+import static dev.aikido.agent_api.storage.AttackQueue.addBetaReport;
 
 import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.helpers.extraction.StringExtractor.Extraction;
@@ -48,24 +49,16 @@ public class StringsFromContext {
             return;
         }
         try {
-            attackDetected(
-                    new Attack(
-                            operation,
-                            "suspicious_payload",
-                            source,
-                            null,
-                            Map.of(
-                                    "type",
-                                    "deep_nesting",
-                                    "isBeta",
-                                    "true",
-                                    "maxDepth",
-                                    Integer.toString(MAX_TRAVERSAL_DEPTH)),
-                            null,
-                            getCurrentStackTrace(),
-                            context.getUser()),
-                    context,
-                    false);
+            Attack report = new Attack(
+                    operation,
+                    "suspicious_payload",
+                    source,
+                    null,
+                    Map.of("type", "deep_nesting", "isBeta", "true", "maxDepth", Integer.toString(MAX_TRAVERSAL_DEPTH)),
+                    null,
+                    getCurrentStackTrace(),
+                    context.getUser());
+            addBetaReport(createAPIEvent(report, context, false));
         } catch (Throwable failure) {
             // Report-only telemetry must not stop the vulnerability scan.
             logger.debug(failure);
