@@ -434,29 +434,23 @@ public class ShouldRateLimitTest {
     }
 
     @Test
-    public void testResolvedExactRuleSharesCounterWithDirectRequests() {
+    public void testLooserResolvedRuleDoesNotDisplaceStricterLiteralWildcard() {
         setEmptyConfigWithEndpointList(List.of(
                 new Endpoint("GET", "/catalog/*", 1, 60000, List.of(), false, false, true),
-                new Endpoint("GET", "/reports/*", 1, 60000, List.of(), false, false, true),
                 new Endpoint("GET", "/reports/monthly", 2, 60000, List.of(), false, false, true)));
 
-        String directUrl = "http://localhost:8080/reports/monthly";
+        RouteMetadata direct = createRouteMetadata("GET", "/reports/monthly");
+        RouteMetadata catalog = createRouteMetadata("GET", "/catalog/index");
         String ambiguousUrl = "http://localhost:8080/catalog/../reports/monthly";
-        RouteMetadata direct = new RouteMetadata(buildRouteFromUrl(directUrl), directUrl, "GET");
         RouteMetadata ambiguous = new RouteMetadata(buildRouteFromUrl(ambiguousUrl), ambiguousUrl, "GET");
         String ip = "1.2.3.4";
 
-        assertFalse(ShouldRateLimit.shouldRateLimit(direct, null, null, ip).block());
-        assertFalse(ShouldRateLimit.shouldRateLimit(ambiguous, null, null, ip).block());
-        assertTrue(ShouldRateLimit.shouldRateLimit(direct, null, null, ip).block());
+        assertFalse(ShouldRateLimit.shouldRateLimit(catalog, null, null, ip).block());
         assertTrue(ShouldRateLimit.shouldRateLimit(ambiguous, null, null, ip).block());
 
-        for (String path : List.of("/catalog/index", "/reports/weekly")) {
-            RouteMetadata wildcard = new RouteMetadata(path, path, "GET");
-            assertFalse(
-                    ShouldRateLimit.shouldRateLimit(wildcard, null, null, ip).block(), path);
-            assertTrue(ShouldRateLimit.shouldRateLimit(wildcard, null, null, ip).block(), path);
-        }
+        assertFalse(ShouldRateLimit.shouldRateLimit(direct, null, null, ip).block());
+        assertFalse(ShouldRateLimit.shouldRateLimit(direct, null, null, ip).block());
+        assertTrue(ShouldRateLimit.shouldRateLimit(direct, null, null, ip).block());
     }
 
     @Test
