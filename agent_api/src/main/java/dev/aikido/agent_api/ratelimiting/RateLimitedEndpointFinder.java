@@ -1,37 +1,11 @@
 package dev.aikido.agent_api.ratelimiting;
 
 import dev.aikido.agent_api.background.Endpoint;
-import dev.aikido.agent_api.helpers.patterns.MatchEndpoints.RouteCandidate;
 import java.util.ArrayList;
 import java.util.List;
 
 public final class RateLimitedEndpointFinder {
     private RateLimitedEndpointFinder() {}
-
-    static Endpoint getRateLimitedEndpoint(List<RouteCandidate> candidates) {
-        Endpoint strictestWildcard = null;
-        for (RouteCandidate candidate : candidates) {
-            Endpoint selected = getRateLimitedEndpoint(candidate.matches(), candidate.route());
-            if (selected == null) {
-                continue;
-            }
-
-            // Candidates are ordered literal first, preserving priority when both have an exact rule.
-            if (selected.getRoute().equals(candidate.route())) {
-                return selected;
-            }
-
-            if (strictestWildcard == null
-                    || Double.compare(
-                                    getEndpointRateLimitingRate(selected),
-                                    getEndpointRateLimitingRate(strictestWildcard))
-                            < 0) {
-                strictestWildcard = selected;
-            }
-        }
-
-        return strictestWildcard;
-    }
 
     public static Endpoint getRateLimitedEndpoint(List<Endpoint> endpoints, String route) {
         if (endpoints == null || endpoints.isEmpty()) {
