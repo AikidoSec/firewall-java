@@ -14,6 +14,7 @@ import java.util.*;
 
 import static dev.aikido.agent_api.helpers.url.BuildRouteFromUrl.buildRouteFromUrl;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static utils.EmptyAPIResponses.emptyAPIResponse;
 import static utils.EmptyAPIResponses.setEmptyConfigWithEndpointList;
 
@@ -350,8 +351,9 @@ public class ShouldRateLimitTest {
             assertEquals(new ShouldRateLimit.RateLimitDecision(false, null),
                     ShouldRateLimit.shouldRateLimit(routeMetadata, null, null, "1.2.3.4"), url);
         }
-        assertEquals(new ShouldRateLimit.RateLimitDecision(true, "ip"),
-                ShouldRateLimit.shouldRateLimit(routeMetadata, null, null, "1.2.3.4"), url);
+        var decision = ShouldRateLimit.shouldRateLimit(routeMetadata, null, null, "1.2.3.4");
+        assertTrue(decision.block(), url);
+        assertEquals("ip", decision.trigger(), url);
     }
 
     @Test

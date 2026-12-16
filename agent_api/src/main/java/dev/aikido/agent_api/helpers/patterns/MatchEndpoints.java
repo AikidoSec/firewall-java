@@ -1,30 +1,48 @@
 package dev.aikido.agent_api.helpers.patterns;
 
-import dev.aikido.agent_api.background.Endpoint;
-import dev.aikido.agent_api.context.RouteMetadata;
-
-import java.util.ArrayList;
-import java.util.List;
-import java.util.regex.Pattern;
-
 import static dev.aikido.agent_api.helpers.url.BuildRouteFromUrl.buildRouteFromPath;
 import static dev.aikido.agent_api.helpers.url.UrlParser.hasDotSegments;
 import static dev.aikido.agent_api.helpers.url.UrlParser.resolveDotSegments;
 import static dev.aikido.agent_api.helpers.url.UrlParser.tryParseUrlPath;
 
+import dev.aikido.agent_api.background.Endpoint;
+import dev.aikido.agent_api.context.RouteMetadata;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Pattern;
+
 public final class MatchEndpoints {
     private MatchEndpoints() {}
 
-    /**
-     * Returns the endpoints that apply to this request. A path with dot segments can be served in two ways:
-     * frameworks match it literally (/files/../admin is handled by /files/**), servlet containers resolve it
-     * first (/files/../admin goes to the servlet mapped on /admin). We run before routing and can't tell which
-     * one will happen, so the endpoints for both readings are returned. Callers that relax protection based
-     * on the result have to deal with that ambiguity themselves, see SkipVulnerabilityScanDecider.
-     */
     public static List<Endpoint> matchEndpoints(RouteMetadata routeMetadata, List<Endpoint> endpoints) {
-        if (routeMetadata == null || routeMetadata.method() == null || routeMetadata.url() == null || routeMetadata.route() == null || endpoints == null) {
+        List<List<Endpoint>> candidates = matchEndpointCandidates(routeMetadata, endpoints);
+        if (candidates.isEmpty()) {
             return null;
+        }
+
+        List<Endpoint> results = candidates.get(0);
+        if (candidates.size() == 2) {
+            for (Endpoint endpoint : candidates.get(1)) {
+                if (!results.contains(endpoint)) {
+                    results.add(endpoint);
+                }
+            }
+        }
+
+        return results.isEmpty() ? null : results;
+    }
+
+    /**
+     * Returns one match list per possible route, including candidates with no matching rules. A path with
+     * dot segments can be handled literally by the framework or resolved by the container before dispatch.
+     */
+    public static List<List<Endpoint>> matchEndpointCandidates(RouteMetadata routeMetadata, List<Endpoint> endpoints) {
+        if (routeMetadata == null
+                || routeMetadata.method() == null
+                || routeMetadata.url() == null
+                || routeMetadata.route() == null
+                || endpoints == null) {
+            return List.of();
         }
 
         // First filter based on method:
@@ -43,20 +61,16 @@ public final class MatchEndpoints {
         // Parse URL:
         String path = tryParseUrlPath(routeMetadata.url());
         if (path == null) {
-            return null;
+            return List.of();
         }
 
-        List<Endpoint> results = matchRouteAndPath(possible, routeMetadata.route(), path);
-        if (hasDotSegments(path)) {
-            String resolvedPath = resolveDotSegments(path);
-            for (Endpoint endpoint : matchRouteAndPath(possible, buildRouteFromPath(resolvedPath), resolvedPath)) {
-                if (!results.contains(endpoint)) {
-                    results.add(endpoint);
-                }
-            }
+        List<Endpoint> literalMatches = matchRouteAndPath(possible, routeMetadata.route(), path);
+        if (!hasDotSegments(path)) {
+            return List.of(literalMatches);
         }
 
-        return results.isEmpty() ? null : results;
+        String resolvedPath = resolveDotSegments(path);
+        return List.of(literalMatches, matchRouteAndPath(possible, buildRouteFromPath(resolvedPath), resolvedPath));
     }
 
     private static List<Endpoint> matchRouteAndPath(List<Endpoint> possible, String route, String path) {
@@ -75,7 +89,8 @@ public final class MatchEndpoints {
             }
         }
 
-        wildcards.sort((e1, e2) -> Integer.compare(e2.getRoute().split("\\*").length - 1, e1.getRoute().split("\\*").length - 1));
+        wildcards.sort((e1, e2) -> Integer.compare(
+                e2.getRoute().split("\\*").length - 1, e1.getRoute().split("\\*").length - 1));
 
         for (Endpoint wildcard : wildcards) {
             String regexString = "^" + wildcard.getRoute().replace("*", "(.*)") + "/?$";
