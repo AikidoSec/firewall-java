@@ -1,6 +1,6 @@
 package dev.aikido.agent_api.ratelimiting;
 
-import static dev.aikido.agent_api.helpers.patterns.MatchEndpoints.matchEndpoints;
+import static dev.aikido.agent_api.helpers.patterns.MatchEndpoints.matchEndpointCandidates;
 import static dev.aikido.agent_api.ratelimiting.RateLimitedEndpointFinder.getRateLimitedEndpoint;
 
 import dev.aikido.agent_api.background.Endpoint;
@@ -28,8 +28,7 @@ public final class ShouldRateLimit {
     public static RateLimitDecision shouldRateLimit(
             RouteMetadata routeMetadata, User user, String rateLimitGroup, String remoteAddress) {
         List<Endpoint> endpoints = ServiceConfigStore.getConfig().getEndpoints();
-        List<Endpoint> matches = matchEndpoints(routeMetadata, endpoints);
-        Endpoint rateLimitedEndpoint = getRateLimitedEndpoint(matches, routeMetadata.route());
+        Endpoint rateLimitedEndpoint = getRateLimitedEndpoint(matchEndpointCandidates(routeMetadata, endpoints));
         if (rateLimitedEndpoint == null) {
             return NO_RATE_LIMIT;
         }

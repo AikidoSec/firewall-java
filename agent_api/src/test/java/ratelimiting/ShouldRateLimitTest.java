@@ -14,6 +14,7 @@ import java.util.*;
 
 import static dev.aikido.agent_api.helpers.url.BuildRouteFromUrl.buildRouteFromUrl;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static utils.EmptyAPIResponses.emptyAPIResponse;
 import static utils.EmptyAPIResponses.setEmptyConfigWithEndpointList;
@@ -380,6 +381,31 @@ public class ShouldRateLimitTest {
         assertBlockedAfterThreeRequests("http://localhost:8080/public/%2e%2e/admin/delete");
         assertBlockedAfterThreeRequests("http://localhost:8080/a/b/../../admin/delete");
         assertBlockedAfterThreeRequests("http://localhost:8080/public/..;/admin/delete");
+    }
+
+    @Test
+    public void testResolvedExactRuleSharesCounterWithDirectRequests() {
+        setEmptyConfigWithEndpointList(List.of(
+                new Endpoint("GET", "/catalog/*", 1, 60000, List.of(), false, false, true),
+                new Endpoint("GET", "/reports/*", 1, 60000, List.of(), false, false, true),
+                new Endpoint("GET", "/reports/monthly", 2, 60000, List.of(), false, false, true)));
+
+        String directUrl = "http://localhost:8080/reports/monthly";
+        String ambiguousUrl = "http://localhost:8080/catalog/../reports/monthly";
+        RouteMetadata direct = new RouteMetadata(buildRouteFromUrl(directUrl), directUrl, "GET");
+        RouteMetadata ambiguous = new RouteMetadata(buildRouteFromUrl(ambiguousUrl), ambiguousUrl, "GET");
+        String ip = "1.2.3.4";
+
+        assertFalse(ShouldRateLimit.shouldRateLimit(direct, null, null, ip).block());
+        assertFalse(ShouldRateLimit.shouldRateLimit(ambiguous, null, null, ip).block());
+        assertTrue(ShouldRateLimit.shouldRateLimit(direct, null, null, ip).block());
+        assertTrue(ShouldRateLimit.shouldRateLimit(ambiguous, null, null, ip).block());
+
+        for (String path : List.of("/catalog/index", "/reports/weekly")) {
+            RouteMetadata wildcard = new RouteMetadata(path, path, "GET");
+            assertFalse(ShouldRateLimit.shouldRateLimit(wildcard, null, null, ip).block(), path);
+            assertTrue(ShouldRateLimit.shouldRateLimit(wildcard, null, null, ip).block(), path);
+        }
     }
 
     @Test
