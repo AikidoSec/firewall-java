@@ -14,15 +14,17 @@ import java.util.regex.Pattern;
 public final class MatchEndpoints {
     private MatchEndpoints() {}
 
+    public record RouteCandidate(String route, List<Endpoint> matches) {}
+
     public static List<Endpoint> matchEndpoints(RouteMetadata routeMetadata, List<Endpoint> endpoints) {
-        List<List<Endpoint>> candidates = matchEndpointCandidates(routeMetadata, endpoints);
+        List<RouteCandidate> candidates = matchEndpointCandidates(routeMetadata, endpoints);
         if (candidates.isEmpty()) {
             return null;
         }
 
-        List<Endpoint> results = candidates.get(0);
+        List<Endpoint> results = candidates.get(0).matches();
         if (candidates.size() == 2) {
-            for (Endpoint endpoint : candidates.get(1)) {
+            for (Endpoint endpoint : candidates.get(1).matches()) {
                 if (!results.contains(endpoint)) {
                     results.add(endpoint);
                 }
@@ -33,10 +35,10 @@ public final class MatchEndpoints {
     }
 
     /**
-     * Returns one match list per possible route, including candidates with no matching rules. A path with
-     * dot segments can be handled literally by the framework or resolved by the container before dispatch.
+     * Returns the literal route candidate first, followed by the resolved route candidate when applicable.
+     * A path with dot segments can be handled literally by the framework or resolved by the container before dispatch.
      */
-    public static List<List<Endpoint>> matchEndpointCandidates(RouteMetadata routeMetadata, List<Endpoint> endpoints) {
+    public static List<RouteCandidate> matchEndpointCandidates(RouteMetadata routeMetadata, List<Endpoint> endpoints) {
         if (routeMetadata == null
                 || routeMetadata.method() == null
                 || routeMetadata.url() == null
@@ -64,13 +66,16 @@ public final class MatchEndpoints {
             return List.of();
         }
 
-        List<Endpoint> literalMatches = matchRouteAndPath(possible, routeMetadata.route(), path);
+        String literalRoute = routeMetadata.route();
+        var literal = new RouteCandidate(literalRoute, matchRouteAndPath(possible, literalRoute, path));
         if (!hasDotSegments(path)) {
-            return List.of(literalMatches);
+            return List.of(literal);
         }
 
         String resolvedPath = resolveDotSegments(path);
-        return List.of(literalMatches, matchRouteAndPath(possible, buildRouteFromPath(resolvedPath), resolvedPath));
+        String resolvedRoute = buildRouteFromPath(resolvedPath);
+        return List.of(
+                literal, new RouteCandidate(resolvedRoute, matchRouteAndPath(possible, resolvedRoute, resolvedPath)));
     }
 
     private static List<Endpoint> matchRouteAndPath(List<Endpoint> possible, String route, String path) {
