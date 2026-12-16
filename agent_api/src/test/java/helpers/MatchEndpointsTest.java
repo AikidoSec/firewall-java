@@ -1,25 +1,26 @@
 package helpers;
 
-import dev.aikido.agent_api.background.Endpoint;
-import dev.aikido.agent_api.context.RouteMetadata;
-import org.junit.jupiter.api.Test;
-
-import java.util.Collections;
-import java.util.List;
-
 import static dev.aikido.agent_api.helpers.patterns.MatchEndpoints.matchEndpoints;
 import static dev.aikido.agent_api.helpers.url.BuildRouteFromUrl.buildRouteFromUrl;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+
+import dev.aikido.agent_api.background.Endpoint;
+import dev.aikido.agent_api.context.RouteMetadata;
+import java.util.Collections;
+import java.util.List;
+import org.junit.jupiter.api.Test;
 
 public class MatchEndpointsTest {
 
     private RouteMetadata sampleRouteMetadata(String url, String method, String route) {
         if (route == null) {
             route = "/posts/:number";
-        } if(method == null) {
+        }
+        if (method == null) {
             method = "POST";
-        } if(url == null) {
+        }
+        if (url == null) {
             url = "http://localhost:4000/posts/3";
         }
         return new RouteMetadata(route, url, method);
@@ -37,7 +38,8 @@ public class MatchEndpointsTest {
 
     @Test
     void testNoMethod() {
-        assertNull(matchEndpoints(new RouteMetadata("/posts/:id", "http://localhost:4000/posts/3", null), Collections.emptyList()));
+        assertNull(matchEndpoints(
+                new RouteMetadata("/posts/:id", "http://localhost:4000/posts/3", null), Collections.emptyList()));
     }
 
     @Test
@@ -47,107 +49,89 @@ public class MatchEndpointsTest {
 
     @Test
     void testItReturnsEndpointBasedOnRoute() {
-        List<Endpoint> endpoints = List.of(
-                new Endpoint("POST", "/posts/:number",
-                        10 /*maxRequests*/, 1000 /*windowSizeInMS*/,
-                        List.of(), false, false, true));
+        List<Endpoint> endpoints = List.of(new Endpoint(
+                "POST", "/posts/:number", 10 /*maxRequests*/, 1000 /*windowSizeInMS*/, List.of(), false, false, true));
         assertEquals(endpoints, matchEndpoints(sampleRouteMetadata(null, null, null), endpoints));
     }
 
     @Test
     void testItReturnsEndpointBasedOnRelativeUrl() {
-        List<Endpoint> endpoints = List.of(
-                new Endpoint("POST", "/posts/:number",
-                        10 /*maxRequests*/, 1000 /*windowSizeInMS*/,
-                        List.of(), false, false, true));
+        List<Endpoint> endpoints = List.of(new Endpoint(
+                "POST", "/posts/:number", 10 /*maxRequests*/, 1000 /*windowSizeInMS*/, List.of(), false, false, true));
         assertEquals(endpoints, matchEndpoints(sampleRouteMetadata("/posts/3", "POST", "/posts/:number"), endpoints));
     }
 
     @Test
     void testItReturnsEndpointBasedOnWildcard() {
-        List<Endpoint> endpoints = List.of(
-                new Endpoint("*", "/posts/*",
-                        10 /*maxRequests*/, 1000 /*windowSizeMS*/,
-                        List.of(), false, false, true));
+        List<Endpoint> endpoints = List.of(new Endpoint(
+                "*", "/posts/*", 10 /*maxRequests*/, 1000 /*windowSizeMS*/, List.of(), false, false, true));
         assertEquals(endpoints, matchEndpoints(sampleRouteMetadata(null, null, null), endpoints));
     }
+
     @Test
     void testItReturnsEndpointBasedOnWildcardWithRelativeUrl() {
-        List<Endpoint> endpoints = List.of(
-                new Endpoint("*", "/posts/*",
-                        10 /*maxRequests*/, 1000 /*windowSizeMs*/,
-                        List.of(), false, false, true));
+        List<Endpoint> endpoints = List.of(new Endpoint(
+                "*", "/posts/*", 10 /*maxRequests*/, 1000 /*windowSizeMs*/, List.of(), false, false, true));
         assertEquals(endpoints, matchEndpoints(sampleRouteMetadata(null, null, "/posts/3"), endpoints));
     }
+
     @Test
     void testItFavorsMoreSpecificWildcard() {
         List<Endpoint> endpoints = List.of(
                 new Endpoint("*", "/posts/*", 10, 1000, List.of(), false, false, true),
-                new Endpoint("*", "/posts/*/comments/*", 10, 1000, List.of(), false, false, true)
-        );
+                new Endpoint("*", "/posts/*/comments/*", 10, 1000, List.of(), false, false, true));
 
-        List<Endpoint> expected = List.of(
-                endpoints.get(1),
-                endpoints.get(0)
-        );
-        assertEquals(expected, matchEndpoints(sampleRouteMetadata("http://localhost:4000/posts/3/comments/10", null, null), endpoints));
+        List<Endpoint> expected = List.of(endpoints.get(1), endpoints.get(0));
+        assertEquals(
+                expected,
+                matchEndpoints(
+                        sampleRouteMetadata("http://localhost:4000/posts/3/comments/10", null, null), endpoints));
     }
 
     @Test
     void testItMatchesWildcardRouteWithSpecificMethod() {
-        List<Endpoint> endpoints = List.of(
-                new Endpoint("POST", "/posts/*/comments/*", 10, 1000, List.of(), false, false, true)
-        );
-        assertEquals(endpoints, matchEndpoints(sampleRouteMetadata("http://localhost:4000/posts/3/comments/10", null, null), endpoints));
+        List<Endpoint> endpoints =
+                List.of(new Endpoint("POST", "/posts/*/comments/*", 10, 1000, List.of(), false, false, true));
+        assertEquals(
+                endpoints,
+                matchEndpoints(
+                        sampleRouteMetadata("http://localhost:4000/posts/3/comments/10", null, null), endpoints));
     }
+
     @Test
     void testItPrefersSpecificRouteOverWildcard() {
         List<Endpoint> endpoints = List.of(
                 new Endpoint("*", "/api/*", 20, 60000, List.of(), false, false, true),
-                new Endpoint("POST", "/api/coach", 100, 60000, List.of(), false, false, true)
-        );
+                new Endpoint("POST", "/api/coach", 100, 60000, List.of(), false, false, true));
 
-        List<Endpoint> expected = List.of(
-                endpoints.get(1),
-                endpoints.get(0)
-        );
+        List<Endpoint> expected = List.of(endpoints.get(1), endpoints.get(0));
 
-        assertEquals(expected, matchEndpoints(sampleRouteMetadata("http://localhost:4000/api/coach", null, "/api/coach"), endpoints));
+        assertEquals(
+                expected,
+                matchEndpoints(sampleRouteMetadata("http://localhost:4000/api/coach", null, "/api/coach"), endpoints));
     }
 
     @Test
     void testItPrefersSpecificMethodOverWildcardFirstCase() {
-        RouteMetadata routeMetadata = sampleRouteMetadata(
-                "http://localhost:4000/api/test", "POST", "/api/test"
-        );
+        RouteMetadata routeMetadata = sampleRouteMetadata("http://localhost:4000/api/test", "POST", "/api/test");
 
         List<Endpoint> endpoints = List.of(
                 new Endpoint("*", "/api/test", 20, 60000, List.of(), false, false, true),
-                new Endpoint("POST", "/api/test", 100, 60000, List.of(), false, false, true)
-        );
+                new Endpoint("POST", "/api/test", 100, 60000, List.of(), false, false, true));
 
-        List<Endpoint> expected = List.of(
-                endpoints.get(1),
-                endpoints.get(0)
-        );
+        List<Endpoint> expected = List.of(endpoints.get(1), endpoints.get(0));
         assertEquals(expected, matchEndpoints(routeMetadata, endpoints));
     }
 
     @Test
     void testItPrefersSpecificMethodOverWildcardSecondCase() {
-        RouteMetadata routeMetadata = sampleRouteMetadata(
-                "http://localhost:4000/api/test", "POST", "/api/test"
-        );
+        RouteMetadata routeMetadata = sampleRouteMetadata("http://localhost:4000/api/test", "POST", "/api/test");
 
         List<Endpoint> endpoints = List.of(
                 new Endpoint("POST", "/api/test", 100, 60000, List.of(), false, false, true),
-                new Endpoint("*", "/api/test", 20, 60000, List.of(), false, false, true)
-        );
+                new Endpoint("*", "/api/test", 20, 60000, List.of(), false, false, true));
 
-        List<Endpoint> expected = List.of(
-                endpoints.get(0),
-                endpoints.get(1)
-        );
+        List<Endpoint> expected = List.of(endpoints.get(0), endpoints.get(1));
         assertEquals(expected, matchEndpoints(routeMetadata, endpoints));
     }
 
@@ -170,8 +154,7 @@ public class MatchEndpointsTest {
                 "http://127.0.0.1:8099//admin//delete",
                 "http://127.0.0.1:8099/%61dmin/delete",
                 "http://127.0.0.1:8099/admin/delete?q=%zz",
-                "http://127.0.0.1:8099/admin/delete?q=a|b"
-        );
+                "http://127.0.0.1:8099/admin/delete?q=a|b");
         for (String url : urls) {
             assertEquals(List.of(adminDelete, adminWildcard), matchUrl(url, endpoints), url);
         }
@@ -188,15 +171,16 @@ public class MatchEndpointsTest {
                 "http://127.0.0.1:8099/public/../admin/delete",
                 "http://127.0.0.1:8099/public/%2e%2e/admin/delete",
                 "http://127.0.0.1:8099/public/..;/admin/delete",
-                "http://127.0.0.1:8099/public/x/../../admin/delete"
-        );
+                "http://127.0.0.1:8099/public/x/../../admin/delete");
         for (String url : urls) {
             // Literal reading first (served by /public/**), then the resolved one (served by /admin/delete).
             assertEquals(List.of(publicWildcard, adminDelete, adminWildcard), matchUrl(url, endpoints), url);
         }
 
         // Outside of both readings:
-        assertEquals(List.of(adminDelete, adminWildcard), matchUrl("http://127.0.0.1:8099/a/b/../../admin/delete", endpoints));
+        assertEquals(
+                List.of(adminDelete, adminWildcard),
+                matchUrl("http://127.0.0.1:8099/a/b/../../admin/delete", endpoints));
         assertEquals(List.of(publicWildcard), matchUrl("http://127.0.0.1:8099/public/../other", endpoints));
         assertNull(matchUrl("http://127.0.0.1:8099/a/../other", endpoints));
     }
@@ -204,6 +188,7 @@ public class MatchEndpointsTest {
     @Test
     void testDotSegmentsDoNotDuplicateEndpoints() {
         Endpoint adminWildcard = new Endpoint("GET", "/admin/*", 3, 60000, List.of(), false, false, true);
-        assertEquals(List.of(adminWildcard), matchUrl("http://127.0.0.1:8099/admin/x/../delete", List.of(adminWildcard)));
+        assertEquals(
+                List.of(adminWildcard), matchUrl("http://127.0.0.1:8099/admin/x/../delete", List.of(adminWildcard)));
     }
 }
