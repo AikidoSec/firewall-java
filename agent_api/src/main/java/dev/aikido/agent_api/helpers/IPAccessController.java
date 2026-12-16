@@ -16,18 +16,16 @@ public final class IPAccessController {
             return true;
         }
 
-        boolean hasAllowlist = false;
         for (Endpoint endpoint : endpoints) {
             if (endpoint.allowedIpAddressesEmpty()) {
                 continue;
             }
 
-            hasAllowlist = true;
-            if (remoteAddress != null && endpoint.isIpAllowed(remoteAddress)) {
-                return true;
+            if (remoteAddress == null || !endpoint.isIpAllowed(remoteAddress)) {
+                return false;
             }
         }
 
-        return !hasAllowlist;
+        return true;
     }
 }

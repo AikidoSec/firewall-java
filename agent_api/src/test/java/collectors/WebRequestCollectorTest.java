@@ -89,23 +89,50 @@ class WebRequestCollectorTest {
     }
 
     @Test
-    void testReport_evaluatesAllowlistsSeparatelyForEachRouteCandidate() {
+    void testReport_requiresEveryMatchingAllowlistForDirectAndAmbiguousRoutes() {
         setEmptyConfigWithEndpointList(List.of(
-                new Endpoint("GET", "/catalog/*", 0, 0, List.of("192.168.1.0/24"), false, false, false),
-                new Endpoint("GET", "/reports/monthly", 0, 0, List.of("192.168.2.1"), false, false, false),
-                new Endpoint("GET", "/reports/*", 0, 0, List.of("192.168.1.1"), false, false, false)));
+                new Endpoint("GET", "/catalog/*", 0, 0, List.of("192.168.1.0/25"), false, false, false),
+                new Endpoint(
+                        "GET", "/reports/monthly", 0, 0, List.of("192.168.1.1", "192.168.1.129"), false, false, false),
+                new Endpoint("GET", "/reports/*", 0, 0, List.of("192.168.1.0/24"), false, false, false)));
 
-        StringBuffer url = new StringBuffer("https://example.com/catalog/../reports/monthly");
-        var allowed =
-                new SpringMVCContextObject("GET", url, "192.168.1.1", Map.of(), new HashMap<>(), new HashMap<>(), null);
-        var denied =
-                new SpringMVCContextObject("GET", url, "192.168.1.2", Map.of(), new HashMap<>(), new HashMap<>(), null);
+        for (String path : List.of("/reports/monthly", "/catalog/../reports/monthly")) {
+            StringBuffer url = new StringBuffer("https://example.com" + path);
+            var allowed = new SpringMVCContextObject(
+                    "GET", url, "192.168.1.1", Map.of(), new HashMap<>(), new HashMap<>(), null);
+            var denied = new SpringMVCContextObject(
+                    "GET", url, "192.168.1.2", Map.of(), new HashMap<>(), new HashMap<>(), null);
 
-        assertNull(WebRequestCollector.reportWithoutCounting(allowed));
+            assertNull(WebRequestCollector.reportWithoutCounting(allowed), path);
+            assertEquals(
+                    new WebRequestCollector.Res(
+                            "Your IP address is not allowed to access this resource. (Your IP: 192.168.1.2)", 403),
+                    WebRequestCollector.reportWithoutCounting(denied),
+                    path);
+        }
+
+        var direct = new SpringMVCContextObject(
+                "GET",
+                new StringBuffer("https://example.com/reports/monthly"),
+                "192.168.1.129",
+                Map.of(),
+                new HashMap<>(),
+                new HashMap<>(),
+                null);
+        var ambiguous = new SpringMVCContextObject(
+                "GET",
+                new StringBuffer("https://example.com/catalog/../reports/monthly"),
+                "192.168.1.129",
+                Map.of(),
+                new HashMap<>(),
+                new HashMap<>(),
+                null);
+
+        assertNull(WebRequestCollector.reportWithoutCounting(direct));
         assertEquals(
                 new WebRequestCollector.Res(
-                        "Your IP address is not allowed to access this resource. (Your IP: 192.168.1.2)", 403),
-                WebRequestCollector.reportWithoutCounting(denied));
+                        "Your IP address is not allowed to access this resource. (Your IP: 192.168.1.129)", 403),
+                WebRequestCollector.reportWithoutCounting(ambiguous));
     }
 
     @Test
