@@ -82,12 +82,14 @@ public class IPAccessControllerTest {
     }
 
     @Test
-    public void testChecksEveryMatchingEndpoint() {
+    public void testAllowsIpInAnyMatchingAllowlist() {
         List<Endpoint> endpoints = List.of(
                 genEndpoint(List.of("3.4.5.6")),
                 genEndpoint(List.of("1.2.3.4"))
         );
-        assertFalse(IPAccessController.ipAllowedToAccessRoute("3.4.5.6", endpoints));
+        assertTrue(IPAccessController.ipAllowedToAccessRoute("3.4.5.6", endpoints));
+        assertTrue(IPAccessController.ipAllowedToAccessRoute("1.2.3.4", endpoints));
+        assertFalse(IPAccessController.ipAllowedToAccessRoute("5.6.7.8", endpoints));
     }
     @Test
     public void testWithSubnet() {
@@ -109,8 +111,8 @@ public class IPAccessControllerTest {
         assertTrue(IPAccessController.ipAllowedToAccessRoute("10.0.0.1", endpoints));
         assertTrue(IPAccessController.ipAllowedToAccessRoute("10.0.0.20", endpoints));
         assertTrue(IPAccessController.ipAllowedToAccessRoute("10.0.0.255", endpoints));
-        assertFalse(IPAccessController.ipAllowedToAccessRoute("10.0.1.1", endpoints));
-        assertFalse(IPAccessController.ipAllowedToAccessRoute("10.0.1.50", endpoints));
+        assertTrue(IPAccessController.ipAllowedToAccessRoute("10.0.1.1", endpoints));
+        assertFalse(IPAccessController.ipAllowedToAccessRoute("11.0.1.50", endpoints));
     }
 
     @Test

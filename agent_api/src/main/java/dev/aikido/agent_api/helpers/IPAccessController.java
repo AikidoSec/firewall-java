@@ -1,11 +1,13 @@
 package dev.aikido.agent_api.helpers;
 
+import static dev.aikido.agent_api.helpers.net.LocalhostIP.isLocalhostIP;
+
 import dev.aikido.agent_api.background.Endpoint;
 import java.util.List;
-import static dev.aikido.agent_api.helpers.net.LocalhostIP.isLocalhostIP;
 
 public final class IPAccessController {
     private IPAccessController() {}
+
     public static boolean ipAllowedToAccessRoute(String remoteAddress, List<Endpoint> endpoints) {
         if (remoteAddress != null && isLocalhostIP(remoteAddress)) {
             return true;
@@ -14,23 +16,18 @@ public final class IPAccessController {
             return true;
         }
 
+        boolean hasAllowlist = false;
         for (Endpoint endpoint : endpoints) {
             if (endpoint.allowedIpAddressesEmpty()) {
-                // Feature might not be enabled
                 continue;
             }
 
-            if (remoteAddress == null) {
-                // We only check it here because if allowedIPAddresses isn't set
-                // We don't want to change any default behaviour
-                return false;
-            }
-
-            if (!endpoint.isIpAllowed(remoteAddress)) {
-                // The IP is not in the allowlist, so block
-                return false;
+            hasAllowlist = true;
+            if (remoteAddress != null && endpoint.isIpAllowed(remoteAddress)) {
+                return true;
             }
         }
-        return true;
+
+        return !hasAllowlist;
     }
 }
