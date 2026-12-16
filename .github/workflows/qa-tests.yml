@@ -59,6 +59,5 @@ jobs:
                   app_port: 8080
                   skip_tests: >-
                       test-ssrf,
-                      test-demo-apps-generic-tests,
                       test-outbound-domain-blocking,
                       test-api-spec-large-body
