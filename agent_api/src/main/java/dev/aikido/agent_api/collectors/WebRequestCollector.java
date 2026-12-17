@@ -1,10 +1,9 @@
 package dev.aikido.agent_api.collectors;
 
 import static dev.aikido.agent_api.helpers.IPAccessController.ipAllowedToAccessRoute;
-import static dev.aikido.agent_api.helpers.patterns.MatchEndpoints.matchEndpoints;
+import static dev.aikido.agent_api.helpers.patterns.MatchEndpoints.matchEndpointCandidates;
 import static dev.aikido.agent_api.storage.ServiceConfigStore.getConfig;
 
-import dev.aikido.agent_api.background.Endpoint;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.context.RouteMetadata;
@@ -14,7 +13,6 @@ import dev.aikido.agent_api.storage.PendingHostnamesStore;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.ServiceConfiguration;
 import dev.aikido.agent_api.storage.statistics.StatisticsStore;
-import java.util.List;
 
 public final class WebRequestCollector {
     private WebRequestCollector() {}
@@ -83,11 +81,13 @@ public final class WebRequestCollector {
 
     private static Res checkEndpointAllowlist(
             RouteMetadata routeMetadata, String remoteAddress, ServiceConfiguration config) {
-        List<Endpoint> matchedEndpoints = matchEndpoints(routeMetadata, config.getEndpoints());
-        if (!ipAllowedToAccessRoute(remoteAddress, matchedEndpoints)) {
-            String msg = "Your IP address is not allowed to access this resource.";
-            msg += " (Your IP: " + remoteAddress + ")";
-            return new Res(msg, 403);
+        // Routing has not selected a handler yet, so each possible route must allow the IP independently.
+        for (var candidate : matchEndpointCandidates(routeMetadata, config.getEndpoints())) {
+            if (!ipAllowedToAccessRoute(remoteAddress, candidate.matches())) {
+                String msg = "Your IP address is not allowed to access this resource.";
+                msg += " (Your IP: " + remoteAddress + ")";
+                return new Res(msg, 403);
+            }
         }
         return null; // not blocked
     }

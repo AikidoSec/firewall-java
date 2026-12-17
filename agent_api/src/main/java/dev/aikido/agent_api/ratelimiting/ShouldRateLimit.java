@@ -27,8 +27,13 @@ public final class ShouldRateLimit {
 
     public static RateLimitDecision shouldRateLimit(
             RouteMetadata routeMetadata, User user, String rateLimitGroup, String remoteAddress) {
+        if (routeMetadata == null) {
+            return NO_RATE_LIMIT;
+        }
+
         List<Endpoint> endpoints = ServiceConfigStore.getConfig().getEndpoints();
         List<Endpoint> matches = matchEndpoints(routeMetadata, endpoints);
+        // The resolved candidate isn't a confirmed dispatch target. Keep exact priority on the literal route.
         Endpoint rateLimitedEndpoint = getRateLimitedEndpoint(matches, routeMetadata.route());
         if (rateLimitedEndpoint == null) {
             return NO_RATE_LIMIT;
