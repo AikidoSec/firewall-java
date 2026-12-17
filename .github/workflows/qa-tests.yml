@@ -62,4 +62,5 @@ jobs:
                       test-demo-apps-generic-tests,
                       test-outbound-domain-blocking,
                       test-stored-ssrf,
-                      test-api-spec-large-body
+                       test-api-spec-large-body,
+                       test-ipv6-rate-limiting
