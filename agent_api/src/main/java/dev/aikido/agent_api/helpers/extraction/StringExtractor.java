@@ -1,12 +1,12 @@
 package dev.aikido.agent_api.helpers.extraction;
 
+import static dev.aikido.agent_api.helpers.extraction.PathBuilder.buildPathToPayload;
+import static dev.aikido.agent_api.helpers.patterns.PrimitiveType.isPrimitiveType;
+
 import dev.aikido.agent_api.helpers.patterns.LooksLikeJWT;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.*;
-
-import static dev.aikido.agent_api.helpers.extraction.PathBuilder.buildPathToPayload;
-import static dev.aikido.agent_api.helpers.patterns.PrimitiveType.isPrimitiveType;
 
 public class StringExtractor {
     // Ensures that we don't get recursion :
