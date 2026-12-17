@@ -144,14 +144,7 @@ public class StringExtractor {
     }
 
     private boolean isFilteredJwtString(String value) {
-        if (!pathToPayload.inJwt) {
-            return false;
-        }
-        if ("iss".equals(value)) {
-            return true;
-        }
-        Path parent = pathToPayload.parent;
-        return "iss".equals(pathToPayload.part.getKey()) && "jwt".equals(parent.part.getType());
+        return pathToPayload.inJwt && "iss".equals(value);
     }
 
     private void extractChild(Object child, PathBuilder.PathPart pathPart) {
@@ -186,6 +179,7 @@ public class StringExtractor {
     }
 
     private void extractStringsFromMap(Iterator<? extends Map.Entry<?, ?>> entries) {
+        boolean jwtClaims = pathToPayload.part != null && "jwt".equals(pathToPayload.part.getType());
         while (entries.hasNext()) {
             if (pathToPayload.depth == MAX_TRAVERSAL_DEPTH) {
                 depthLimitReached = true;
@@ -194,6 +188,12 @@ public class StringExtractor {
             Map.Entry<?, ?> entry = entries.next();
             Object key = entry.getKey();
             Object value = entry.getValue();
+            if (jwtClaims && "iss".equals(key)) {
+                // Ignore scalar issuers before deduplication, but still inspect nonstandard structured claims.
+                if (!(value instanceof Map<?, ?>) && !(value instanceof Collection<?>)) {
+                    continue;
+                }
+            }
             if (key instanceof String stringKey && !(pathToPayload.inJwt && "iss".equals(stringKey))) {
                 strings.put(stringKey, pathToPayload);
             }

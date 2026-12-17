@@ -13,12 +13,16 @@ import com.fasterxml.jackson.databind.node.TextNode;
 import dev.aikido.agent_api.helpers.extraction.StringExtractor;
 import dev.aikido.agent_api.vulnerabilities.StringsFromContext;
 import dev.aikido.agent_api.vulnerabilities.path_traversal.PathTraversalDetector;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import utils.EmptySampleContextObject;
 
 class StringExtractorTraversalTest {
@@ -225,6 +229,38 @@ class StringExtractorTraversalTest {
 
         assertEquals(".token<jwt>.sub", result.get("sample"));
         assertEquals(".nested" + ".[0]".repeat(255), result.get(token));
+    }
+
+    @Test
+    void testIgnoredJwtIssuerDoesNotSuppressSameValueInAnotherField() {
+        String value = "shared value";
+        String claims = "{\"iss\":\"" + value + "\",\"sub\":\"sample\"}";
+        Map<String, String> input = new LinkedHashMap<>();
+        input.put("token", tokenWithClaims(claims));
+        input.put("label", value);
+
+        Map<String, String> result = extractStringsFromObject(input);
+
+        assertEquals(".label", result.get(value));
+        assertEquals(".token<jwt>.sub", result.get("sample"));
+        assertFalse(result.containsKey("iss"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"'{\"label\":\"sample\"}', .token<jwt>.iss.label", "'[\"sample\"]', .token<jwt>.iss.[0]"})
+    void testExtractsDescendantsOfStructuredJwtIssuer(String issuer, String expectedPath) {
+        String token = tokenWithClaims("{\"iss\":" + issuer + "}");
+
+        Map<String, String> result = extractStringsFromObject(Map.of("token", token));
+
+        assertEquals(expectedPath, result.get("sample"));
+        assertFalse(result.containsKey("iss"));
+    }
+
+    private static String tokenWithClaims(String claims) {
+        return "header."
+                + Base64.getUrlEncoder().withoutPadding().encodeToString(claims.getBytes(StandardCharsets.UTF_8))
+                + ".signature";
     }
 
     @Test
