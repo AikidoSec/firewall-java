@@ -5,8 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 import dev.aikido.agent_api.vulnerabilities.ssrf.imds.Resolver;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 
 public class ResolverTest {
     @Test
@@ -91,5 +94,21 @@ public class ResolverTest {
 
         assertNull(Resolver.resolvesToImdsIp(resolvedIps, "metadata.google.internal."));
         assertNull(Resolver.resolvesToImdsIp(resolvedIps, "metadata.goog."));
+    }
+
+    @Test
+    @ResourceLock(Resources.LOCALE)
+    void testResolvesToImdsIp_TrustedHostnameWithTurkishDefaultLocale() {
+        Locale originalLocale = Locale.getDefault();
+        Locale originalDisplayLocale = Locale.getDefault(Locale.Category.DISPLAY);
+        Locale originalFormatLocale = Locale.getDefault(Locale.Category.FORMAT);
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+            assertNull(Resolver.resolvesToImdsIp(Set.of("169.254.169.254"), "METADATA.GOOGLE.INTERNAL."));
+        } finally {
+            Locale.setDefault(originalLocale);
+            Locale.setDefault(Locale.Category.DISPLAY, originalDisplayLocale);
+            Locale.setDefault(Locale.Category.FORMAT, originalFormatLocale);
+        }
     }
 }

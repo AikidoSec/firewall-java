@@ -1,6 +1,7 @@
 package dev.aikido.agent_api.helpers.net;
 
 import java.net.IDN;
+import java.util.Locale;
 
 public final class NormalizeHostname {
     private NormalizeHostname() {}
@@ -14,7 +15,7 @@ public final class NormalizeHostname {
         if (hostname == null || hostname.isEmpty()) {
             return hostname;
         }
-        String lower = hostname.toLowerCase();
+        String lower = hostname.toLowerCase(Locale.ROOT);
         String noDot = lower.endsWith(".") ? lower.substring(0, lower.length() - 1) : lower;
         try {
             return IDN.toUnicode(noDot);
