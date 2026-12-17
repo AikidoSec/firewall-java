@@ -82,7 +82,10 @@ public final class ShouldRateLimit {
 
     private static String getIpBucket(String ip) {
         if (IPValidator.isIP(ip, "6")) {
-            if (new IPAddressString(ip).getAddress() instanceof IPv6Address address && !address.isIPv4Mapped()) {
+            if (new IPAddressString(ip).getAddress() instanceof IPv6Address address) {
+                if (address.isIPv4Mapped()) {
+                    return "ip:" + address.getEmbeddedIPv4Address().toCanonicalString();
+                }
                 return "ipv6-subnet:" + address.removeZone().toPrefixBlock(64).toCanonicalString();
             }
         }
