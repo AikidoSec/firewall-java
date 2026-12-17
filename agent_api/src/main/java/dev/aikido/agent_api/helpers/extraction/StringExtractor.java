@@ -11,7 +11,7 @@ import java.util.*;
 public class StringExtractor {
     // Ensures that we don't get recursion :
     private final Set<Object> scanned = new HashSet<>();
-    // Shared path stack, parts are pushed before recursing and popped afterwards :
+    // Reused for the whole traversal so the path isn't copied at every level :
     private final ArrayList<PathBuilder.PathPart> path = new ArrayList<>();
 
     public static Map<String, String> extractStringsFromObject(Object obj) {
