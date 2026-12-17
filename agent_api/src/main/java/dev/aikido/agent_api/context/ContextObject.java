@@ -1,11 +1,18 @@
 package dev.aikido.agent_api.context;
 
+import dev.aikido.agent_api.helpers.extraction.StringExtractor;
 import dev.aikido.agent_api.helpers.extraction.StringExtractor.Extraction;
+import dev.aikido.agent_api.helpers.logging.LogManager;
+import dev.aikido.agent_api.helpers.logging.Logger;
 import dev.aikido.agent_api.storage.RedirectNode;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 public class ContextObject {
+    private static final Logger logger = LogManager.getLogger(ContextObject.class);
+    private static final Extraction EXTRACTING = Extraction.empty(false);
+
     protected String method;
     protected String source;
     protected String url;
@@ -54,7 +61,7 @@ public class ContextObject {
         return body;
     }
 
-    public void setBody(Object body) {
+    public synchronized void setBody(Object body) {
         this.body = body;
         this.cache.remove("body"); // Reset cache
     }
@@ -126,8 +133,37 @@ public class ContextObject {
         return cookies;
     }
 
-    public Map<String, Extraction> getCache() {
-        return cache;
+    public synchronized Extraction getOrExtractRequestStrings(String name, Supplier<?> source) {
+        Extraction cached = cache.get(name);
+        if (cached != null) {
+            return cached;
+        }
+
+        // Host code can re-enter instrumentation during extraction. Treat only this source as empty in that scan.
+        cache.put(name, EXTRACTING);
+        Extraction result = null;
+        try {
+            result = StringExtractor.extract(source.get());
+        } catch (StackOverflowError failure) {
+            logger.warn("Stack overflow while reading request source %s", name);
+            result = Extraction.empty(true);
+        } catch (RuntimeException | LinkageError failure) {
+            logger.debug(
+                    "Could not extract request source %s: %s",
+                    name, failure.getClass().getName());
+            result = Extraction.empty(false);
+        } finally {
+            // A reentrant update can invalidate the source while it is being read.
+            if (cache.get(name) == EXTRACTING) {
+                // A later operation on a shallower stack may be able to read this source.
+                if (result == null || result.stackOverflow()) {
+                    cache.remove(name);
+                } else {
+                    cache.put(name, result);
+                }
+            }
+        }
+        return result;
     }
 
     public void setForcedProtectionOff(boolean forcedProtectionOff) {

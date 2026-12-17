@@ -1,33 +1,35 @@
 package dev.aikido.agent_api.collectors;
 
+import static dev.aikido.agent_api.helpers.ShouldBlockHelper.shouldBlock;
+import static dev.aikido.agent_api.storage.AttackQueue.attackDetected;
+
 import dev.aikido.agent_api.context.Context;
+import dev.aikido.agent_api.helpers.logging.LogManager;
+import dev.aikido.agent_api.helpers.logging.Logger;
+import dev.aikido.agent_api.helpers.net.IPValidator;
 import dev.aikido.agent_api.storage.HostnamesStore;
 import dev.aikido.agent_api.storage.PendingHostnamesStore;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.statistics.OperationKind;
 import dev.aikido.agent_api.storage.statistics.StatisticsStore;
 import dev.aikido.agent_api.vulnerabilities.Attack;
-import dev.aikido.agent_api.vulnerabilities.ssrf.SSRFDetector;
+import dev.aikido.agent_api.vulnerabilities.IncompleteScanException;
 import dev.aikido.agent_api.vulnerabilities.outbound_blocking.BlockedOutboundException;
+import dev.aikido.agent_api.vulnerabilities.ssrf.SSRFDetector;
 import dev.aikido.agent_api.vulnerabilities.ssrf.SSRFException;
-import dev.aikido.agent_api.helpers.logging.LogManager;
-import dev.aikido.agent_api.helpers.logging.Logger;
-import dev.aikido.agent_api.helpers.net.IPValidator;
 import dev.aikido.agent_api.vulnerabilities.ssrf.StoredSSRFDetector;
 import dev.aikido.agent_api.vulnerabilities.ssrf.StoredSSRFException;
-
 import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-import static dev.aikido.agent_api.helpers.ShouldBlockHelper.shouldBlock;
-import static dev.aikido.agent_api.storage.AttackQueue.attackDetected;
-
 public final class DNSRecordCollector {
     private DNSRecordCollector() {}
+
     private static final Logger logger = LogManager.getLogger(DNSRecordCollector.class);
     private static final String OPERATION_NAME = "java.net.InetAddress.getAllByName";
+
     public static void report(String hostname, InetAddress[] inetAddresses) {
         try {
             logger.trace("DNSRecordCollector called with %s & inet addresses: %s", hostname, List.of(inetAddresses));
@@ -48,7 +50,8 @@ public final class DNSRecordCollector {
                 HostnamesStore.incrementHits(hostname, 0);
             }
 
-            // Checked here, not at the HTTP client, since not all clients are instrumented and port/context isn't always available.
+            // Checked here, not at the HTTP client, since not all clients are instrumented and port/context isn't
+            // always available.
             if (!IPValidator.isIP(hostname) && ServiceConfigStore.shouldBlockOutgoingRequest(hostname)) {
                 logger.debug("Blocking DNS lookup for domain: %s", hostname);
                 throw BlockedOutboundException.get();
@@ -60,16 +63,17 @@ public final class DNSRecordCollector {
                 ipAddresses.add(inetAddress.getHostAddress());
             }
 
-            // Run SSRF check for all ports found in the pending store (empty = no SSRF check)
-            for (int port : ports) {
-                logger.debug("Hostname: %s, Port: %s, IPs: %s", hostname, port, ipAddresses);
-
-                Attack attack = SSRFDetector.run(hostname, port, ipAddresses, OPERATION_NAME);
-                if (attack == null) {
-                    continue;
+            IncompleteScanException incompleteScan = null;
+            Attack attack = null;
+            if (!ports.isEmpty()) {
+                try {
+                    attack = SSRFDetector.run(hostname, ports, ipAddresses, OPERATION_NAME);
+                } catch (IncompleteScanException failure) {
+                    // The stored SSRF check can still produce a concrete detection.
+                    incompleteScan = failure;
                 }
-
-                logger.debug("SSRF Attack detected due to: %s:%s", hostname, port);
+            }
+            if (attack != null) {
                 attackDetected(attack, Context.get());
 
                 if (shouldBlock()) {
@@ -92,8 +96,11 @@ public final class DNSRecordCollector {
                     throw StoredSSRFException.get();
                 }
             }
-
-        } catch (BlockedOutboundException | SSRFException | StoredSSRFException e) {
+            if (incompleteScan != null) {
+                logger.warn("Blocked %s because request input extraction ran out of stack space", OPERATION_NAME);
+                throw incompleteScan;
+            }
+        } catch (BlockedOutboundException | SSRFException | StoredSSRFException | IncompleteScanException e) {
             throw e;
         } catch (Throwable e) {
             logger.trace(e);
