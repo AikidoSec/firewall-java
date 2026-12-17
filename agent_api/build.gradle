@@ -124,6 +124,7 @@ dependencies {
     testImplementation 'org.springframework:spring-webflux:6.1.13'
     testImplementation 'io.projectreactor.netty:reactor-netty-http:1.2.18'
     testImplementation 'com.fasterxml.jackson.core:jackson-databind:2.18.2'
+    testImplementation 'tools.jackson.core:jackson-databind:3.0.4'
     testImplementation 'org.hamcrest:hamcrest:2.2'
     testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-reactor:1.10.2'
     testImplementation 'org.jetbrains.kotlin:kotlin-reflect:2.5.0'
@@ -168,6 +169,17 @@ test {
     }
 }
 
+tasks.register('smallStackTraversalTest', Test) {
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform()
+    filter { includeTestsMatching 'helpers.StringExtractorTraversalTest' }
+    jvmArgs '-Xss512k', '-Xint'
+    jacoco.enabled = false
+}
+
+tasks.named('check') { dependsOn tasks.named('smallStackTraversalTest') }
+
 // Recompile MVC tests against javax.servlet to exercise Spring 5's executor implementations.
 configurations {
     spring5TestClasspath {
@@ -176,6 +188,7 @@ configurations {
         exclude group: 'org.springframework', module: 'spring-webflux'
         exclude group: 'io.projectreactor.netty'
         exclude group: 'com.fasterxml.jackson.core'
+        exclude group: 'tools.jackson.core'
         exclude group: 'org.hamcrest'
         exclude group: 'jakarta.servlet', module: 'jakarta.servlet-api'
         exclude group: 'io.micrometer', module: 'micrometer-observation'

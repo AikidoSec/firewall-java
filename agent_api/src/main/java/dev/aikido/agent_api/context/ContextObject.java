@@ -1,5 +1,6 @@
 package dev.aikido.agent_api.context;
 
+import dev.aikido.agent_api.helpers.extraction.StringExtractor.Extraction;
 import dev.aikido.agent_api.storage.RedirectNode;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -21,7 +22,7 @@ public class ContextObject {
     protected volatile String rateLimitGroup;
     protected volatile boolean executedMiddleware;
     protected transient List<RedirectNode> redirectStartNodes;
-    protected transient Map<String, Map<String, String>> cache = new HashMap<>();
+    protected transient Map<String, Extraction> cache = new HashMap<>();
     protected transient volatile Optional<Boolean> forcedProtectionOff = Optional.empty();
     protected transient AtomicInteger trackedEventCount = new AtomicInteger();
 
@@ -125,7 +126,7 @@ public class ContextObject {
         return cookies;
     }
 
-    public Map<String, Map<String, String>> getCache() {
+    public Map<String, Extraction> getCache() {
         return cache;
     }
 
