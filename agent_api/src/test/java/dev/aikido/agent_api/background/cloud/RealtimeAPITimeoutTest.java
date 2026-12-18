@@ -40,11 +40,14 @@ class RealtimeAPITimeoutTest {
             String endpoint = "http://127.0.0.1:" + server.getAddress().getPort() + "/";
             var api = new RealtimeAPI(new Token("token"), endpoint, Duration.ofSeconds(1));
 
-            assertTimeoutPreemptively(
-                    Duration.ofSeconds(5), () -> assertTrue(api.getConfig().isEmpty()));
-            assertEquals(1, requests.get());
-            assertEquals(42, api.getConfig().orElseThrow().configUpdatedAt());
-            assertEquals(2, requests.get());
+            // Run both polls on the same dedicated thread, as the background scheduler does.
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+                assertTrue(api.getConfig().isEmpty());
+                assertEquals(1, requests.get());
+                var response = api.getConfig();
+                assertEquals(2, requests.get());
+                assertEquals(new RealtimeAPI.ConfigResponse(42), response.orElse(null));
+            });
         } finally {
             server.stop(0);
         }
