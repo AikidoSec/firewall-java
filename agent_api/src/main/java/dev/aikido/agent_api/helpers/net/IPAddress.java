@@ -4,13 +4,12 @@ import java.net.InetAddress;
 import java.net.UnknownHostException;
 
 public final class IPAddress {
-    private IPAddress() {
-    }
+    private IPAddress() {}
 
     private static final String IP_ADDRESS;
 
     static {
-        String hostAddress = "0.0.0.0";
+        String hostAddress;
         try {
             hostAddress = InetAddress.getLocalHost().getHostAddress();
             // Remove the zone index if present
@@ -18,7 +17,7 @@ public final class IPAddress {
                 hostAddress = hostAddress.substring(0, hostAddress.indexOf('%'));
             }
         } catch (UnknownHostException ignored) {
-            // pass-through
+            hostAddress = "unknown";
         }
         IP_ADDRESS = hostAddress;
     }
