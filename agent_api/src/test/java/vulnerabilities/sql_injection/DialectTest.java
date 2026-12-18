@@ -1,9 +1,9 @@
 package vulnerabilities.sql_injection;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import dev.aikido.agent_api.vulnerabilities.sql_injection.Dialect;
 import org.junit.jupiter.api.Test;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
 
 public class DialectTest {
 
@@ -17,6 +17,13 @@ public class DialectTest {
     @Test
     public void testMySQLDialect() {
         Dialect dialect = new Dialect("mysql");
+        assertEquals(8, dialect.getDialectInteger());
+        assertEquals("MySQL", dialect.getHumanName());
+    }
+
+    @Test
+    public void testMariaDBDialect() {
+        Dialect dialect = new Dialect("mariadb");
         assertEquals(8, dialect.getDialectInteger());
         assertEquals("MySQL", dialect.getHumanName());
     }
