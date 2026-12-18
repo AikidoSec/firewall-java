@@ -1,15 +1,19 @@
 package attack_wave_detection;
 
-import dev.aikido.agent_api.context.ContextObject;
-import dev.aikido.agent_api.vulnerabilities.attack_wave_detection.WebScanDetector;
-import org.junit.jupiter.api.Test;
-import utils.EmptySampleContextObject;
-
-import java.util.List;
-import java.util.Map;
-
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.aikido.agent_api.context.ContextObject;
+import dev.aikido.agent_api.context.JavalinContextObject;
+import dev.aikido.agent_api.context.SpringMVCContextObject;
+import dev.aikido.agent_api.context.SpringWebfluxContextObject;
+import dev.aikido.agent_api.vulnerabilities.attack_wave_detection.WebScanDetector;
+import java.net.InetSocketAddress;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import utils.EmptySampleContextObject;
 
 public class WebScanDetectorTest {
 
@@ -32,11 +36,9 @@ public class WebScanDetectorTest {
 
         // Test suspicious query parameters
         assertTrue(WebScanDetector.isWebScanner(
-            createTestContext("/", "GET", Map.of("test", List.of("SELECT * FROM admin"))), 200
-        ));
+                createTestContext("/", "GET", Map.of("test", List.of("SELECT * FROM admin"))), 200));
         assertTrue(WebScanDetector.isWebScanner(
-            createTestContext("/", "GET", Map.of("test", List.of("../etc/passwd"))), 200
-        ));
+                createTestContext("/", "GET", Map.of("test", List.of("../etc/passwd"))), 200));
     }
 
     @Test
@@ -49,12 +51,24 @@ public class WebScanDetectorTest {
         assertFalse(WebScanDetector.isWebScanner(createTestContext("/uploads/image.png", "GET", Map.of()), 200));
 
         // Test safe query parameters
-        assertFalse(WebScanDetector.isWebScanner(
-            createTestContext("/", "GET", Map.of("test", List.of("1'"))), 200
-        ));
-        assertFalse(WebScanDetector.isWebScanner(
-            createTestContext("/", "GET", Map.of("test", List.of("abcd"))), 200
-        ));
+        assertFalse(WebScanDetector.isWebScanner(createTestContext("/", "GET", Map.of("test", List.of("1'"))), 200));
+        assertFalse(WebScanDetector.isWebScanner(createTestContext("/", "GET", Map.of("test", List.of("abcd"))), 200));
+    }
+
+    @Test
+    void detectsSuspiciousTrailingSegmentsAcrossFrameworks() {
+        for (String path : List.of("/.git/", "/Cargo.lock/")) {
+            String url = "http://localhost" + path;
+            var javalin = new JavalinContextObject("GET", url, "127.0.0.1", Map.of(), new HashMap<>(), Map.of());
+            var mvc = new SpringMVCContextObject(
+                    "GET", new StringBuffer(url), "127.0.0.1", Map.of(), new HashMap<>(), new HashMap<>(), null);
+            var webflux = new SpringWebfluxContextObject(
+                    "GET", url, new InetSocketAddress("127.0.0.1", 0), new HashMap<>(), Map.of(), Map.of());
+
+            for (ContextObject context : List.of(javalin, mvc, webflux)) {
+                assertTrue(WebScanDetector.isWebScanner(context, 404), context.getSource() + ": " + path);
+            }
+        }
     }
 
     @Test

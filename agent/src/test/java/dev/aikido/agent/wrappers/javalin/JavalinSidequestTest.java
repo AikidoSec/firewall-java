@@ -14,6 +14,7 @@ import dev.aikido.agent_api.context.JavalinContextObject;
 import dev.aikido.agent_api.sidequest.Sidequest;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.statistics.StatisticsStore;
+import dev.aikido.agent_api.vulnerabilities.attack_wave_detection.WebScanDetector;
 import io.javalin.Javalin;
 import io.javalin.http.servlet.JavalinServlet;
 import jakarta.servlet.DispatcherType;
@@ -157,6 +158,19 @@ class JavalinSidequestTest extends SidequestFormTestSupport {
                 {"challenge":1.25,"confirmed":true}
                 """), submitted.get());
         assertEquals(hitsBefore + 1, StatisticsStore.getStatsRecord().requests().total());
+    }
+
+    @Test
+    void detectsScanMethodsFromTheServletRequestWhileJavalinRoutesOnTheOverride() throws Exception {
+        createApp(null, true).get("/matched", ctx -> {
+            var context = Context.get();
+            assertEquals("GET", context.getRouteMetadata().method());
+            ctx.result(Boolean.toString(WebScanDetector.isWebScanner(context, 200)));
+        });
+
+        String response = request("BADMETHOD", "/matched", null, "", "X-HTTP-Method-Override: GET\r\n");
+        assertStatus(200, response);
+        assertEquals("true", body(response));
     }
 
     @Test
