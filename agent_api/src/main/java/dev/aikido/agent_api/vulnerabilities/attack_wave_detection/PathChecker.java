@@ -11,9 +11,8 @@ import java.util.Set;
 public final class PathChecker {
     private PathChecker() {}
 
-    // Applications can serve these extensions legitimately, especially JSP in Java apps.
-    private static final Set<String> NOT_FOUND_EXTENSIONS =
-            Set.of("php", "php3", "php4", "php5", "phtml", "java", "jsp", "jspx");
+    // Java apps can serve JSP endpoints, but they do not normally serve Java source files.
+    private static final Set<String> NOT_FOUND_EXTENSIONS = Set.of("php", "php3", "php4", "php5", "phtml", "java");
 
     public static boolean isWebScanPath(String path, int statusCode) {
         return isWebScanPath(path, statusCode, null);

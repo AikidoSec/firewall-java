@@ -66,11 +66,15 @@ public class PathCheckerTest {
     }
 
     @Test
-    void detectsJavaExtensionsOnlyOn404() {
-        for (String path : new String[] {"/App.java", "/page.JSP", "/page.jspx/"}) {
-            assertTrue(isWebScanPath(path, 404), path);
-            assertFalse(isWebScanPath(path, 200), path);
-            assertFalse(isWebScanPath(path, 403), path);
-        }
+    void detectsJavaSourceExtensionOnlyOn404() {
+        assertTrue(isWebScanPath("/App.java", 404));
+        assertFalse(isWebScanPath("/App.java", 200));
+        assertFalse(isWebScanPath("/App.java", 403));
+    }
+
+    @Test
+    void doesNotFlagJspEndpointsByExtensionOn404() {
+        assertFalse(isWebScanPath("/page.JSP", 404));
+        assertFalse(isWebScanPath("/page.jspx/", 404));
     }
 }
