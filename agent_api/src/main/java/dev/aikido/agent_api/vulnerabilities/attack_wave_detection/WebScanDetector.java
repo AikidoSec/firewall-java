@@ -16,7 +16,7 @@ public final class WebScanDetector {
         }
 
         String route = ctx.getRoute();
-        if (route != null && isWebScanPath(route, statusCode)) {
+        if (route != null && isWebScanPath(route, statusCode, ctx.getUrl())) {
             return true;
         }
 

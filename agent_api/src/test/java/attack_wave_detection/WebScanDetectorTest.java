@@ -1,5 +1,6 @@
 package attack_wave_detection;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -13,6 +14,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import utils.EmptySampleContextObject;
 
 public class WebScanDetectorTest {
@@ -55,19 +58,26 @@ public class WebScanDetectorTest {
         assertFalse(WebScanDetector.isWebScanner(createTestContext("/", "GET", Map.of("test", List.of("abcd"))), 200));
     }
 
-    @Test
-    void detectsSuspiciousTrailingSegmentsAcrossFrameworks() {
-        for (String path : List.of("/.git/", "/Cargo.lock/")) {
-            String url = "http://localhost" + path;
-            var javalin = new JavalinContextObject("GET", url, "127.0.0.1", Map.of(), new HashMap<>(), Map.of());
-            var mvc = new SpringMVCContextObject(
-                    "GET", new StringBuffer(url), "127.0.0.1", Map.of(), new HashMap<>(), new HashMap<>(), null);
-            var webflux = new SpringWebfluxContextObject(
-                    "GET", url, new InetSocketAddress("127.0.0.1", 0), new HashMap<>(), Map.of(), Map.of());
+    @ParameterizedTest
+    @CsvSource({
+        "/.git/?q=example, true",
+        "/.git%2F, true",
+        "/.git, false",
+        "/.git/config, true",
+        "/Cargo.lock/, true",
+        "/api/uploads/tmp?q=/, false",
+        "/api/uploads/tmp/, true"
+    })
+    void checksTrailingDirectoriesAcrossFrameworks(String pathAndQuery, boolean expected) {
+        String url = "http://localhost" + pathAndQuery;
+        var javalin = new JavalinContextObject("GET", url, "127.0.0.1", Map.of(), new HashMap<>(), Map.of());
+        var mvc = new SpringMVCContextObject(
+                "GET", new StringBuffer(url), "127.0.0.1", Map.of(), new HashMap<>(), new HashMap<>(), null);
+        var webflux = new SpringWebfluxContextObject(
+                "GET", url, new InetSocketAddress("127.0.0.1", 0), new HashMap<>(), Map.of(), Map.of());
 
-            for (ContextObject context : List.of(javalin, mvc, webflux)) {
-                assertTrue(WebScanDetector.isWebScanner(context, 404), context.getSource() + ": " + path);
-            }
+        for (ContextObject context : List.of(javalin, mvc, webflux)) {
+            assertEquals(expected, WebScanDetector.isWebScanner(context, 200), context.getSource());
         }
     }
 
