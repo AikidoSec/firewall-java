@@ -246,6 +246,17 @@ class StringExtractorTraversalTest {
         assertFalse(result.containsKey("iss"));
     }
 
+    @Test
+    void testFilteredJwtIssLiteralDoesNotSuppressSameValueOutsideJwt() {
+        Map<String, String> input = new LinkedHashMap<>();
+        input.put("token", tokenWithClaims("{\"sub\":\"iss\"}"));
+        input.put("label", "iss");
+
+        Map<String, String> result = extractStringsFromObject(input);
+
+        assertEquals(".label", result.get("iss"));
+    }
+
     @ParameterizedTest
     @CsvSource({"'{\"label\":\"sample\"}', .token<jwt>.iss.label", "'[\"sample\"]', .token<jwt>.iss.[0]"})
     void testExtractsDescendantsOfStructuredJwtIssuer(String issuer, String expectedPath) {
