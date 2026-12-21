@@ -6,17 +6,30 @@ import static dev.aikido.agent_api.helpers.patterns.PrimitiveType.isPrimitiveTyp
 import dev.aikido.agent_api.helpers.patterns.LooksLikeJWT;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 public class StringExtractor {
+    private static final int MAX_URL_DECODE_PASSES = 5;
+    private final UrlDecodeBudget urlDecodeBudget;
+
     // Ensures that we don't get recursion :
     private final Set<Object> scanned = new HashSet<>();
     // Reused for the whole traversal so the path isn't copied at every level :
     private final ArrayList<PathBuilder.PathPart> path = new ArrayList<>();
 
+    private StringExtractor(UrlDecodeBudget urlDecodeBudget) {
+        this.urlDecodeBudget = urlDecodeBudget;
+    }
+
     public static Map<String, String> extractStringsFromObject(Object obj) {
+        return extractStringsFromObject(obj, new UrlDecodeBudget());
+    }
+
+    public static Map<String, String> extractStringsFromObject(Object obj, UrlDecodeBudget urlDecodeBudget) {
         HashMap<String, String> results = new HashMap<>();
-        new StringExtractor().extractStringsRecursive(obj, results);
+        new StringExtractor(urlDecodeBudget).extractStringsRecursive(obj, results);
         return results;
     }
 
@@ -38,7 +51,7 @@ public class StringExtractor {
     }
 
     private void extractStringsFromString(String target, Map<String, String> results) {
-        results.put(target, buildPathToPayload(path));
+        addStringWithDecodedVariants(target, buildPathToPayload(path), results);
 
         // Extract JWT Tokens :
         LooksLikeJWT.Result jwtResult = LooksLikeJWT.tryDecodeAsJwt(target);
@@ -57,6 +70,32 @@ public class StringExtractor {
                 }
                 results.put(key, value);
             }
+        }
+    }
+
+    private void addStringWithDecodedVariants(String input, String path, Map<String, String> results) {
+        results.put(input, path);
+
+        String current = input;
+        for (int pass = 0; pass < MAX_URL_DECODE_PASSES && current.indexOf('%') >= 0; pass++) {
+            if (!urlDecodeBudget.tryReservePass(current.length())) {
+                break;
+            }
+            String decoded;
+            try {
+                // URLDecoder uses form semantics. Preserve literal plus signs during percent-decoding.
+                decoded = URLDecoder.decode(current.replace("+", "%2B"), StandardCharsets.UTF_8);
+            } catch (IllegalArgumentException e) {
+                // A malformed escape ends decoding; the original and earlier variants are still usable.
+                break;
+            }
+            if (decoded.equals(current)) {
+                break;
+            }
+
+            // Prefer the path of a string that was actually present in the request.
+            results.putIfAbsent(decoded, path);
+            current = decoded;
         }
     }
 
@@ -79,7 +118,7 @@ public class StringExtractor {
         for (Map.Entry<?, ?> entry : target.entrySet()) {
             Object key = entry.getKey();
             if (key instanceof String stringKey) {
-                results.put(stringKey, currentPath);
+                addStringWithDecodedVariants(stringKey, currentPath, results);
             }
 
             PathBuilder.PathPart part = isPrimitiveType(key)
