@@ -47,6 +47,8 @@ public class SpringContextObject extends ContextObject {
         executedMiddleware = request.executedMiddleware;
         forcedProtectionOff = request.forcedProtectionOff;
         trackedEventCount = request.trackedEventCount;
+        // Async copies can check the rate limit concurrently for the same HTTP request.
+        requestRateLimitDecision = request.requestRateLimitDecision;
         for (RedirectNode start : request.redirectStartNodes) {
             redirectStartNodes.add(start.copyChain());
         }

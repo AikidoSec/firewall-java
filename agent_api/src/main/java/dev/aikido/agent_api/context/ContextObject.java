@@ -1,8 +1,10 @@
 package dev.aikido.agent_api.context;
 
+import dev.aikido.agent_api.ShouldBlockRequest.ShouldBlockRequestResult;
 import dev.aikido.agent_api.storage.RedirectNode;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 public class ContextObject {
     protected String method;
@@ -24,6 +26,11 @@ public class ContextObject {
     protected transient Map<String, Map<String, String>> cache = new HashMap<>();
     protected transient volatile Optional<Boolean> forcedProtectionOff = Optional.empty();
     protected transient AtomicInteger trackedEventCount = new AtomicInteger();
+    protected transient RequestRateLimitDecision requestRateLimitDecision = new RequestRateLimitDecision();
+
+    public ShouldBlockRequestResult getOrEvaluateRateLimitDecision(Supplier<ShouldBlockRequestResult> evaluate) {
+        return requestRateLimitDecision.getOrEvaluate(evaluate);
+    }
 
     public boolean middlewareExecuted() {
         return executedMiddleware;
@@ -151,5 +158,16 @@ public class ContextObject {
                 + method + '\'' + ", route='"
                 + route + '\'' + ", source='"
                 + source + '\'' + '}';
+    }
+
+    protected static final class RequestRateLimitDecision {
+        private ShouldBlockRequestResult result;
+
+        private synchronized ShouldBlockRequestResult getOrEvaluate(Supplier<ShouldBlockRequestResult> evaluate) {
+            if (result == null) {
+                result = evaluate.get();
+            }
+            return result;
+        }
     }
 }
