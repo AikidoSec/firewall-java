@@ -26,7 +26,13 @@ public class ContextObject {
     protected volatile boolean executedMiddleware;
     protected transient List<RedirectNode> redirectStartNodes;
     protected transient Map<String, Map<String, String>> cache = new HashMap<>();
-    protected transient UrlDecodeBudget urlDecodeBudget = new UrlDecodeBudget();
+    // Reserve half for the body and split the other half across the four remaining sources.
+    protected transient Map<String, UrlDecodeBudget> urlDecodeBudgets = Map.of(
+            "body", new UrlDecodeBudget(512, 128 * 1_024),
+            "query", new UrlDecodeBudget(128, 32 * 1_024),
+            "headers", new UrlDecodeBudget(128, 32 * 1_024),
+            "cookies", new UrlDecodeBudget(128, 32 * 1_024),
+            "routeParams", new UrlDecodeBudget(128, 32 * 1_024));
     protected transient volatile Optional<Boolean> forcedProtectionOff = Optional.empty();
     protected transient AtomicInteger trackedEventCount = new AtomicInteger();
     protected transient RequestRateLimitDecision requestRateLimitDecision = new RequestRateLimitDecision();
@@ -139,8 +145,8 @@ public class ContextObject {
         return cache;
     }
 
-    public Map<String, String> extractRequestStrings(Object data) {
-        return StringExtractor.extractStringsFromObject(data, urlDecodeBudget);
+    public Map<String, String> extractRequestStrings(String inputSource, Object data) {
+        return StringExtractor.extractStringsFromObject(data, urlDecodeBudgets.get(inputSource));
     }
 
     public void setForcedProtectionOff(boolean forcedProtectionOff) {

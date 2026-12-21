@@ -14,41 +14,55 @@ public class StringsFromContextTest {
     private SpringMVCContextObject springContextObject;
 
     @Test
-    void decodePassBudgetIsSharedByAsyncCopiesAndRequestSources() {
+    void bodyPassBudgetIsSharedByAsyncCopiesWithoutStarvingOtherSources() {
         List<String> body = new ArrayList<>();
-        for (int index = 0; index < 1_024; index++) {
+        for (int index = 0; index <= 512; index++) {
             body.add("item%20" + index);
         }
         springContextObject.setBody(body);
+        springContextObject.setRequestParameters(Map.of("search", new String[] {"hello%20world"}));
+        springContextObject.getHeaders().put("example", List.of("header%20value"));
+        springContextObject.getCookies().put("example", List.of("cookie%20value"));
         springContextObject.setParameter("page", "next%20page");
 
         SpringMVCContextObject firstCopy = springContextObject.copyForAsyncTask();
         SpringMVCContextObject secondCopy = springContextObject.copyForAsyncTask();
         Map<String, Map<String, String>> firstStrings = new StringsFromContext(firstCopy).getAll();
-        assertEquals(2 * body.size(), firstStrings.get("body").size());
+        assertEquals(body.size() + 512, firstStrings.get("body").size());
+        assertEquals(".[512]", firstStrings.get("body").get("item%20512"));
+        assertFalse(firstStrings.get("body").containsKey("item 512"));
         assertEquals(
                 firstStrings.get("body"),
                 new StringsFromContext(secondCopy).getAll().get("body"));
 
         Map<String, Map<String, String>> originalStrings = new StringsFromContext(springContextObject).getAll();
         assertEquals(firstStrings.get("body"), originalStrings.get("body"));
-        assertEquals(".page", originalStrings.get("routeParams").get("next%20page"));
-        assertFalse(originalStrings.get("routeParams").containsKey("next page"));
+        assertEquals(".search.[0]", originalStrings.get("query").get("hello world"));
+        assertEquals(".example.[0]", originalStrings.get("headers").get("header value"));
+        assertEquals(".example.[0]", originalStrings.get("cookies").get("cookie value"));
+        assertEquals(".page", originalStrings.get("routeParams").get("next page"));
+
+        secondCopy.setBody(List.of("replacement%20body"));
+        assertEquals(
+                Map.of("replacement%20body", ".[0]"),
+                new StringsFromContext(secondCopy).getAll().get("body"));
     }
 
     @Test
     void textBudgetSkipsOversizedPassesAndKeepsRawInputAfterExhaustion() {
-        String oversized = "a".repeat(256 * 1_024) + "%20";
-        String fitsExactly = "b".repeat(256 * 1_024 - 3) + "%20";
+        String oversized = "a".repeat(128 * 1_024) + "%20";
+        String fitsExactly = "b".repeat(128 * 1_024 - 3) + "%20";
         springContextObject.setBody(List.of(oversized, fitsExactly, "last%20item"));
+        springContextObject.setRequestParameters(Map.of("search", new String[] {"hello%20world"}));
 
-        Map<String, String> body =
-                new StringsFromContext(springContextObject).getAll().get("body");
+        Map<String, Map<String, String>> strings = new StringsFromContext(springContextObject).getAll();
+        Map<String, String> body = strings.get("body");
         assertEquals(4, body.size());
         assertTrue(body.containsKey(oversized));
         assertTrue(body.containsKey(fitsExactly));
-        assertEquals(".[1]", body.get("b".repeat(256 * 1_024 - 3) + " "));
+        assertEquals(".[1]", body.get("b".repeat(128 * 1_024 - 3) + " "));
         assertTrue(body.containsKey("last%20item"));
+        assertEquals(".search.[0]", strings.get("query").get("hello world"));
     }
 
     @BeforeEach

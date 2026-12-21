@@ -4,8 +4,17 @@ public final class UrlDecodeBudget {
     private static final int MAX_PASSES = 1_024;
     private static final int MAX_CODE_UNITS = 256 * 1_024;
 
-    private int remainingPasses = MAX_PASSES;
-    private int remainingCodeUnits = MAX_CODE_UNITS;
+    private int remainingPasses;
+    private int remainingCodeUnits;
+
+    UrlDecodeBudget() {
+        this(MAX_PASSES, MAX_CODE_UNITS);
+    }
+
+    public UrlDecodeBudget(int maxPasses, int maxCodeUnits) {
+        remainingPasses = maxPasses;
+        remainingCodeUnits = maxCodeUnits;
+    }
 
     // Charge before decoding: failed and duplicate passes still cost work, and each pass can add at most one variant.
     synchronized boolean tryReservePass(int codeUnits) {

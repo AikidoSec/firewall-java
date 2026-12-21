@@ -26,7 +26,7 @@ public class StringsFromContext {
             return cached;
         }
 
-        Map<String, String> extractedStrings = contextObject.extractRequestStrings(data);
+        Map<String, String> extractedStrings = contextObject.extractRequestStrings(prop, data);
         if (extractedStrings != null) {
             contextObject.getCache().put(prop, extractedStrings);
             return extractedStrings;

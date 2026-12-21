@@ -30,6 +30,7 @@ public class SpringContextObject extends ContextObject {
         cache.remove("body"); // Reset body cache.
     }
 
+    // The caller holds the source request's monitor while copying and populating its body cache.
     protected void copyAsyncStateFrom(SpringContextObject request) {
         method = request.method;
         source = request.source;
@@ -48,8 +49,8 @@ public class SpringContextObject extends ContextObject {
         trackedEventCount = request.trackedEventCount;
         // Async copies can check the rate limit concurrently for the same HTTP request.
         requestRateLimitDecision = request.requestRateLimitDecision;
-        // Async copies and later cache refreshes must spend from the same request budget.
-        urlDecodeBudget = request.urlDecodeBudget;
+        // Async copies and later cache refreshes must share each source's remaining allowance.
+        urlDecodeBudgets = request.urlDecodeBudgets;
         for (RedirectNode start : request.redirectStartNodes) {
             redirectStartNodes.add(start.copyChain());
         }
@@ -60,7 +61,7 @@ public class SpringContextObject extends ContextObject {
             if (bodyStrings == null) {
                 bodyStrings = request.body == null && request.bodyMap.isEmpty()
                         ? Map.of()
-                        : request.extractRequestStrings(request.getBody());
+                        : request.extractRequestStrings("body", request.getBody());
                 request.cache.put("body", bodyStrings);
             }
             cache.put("body", new HashMap<>(bodyStrings));
