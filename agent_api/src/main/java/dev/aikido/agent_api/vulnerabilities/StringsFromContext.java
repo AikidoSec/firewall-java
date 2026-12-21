@@ -1,7 +1,6 @@
 package dev.aikido.agent_api.vulnerabilities;
 
 import dev.aikido.agent_api.context.ContextObject;
-import dev.aikido.agent_api.helpers.extraction.StringExtractor;
 import java.util.Map;
 
 public class StringsFromContext {
@@ -27,7 +26,7 @@ public class StringsFromContext {
             return cached;
         }
 
-        Map<String, String> extractedStrings = StringExtractor.extractStringsFromObject(data);
+        Map<String, String> extractedStrings = contextObject.extractRequestStrings(data);
         if (extractedStrings != null) {
             contextObject.getCache().put(prop, extractedStrings);
             return extractedStrings;

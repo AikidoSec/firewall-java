@@ -1,6 +1,5 @@
 package dev.aikido.agent_api.context;
 
-import dev.aikido.agent_api.helpers.extraction.StringExtractor;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.storage.RedirectNode;
 import java.util.ArrayList;
@@ -49,6 +48,8 @@ public class SpringContextObject extends ContextObject {
         trackedEventCount = request.trackedEventCount;
         // Async copies can check the rate limit concurrently for the same HTTP request.
         requestRateLimitDecision = request.requestRateLimitDecision;
+        // Async copies and later cache refreshes must spend from the same request budget.
+        urlDecodeBudget = request.urlDecodeBudget;
         for (RedirectNode start : request.redirectStartNodes) {
             redirectStartNodes.add(start.copyChain());
         }
@@ -59,11 +60,10 @@ public class SpringContextObject extends ContextObject {
             if (bodyStrings == null) {
                 bodyStrings = request.body == null && request.bodyMap.isEmpty()
                         ? Map.of()
-                        : StringExtractor.extractStringsFromObject(request.getBody());
-            } else {
-                bodyStrings = new HashMap<>(bodyStrings);
+                        : request.extractRequestStrings(request.getBody());
+                request.cache.put("body", bodyStrings);
             }
-            cache.put("body", bodyStrings);
+            cache.put("body", new HashMap<>(bodyStrings));
         } catch (Throwable failure) {
             LogManager.getLogger(SpringContextObject.class).debug(failure);
         }
