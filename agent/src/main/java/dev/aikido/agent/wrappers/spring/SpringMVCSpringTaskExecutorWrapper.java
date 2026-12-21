@@ -14,10 +14,15 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.LinkedBlockingDeque;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.LinkedTransferQueue;
+import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.ZenExecutorContextBridge;
 import net.bytebuddy.asm.Advice;
@@ -157,9 +162,15 @@ public final class SpringMVCSpringTaskExecutorWrapper {
         @Advice.OnMethodEnter(suppress = Throwable.class)
         public static void before(
                 @Advice.Origin Class<?> adapterType,
+                @Advice.Argument(0) Executor executor,
                 @Advice.Argument(value = 1, readOnly = false, typing = DYNAMIC) Object decorator,
                 @Advice.Argument(value = 2, readOnly = false) Runnable task)
                 throws ReflectiveOperationException {
+            // A delegate may replace the command before it reaches a pool. Keep wrapping at the adapter
+            // when we cannot inspect its queue so the replacement still runs with the captured context.
+            if (executor instanceof ThreadPoolExecutor pool && !Decorators.acceptsWrappedCommands(pool)) {
+                return;
+            }
             if (decorator == null) {
                 task = (Runnable) TaskContext.wrap(task, "(Ljava/lang/Runnable;");
             } else {
@@ -287,7 +298,7 @@ public final class SpringMVCSpringTaskExecutorWrapper {
 
     public static class Decorators {
         private static final String TASK_DECORATOR = "org.springframework.core.task.TaskDecorator";
-        // Only direct ThreadPoolTaskExecutor.execute needs the hand-off. submit uses the JDK's newTaskFor.
+        // Carry the snapshot through synchronous dispatch without replacing the command before Spring can decorate it.
         private static final ThreadLocal<Submission> poolSubmission = new ThreadLocal<>();
 
         public static Runnable poolCommand(ThreadPoolExecutor pool, Runnable task) {
@@ -296,7 +307,6 @@ public final class SpringMVCSpringTaskExecutorWrapper {
                     && submission.pool() == pool
                     && submission.task() == task
                     && submission.snapshot() != null) {
-                // No decorator changed the command. Spring 5 can keep its plain ThreadPoolExecutor.
                 task = TaskContext.scope(task, task, submission.snapshot());
             }
             TaskContext.rememberWrappedCommand(pool, task);
@@ -314,7 +324,8 @@ public final class SpringMVCSpringTaskExecutorWrapper {
 
         public static Runnable capture(ThreadPoolExecutor pool, Runnable task) {
             Submission previous = poolSubmission.get();
-            SpringRequestSnapshot snapshot = TaskContext.canWrap(task) ? SpringRequestSnapshot.capture() : null;
+            SpringRequestSnapshot snapshot =
+                    TaskContext.canWrap(task) && acceptsWrappedCommands(pool) ? SpringRequestSnapshot.capture() : null;
             if (snapshot == null && previous == null) {
                 return null;
             }
@@ -326,6 +337,21 @@ public final class SpringMVCSpringTaskExecutorWrapper {
                     poolSubmission.set(previous);
                 }
             };
+        }
+
+        public static boolean acceptsWrappedCommands(ThreadPoolExecutor pool) {
+            if (pool == null) {
+                return false;
+            }
+            // Use exact classes: even a FIFO subclass can override offer() and require a specific task type.
+            // Skipping Zen's wrapping on custom queues preserves their insertion behavior at the cost of
+            // request-context propagation through this execution path.
+            Class<?> queueType = pool.getQueue().getClass();
+            return queueType == LinkedBlockingQueue.class
+                    || queueType == LinkedBlockingDeque.class
+                    || queueType == LinkedTransferQueue.class
+                    || queueType == SynchronousQueue.class
+                    || queueType == ArrayBlockingQueue.class;
         }
 
         public static Object forPool(ClassLoader loader, Object delegate) throws ReflectiveOperationException {
@@ -389,8 +415,11 @@ public final class SpringMVCSpringTaskExecutorWrapper {
             } catch (InvocationTargetException failure) {
                 throw failure.getCause();
             }
+            if (snapshot == null || decorated == null) {
+                return decorated;
+            }
             // Let Spring write the actual queued command -> original mapping itself.
-            return snapshot == null || decorated == null ? decorated : TaskContext.scope(decorated, original, snapshot);
+            return TaskContext.scope(decorated, original, snapshot);
         }
 
         private static Object objectMethod(Object proxy, Method method, Object[] args) {
