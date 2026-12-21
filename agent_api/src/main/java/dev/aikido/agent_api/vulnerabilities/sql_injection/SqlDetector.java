@@ -3,13 +3,13 @@ package dev.aikido.agent_api.vulnerabilities.sql_injection;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
 import dev.aikido.agent_api.vulnerabilities.Detector;
-
 import java.util.Map;
 import java.util.regex.Pattern;
 
 public class SqlDetector implements Detector {
     public static final SqlDetector INSTANCE = new SqlDetector();
     private static final Logger logger = LogManager.getLogger(SqlDetector.class);
+    private static final Pattern COLLAPSIBLE_WHITESPACE = Pattern.compile("\\s{2,}|[^\\S ]");
 
     /**
      * @param userInput contains the user input which we want to scan
@@ -25,22 +25,29 @@ public class SqlDetector implements Detector {
         Dialect dialect = new Dialect(arguments[1]);
         boolean detectedAttack = detectSqlInjection(query, userInput, dialect);
         if (detectedAttack) {
-            Map<String, String> metadata = Map.of(
-                "sql", query,
-                "dialect", dialect.getHumanName()
-            );
+            Map<String, String> metadata = Map.of("sql", query, "dialect", dialect.getHumanName());
             return new DetectorResult(/* detectedAttack*/ true, metadata, SQLInjectionException.get(dialect));
         }
         return new DetectorResult();
     }
+
     public static boolean detectSqlInjection(String query, String userInput, Dialect dialect) {
         String queryLower = query.toLowerCase();
         String userInputNormalized = userInput.toLowerCase().trim();
-        if (shouldReturnEarly(queryLower, userInputNormalized)) {
+        if (!shouldReturnEarly(queryLower, userInputNormalized)) {
+            return WasmSQLInterface.detectSqlInjection(queryLower, userInputNormalized, dialect);
+        }
+
+        // An application may collapse input whitespace before building the query. Keep the
+        // query text intact so SQL literals and comment boundaries retain their meaning.
+        String userInputCollapsed =
+                COLLAPSIBLE_WHITESPACE.matcher(userInputNormalized).replaceAll(" ");
+        if (userInputCollapsed.equals(userInputNormalized) || shouldReturnEarly(queryLower, userInputCollapsed)) {
             return false;
         }
-        return WasmSQLInterface.detectSqlInjection(queryLower, userInputNormalized, dialect);
+        return WasmSQLInterface.detectSqlInjection(queryLower, userInputCollapsed, dialect);
     }
+
     /**
      *     Input : Lowercased query and user_input.
      *     Returns true if the detect_sql_injection algo should return early :
