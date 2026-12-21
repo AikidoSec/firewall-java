@@ -3,6 +3,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static utils.EmptyAPIResponses.emptyAPIResponse;
 import static utils.EmptyAPIResponses.setEmptyConfigWithEndpointList;
 
+import dev.aikido.agent_api.SetRateLimitGroup;
+import dev.aikido.agent_api.SetUser;
 import dev.aikido.agent_api.ShouldBlockRequest;
 import dev.aikido.agent_api.background.Endpoint;
 import dev.aikido.agent_api.background.cloud.api.APIResponse;
@@ -221,6 +223,36 @@ public class ShouldBlockRequestTest {
         var rateLimited = ShouldBlockRequest.shouldBlockRequest();
         assertTrue(rateLimited.block());
         assertEquals("ratelimited", rateLimited.data().type());
+        assertEquals(1, StatisticsStore.getStatsRecord().requests().rateLimited());
+    }
+
+    @Test
+    public void testLateUserAndGroupChangesDoNotReevaluateRateLimit() {
+        setEmptyConfigWithEndpointList(
+                List.of(new Endpoint("GET", "/api/*", 1, 60_000, Collections.emptyList(), false, false, true)));
+
+        Context.set(new SampleContextObject());
+        assertFalse(ShouldBlockRequest.shouldBlockRequest().block());
+
+        Context.set(new SampleContextObject());
+        var ipDecision = ShouldBlockRequest.shouldBlockRequest();
+        assertTrue(ipDecision.block());
+        assertEquals("ip", ipDecision.data().trigger());
+
+        var user = new SetUser.UserObject("user-1", "Test User");
+        SetUser.setUser(user);
+        assertEquals(ipDecision, ShouldBlockRequest.shouldBlockRequest());
+
+        SetRateLimitGroup.setRateLimitGroup("group-1");
+        assertEquals(ipDecision, ShouldBlockRequest.shouldBlockRequest());
+
+        Context.set(new SampleContextObject());
+        SetUser.setUser(user);
+        assertFalse(ShouldBlockRequest.shouldBlockRequest().block());
+
+        Context.set(new SampleContextObject());
+        SetRateLimitGroup.setRateLimitGroup("group-1");
+        assertFalse(ShouldBlockRequest.shouldBlockRequest().block());
         assertEquals(1, StatisticsStore.getStatsRecord().requests().rateLimited());
     }
 

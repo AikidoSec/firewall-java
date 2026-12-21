@@ -16,6 +16,7 @@ public final class ShouldBlockRequest {
     /**
      * shouldBlockRequest() checks user-blocking and rate-limiting.
      * Repeated calls recheck the current user and reuse the first rate-limit decision.
+     * Set the user and rate-limit group before the first call so the limiter uses the intended bucket.
      * Returns {
      *      block: boolean,
      *      data: {
