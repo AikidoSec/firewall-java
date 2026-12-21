@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 public class SqlDetector implements Detector {
     public static final SqlDetector INSTANCE = new SqlDetector();
     private static final Logger logger = LogManager.getLogger(SqlDetector.class);
-    private static final Pattern COLLAPSIBLE_WHITESPACE = Pattern.compile("\\s{2,}|[^\\S ]");
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
 
     /**
      * @param userInput contains the user input which we want to scan
@@ -33,19 +33,35 @@ public class SqlDetector implements Detector {
 
     public static boolean detectSqlInjection(String query, String userInput, Dialect dialect) {
         String queryLower = query.toLowerCase();
-        String userInputNormalized = userInput.toLowerCase().trim();
-        if (!shouldReturnEarly(queryLower, userInputNormalized)) {
-            return WasmSQLInterface.detectSqlInjection(queryLower, userInputNormalized, dialect);
+        String input = userInput.toLowerCase().trim();
+        if (shouldReturnEarly(queryLower, input)) {
+            if (!hasCollapsibleWhitespace(input)) {
+                return false;
+            }
+
+            // An application may collapse input whitespace before building the query. Keep the
+            // query text intact so SQL literals and comment boundaries retain their meaning.
+            input = WHITESPACE.matcher(input).replaceAll(" ");
+            if (shouldReturnEarly(queryLower, input)) {
+                return false;
+            }
         }
 
-        // An application may collapse input whitespace before building the query. Keep the
-        // query text intact so SQL literals and comment boundaries retain their meaning.
-        String userInputCollapsed =
-                COLLAPSIBLE_WHITESPACE.matcher(userInputNormalized).replaceAll(" ");
-        if (userInputCollapsed.equals(userInputNormalized) || shouldReturnEarly(queryLower, userInputCollapsed)) {
-            return false;
+        return WasmSQLInterface.detectSqlInjection(queryLower, input, dialect);
+    }
+
+    private static boolean hasCollapsibleWhitespace(String input) {
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+            // Java's default \s matches space and the five characters from tab through carriage return.
+            if (c >= '\t' && c <= '\r') {
+                return true;
+            }
+            if (c == ' ' && i > 0 && input.charAt(i - 1) == ' ') {
+                return true;
+            }
         }
-        return WasmSQLInterface.detectSqlInjection(queryLower, userInputCollapsed, dialect);
+        return false;
     }
 
     /**
