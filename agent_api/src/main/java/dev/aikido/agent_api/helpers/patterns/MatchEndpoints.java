@@ -1,6 +1,7 @@
 package dev.aikido.agent_api.helpers.patterns;
 
 import static dev.aikido.agent_api.helpers.url.BuildRouteFromUrl.buildRouteFromPath;
+import static dev.aikido.agent_api.helpers.url.UrlParser.extractRawPath;
 import static dev.aikido.agent_api.helpers.url.UrlParser.hasDotSegments;
 import static dev.aikido.agent_api.helpers.url.UrlParser.resolveDotSegments;
 import static dev.aikido.agent_api.helpers.url.UrlParser.tryParseUrlPath;
@@ -17,7 +18,7 @@ public final class MatchEndpoints {
     public record RouteCandidate(String route, List<Endpoint> matches) {}
 
     public static List<Endpoint> matchEndpoints(RouteMetadata routeMetadata, List<Endpoint> endpoints) {
-        List<RouteCandidate> candidates = matchEndpointCandidates(routeMetadata, endpoints);
+        List<RouteCandidate> candidates = matchEndpointCandidates(routeMetadata, endpoints, false);
         if (candidates.isEmpty()) {
             return null;
         }
@@ -35,10 +36,14 @@ public final class MatchEndpoints {
     }
 
     /**
-     * Returns the literal route candidate first, followed by the resolved route candidate when applicable.
-     * A path with dot segments can be handled literally by the framework or resolved by the container before dispatch.
+     * Includes the raw path for access checks because a router may preserve parts of the path that Zen normalizes.
      */
     public static List<RouteCandidate> matchEndpointCandidates(RouteMetadata routeMetadata, List<Endpoint> endpoints) {
+        return matchEndpointCandidates(routeMetadata, endpoints, true);
+    }
+
+    private static List<RouteCandidate> matchEndpointCandidates(
+            RouteMetadata routeMetadata, List<Endpoint> endpoints, boolean includeRawPath) {
         if (routeMetadata == null
                 || routeMetadata.method() == null
                 || routeMetadata.url() == null
@@ -65,16 +70,25 @@ public final class MatchEndpoints {
             return List.of();
         }
 
-        String literalRoute = routeMetadata.route();
-        var literal = new RouteCandidate(literalRoute, matchRouteAndPath(possible, literalRoute, path));
-        if (!hasDotSegments(path)) {
-            return List.of(literal);
+        List<RouteCandidate> candidates = new ArrayList<>(3);
+        String route = routeMetadata.route();
+        candidates.add(new RouteCandidate(route, matchRouteAndPath(possible, route, path)));
+
+        if (hasDotSegments(path)) {
+            String resolvedPath = resolveDotSegments(path);
+            String resolvedRoute = buildRouteFromPath(resolvedPath);
+            candidates.add(new RouteCandidate(resolvedRoute, matchRouteAndPath(possible, resolvedRoute, resolvedPath)));
         }
 
-        String resolvedPath = resolveDotSegments(path);
-        String resolvedRoute = buildRouteFromPath(resolvedPath);
-        return List.of(
-                literal, new RouteCandidate(resolvedRoute, matchRouteAndPath(possible, resolvedRoute, resolvedPath)));
+        if (includeRawPath) {
+            String rawPath = extractRawPath(routeMetadata.url());
+            if (!path.equals(rawPath)) {
+                String rawRoute = buildRouteFromPath(rawPath);
+                candidates.add(new RouteCandidate(rawRoute, matchRouteAndPath(possible, rawRoute, rawPath)));
+            }
+        }
+
+        return candidates;
     }
 
     private static List<Endpoint> matchRouteAndPath(List<Endpoint> possible, String route, String path) {

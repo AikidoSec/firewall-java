@@ -22,10 +22,9 @@ public final class UrlParser {
     }
 
     /**
-     * Returns the path of a URL the way routers (Spring MVC, Spring WebFlux) read it before matching a handler:
-     * path parameters stripped, percent-decoded and duplicate slashes merged, so that e.g. /admin;x=y/delete
-     * is seen as /admin/delete. Dot segments are kept, because those routers match them literally;
-     * see {@link #resolveDotSegments(String)} for the servlet container's view.
+     * Returns a normalized path candidate with path parameters stripped, percent escapes decoded and duplicate
+     * slashes merged. Some routers can match the raw path instead. Dot segments are kept here; see
+     * {@link #resolveDotSegments(String)} for the servlet container's view.
      * <p>
      * This deliberately does not use java.net.URI: servers accept and route URLs that it rejects
      * (e.g. /admin?q=%zz or /files/a|b), and we must still be able to match an endpoint for those.
@@ -81,7 +80,7 @@ public final class UrlParser {
     }
 
     /** Returns the still-encoded path of a relative ("/a?b") or absolute ("http://host/a?b") URL. */
-    private static String extractRawPath(String url) {
+    public static String extractRawPath(String url) {
         if (url == null) {
             return null;
         }

@@ -145,6 +145,25 @@ class WebRequestCollectorTest {
     }
 
     @Test
+    void testReportChecksAllowlistOnRawPathCandidate() {
+        setEmptyConfigWithEndpointList(List.of(
+                new Endpoint("GET", "/reports;view=full/*", 0, 0, List.of("192.168.1.1"), false, false, false)));
+
+        var request = new SpringMVCContextObject(
+                "GET",
+                new StringBuffer("https://example.com/reports;view=full/monthly"),
+                "192.168.1.2",
+                Map.of(),
+                new HashMap<>(),
+                new HashMap<>(),
+                null);
+
+        var response = WebRequestCollector.reportWithoutCounting(request);
+        assertNotNull(response);
+        assertEquals(403, response.status());
+    }
+
+    @Test
     void testReport_ipBlockedTwice() {
         ReportingApi.APIListsResponse blockedListsRes = new ReportingApi.APIListsResponse(
                 List.of(new ReportingApi.ListsResponseEntry(
