@@ -60,7 +60,6 @@ public final class MatchEndpoints {
         // Make sure the exact matches come first:
         possible.addAll(0, exactMethodMatches);
 
-        // Parse URL:
         String path = tryParseUrlPath(routeMetadata.url());
         if (path == null) {
             return List.of();
