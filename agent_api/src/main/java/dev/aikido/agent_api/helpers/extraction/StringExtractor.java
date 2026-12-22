@@ -120,10 +120,14 @@ public class StringExtractor {
     }
 
     private void extractStringsFromString(String target) {
+        // Skip before deduplication so a filtered value cannot hide the same value elsewhere in the request.
+        if (isFilteredJwtString(target)) {
+            return;
+        }
         int depth = pathToPayload.depth;
         Integer previousDepth = scannedStrings.get(target);
         // Revisiting a JWT can reveal more claims, but keep the first path for its raw string.
-        if (previousDepth == null && !isFilteredJwtString(target)) {
+        if (previousDepth == null) {
             strings.put(target, pathToPayload);
         }
         if (depth == MAX_TRAVERSAL_DEPTH) {
