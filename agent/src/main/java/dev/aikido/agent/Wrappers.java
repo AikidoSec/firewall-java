@@ -19,6 +19,7 @@ import dev.aikido.agent.wrappers.spring.SpringMVCScheduledExecutorWrapper;
 import dev.aikido.agent.wrappers.spring.SpringMVCSpringTaskExecutorWrapper;
 import dev.aikido.agent.wrappers.spring.SpringMVCThreadPerTaskWrapper;
 import dev.aikido.agent.wrappers.spring.SpringWebfluxWrapper;
+import dev.aikido.agent.wrappers.tomcat.TomcatServletWrapper;
 import java.util.Arrays;
 import java.util.List;
 
@@ -30,6 +31,7 @@ public final class Wrappers {
             new SpringBootForwardedHeadersWrapper(),
             new SpringMVCJakartaWrapper(),
             new SpringMVCJavaxWrapper(),
+            new TomcatServletWrapper(),
             new SpringMVCAsyncWrapper(),
             new SpringMVCExecutorWrapper(),
             new SpringMVCScheduledExecutorWrapper(),

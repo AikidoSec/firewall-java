@@ -38,6 +38,7 @@ Zen operates autonomously on the same server as your Java app to:
 * ✅ [`Spring MVC`](docs/spring.md) 3.x
 * ✅ [`Javalin`](docs/javalin.md) 6.x
 * ✅ [`Spring WebFlux`](docs/spring_webflux.md) 3.x
+* 🚧 [Jakarta Servlet and JSP on Apache Tomcat](docs/tomcat.md) 10.x and 11.x — limited to detection and blocking using metadata from synchronous requests
 
 #### Kotlin
 * ✅ [`Spring MVC`](docs/spring.md) 3.x

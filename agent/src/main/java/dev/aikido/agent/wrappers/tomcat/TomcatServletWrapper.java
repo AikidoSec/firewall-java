@@ -1,0 +1,156 @@
+package dev.aikido.agent.wrappers.tomcat;
+
+import static net.bytebuddy.matcher.ElementMatchers.*;
+
+import dev.aikido.agent.wrappers.Wrapper;
+import dev.aikido.agent.wrappers.sidequest.ServletForm;
+import dev.aikido.agent_api.collectors.WebRequestCollector;
+import dev.aikido.agent_api.collectors.WebResponseCollector;
+import dev.aikido.agent_api.context.Context;
+import dev.aikido.agent_api.context.ServletContextObject;
+import dev.aikido.agent_api.context.SpringContextObject;
+import dev.aikido.agent_api.helpers.logging.LogManager;
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.Servlet;
+import jakarta.servlet.ServletRequest;
+import jakarta.servlet.ServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import net.bytebuddy.asm.Advice;
+import net.bytebuddy.description.method.MethodDescription;
+import net.bytebuddy.description.type.TypeDescription;
+import net.bytebuddy.matcher.ElementMatcher;
+
+public class TomcatServletWrapper implements Wrapper {
+    @Override
+    public String getName() {
+        return ServletAdvice.class.getName();
+    }
+
+    @Override
+    public ElementMatcher<? super MethodDescription> getMatcher() {
+        return isDeclaredBy(getTypeMatcher())
+                .and(named("doFilter"))
+                .and(returns(void.class))
+                .and(takesArguments(2))
+                .and(takesArgument(0, named("jakarta.servlet.ServletRequest")))
+                .and(takesArgument(1, named("jakarta.servlet.ServletResponse")));
+    }
+
+    @Override
+    public ElementMatcher<? super TypeDescription> getTypeMatcher() {
+        return named("org.apache.catalina.core.ApplicationFilterChain");
+    }
+
+    // Inlined advice can call this without linking the agent to the servlet's classloader.
+    public static boolean hasFrameworkSource(Class<?> servletType) {
+        for (Class<?> type = servletType; type != null; type = type.getSuperclass()) {
+            switch (type.getName()) {
+                case "org.springframework.web.servlet.FrameworkServlet",
+                        "org.springframework.http.server.reactive.ServletHttpHandlerAdapter",
+                        "io.javalin.http.servlet.JavalinServlet":
+                    return true;
+                default:
+                    break;
+            }
+        }
+        return false;
+    }
+
+    public static class ServletAdvice {
+        @Advice.OnMethodEnter(skipOn = Advice.OnNonDefaultValue.class, suppress = Throwable.class)
+        public static boolean enter(
+                @Advice.FieldValue("pos") int position,
+                @Advice.FieldValue("n") int filterCount,
+                @Advice.FieldValue("servlet") Servlet servlet,
+                @Advice.Argument(0) ServletRequest servletRequest,
+                @Advice.Argument(1) ServletResponse servletResponse,
+                @Advice.Local("restoreRequestScope") Runnable restoreRequestScope) {
+            // At the end of the chain the framework filters have had a chance to install their own context.
+            if (position < filterCount
+                    || servlet == null
+                    || servletRequest.getDispatcherType() != DispatcherType.REQUEST) {
+                return false;
+            }
+            if (!(servletRequest instanceof HttpServletRequest request)
+                    || !(servletResponse instanceof HttpServletResponse response)) {
+                return false;
+            }
+            if (Context.get() instanceof SpringContextObject || Context.isBypassed()) {
+                return false;
+            }
+            if (hasFrameworkSource(servlet.getClass())) {
+                return false;
+            }
+
+            try {
+                var headers = new HashMap<String, List<String>>();
+                for (Enumeration<String> names = request.getHeaderNames(); names != null && names.hasMoreElements(); ) {
+                    String name = names.nextElement();
+                    headers.put(name.toLowerCase(Locale.ROOT), Collections.list(request.getHeaders(name)));
+                }
+                var cookies = new HashMap<String, List<String>>();
+                var requestCookies = request.getCookies();
+                if (requestCookies != null) {
+                    for (var cookie : requestCookies) {
+                        var values = cookies.get(cookie.getName());
+                        if (values == null) {
+                            values = new ArrayList<>();
+                            cookies.put(cookie.getName(), values);
+                        }
+                        values.add(cookie.getValue());
+                    }
+                }
+                String query = request.getQueryString();
+                String url = request.getRequestURL().toString();
+                if (query != null && !query.isEmpty()) {
+                    url += "?" + query;
+                }
+                var context = new ServletContextObject(
+                        request.getMethod(),
+                        url,
+                        request.getRemoteAddr(),
+                        ServletForm.queryParameters(query),
+                        cookies,
+                        headers);
+                restoreRequestScope = Context.openAsyncScope(null, false);
+                var result = WebRequestCollector.reportWithoutCounting(context);
+                if (result == null) {
+                    WebRequestCollector.countRequest(context);
+                    return false;
+                }
+                response.setStatus(result.status());
+                response.setContentType("text/plain");
+                response.getWriter().write(result.msg());
+                return true;
+            } catch (Throwable failure) {
+                LogManager.getLogger(TomcatServletWrapper.class).debug(failure);
+                return false;
+            }
+        }
+
+        @Advice.OnMethodExit(onThrowable = Throwable.class, suppress = Throwable.class)
+        public static void exit(
+                @Advice.Argument(1) ServletResponse response,
+                @Advice.Thrown Throwable failure,
+                @Advice.Enter boolean skipped,
+                @Advice.Local("restoreRequestScope") Runnable restoreRequestScope) {
+            if (restoreRequestScope == null) {
+                return;
+            }
+            try {
+                if (!skipped && failure == null) {
+                    WebResponseCollector.report(((HttpServletResponse) response).getStatus());
+                }
+            } finally {
+                restoreRequestScope.run();
+            }
+        }
+    }
+}
