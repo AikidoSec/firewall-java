@@ -57,6 +57,8 @@ jobs:
           - { name: JavalinPostgres, test_file: end2end/javalin_postgres.py, db: postgres_database }
           - { name: JavalinMySQLKotlin, test_file: end2end/javalin_mysql_kotlin.py, db: mysql_database }
           - { name: SpringBoot2.7Postgres, test_file: end2end/spring_boot_2.7_postgres.py, db: postgres_database }
+          - { name: SpringBoot4Postgres, test_file: end2end/spring_boot_4_postgres.py, db: postgres_database }
+          - { name: SpringBoot4WebfluxPostgres, test_file: end2end/spring_boot_4_webflux_postgres.py, db: postgres_database }
           - { name: SpringBootHyperSQL, test_file: end2end/spring_boot_hypersql.py, db: "" }
         # Every app runs on every Java version. All distributions are tested on LTS releases
         # and the newest release; other non-LTS releases only run on Temurin.
