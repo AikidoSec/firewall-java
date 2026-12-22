@@ -44,13 +44,8 @@ jobs:
   e2e_test:
     runs-on: ubuntu-latest
     needs: build
-    # Spring Boot 4 must pass on these JDKs; failures in all other jobs don't fail the workflow.
-    continue-on-error: >-
-      ${{ !(startsWith(matrix.app.name, 'SpringBoot4')
-      && matrix.jdk.distribution == 'temurin'
-      && contains(fromJSON('[17, 21, 25]'), matrix.jdk.version)) }}
     strategy:
-      # Otherwise a failure in a required job cancels the rest of the matrix.
+      # Let the other jobs finish when one fails; the workflow still fails.
       fail-fast: false
       matrix:
         app:
