@@ -11,11 +11,13 @@ import dev.aikido.agent_api.context.ServletContextObject;
 import dev.aikido.agent_api.context.SpringContextObject;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.Servlet;
 import jakarta.servlet.ServletRequest;
 import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
@@ -73,9 +75,7 @@ public class TomcatServletWrapper implements Wrapper {
                 @Advice.Argument(1) ServletResponse servletResponse,
                 @Advice.Local("restoreRequestScope") Runnable restoreRequestScope) {
             // At the end of the chain the framework filters have had a chance to install their own context.
-            if (position < filterCount
-                    || servlet == null
-                    || servletRequest.getDispatcherType() != DispatcherType.REQUEST) {
+            if (position < filterCount || servlet == null) {
                 return false;
             }
             if (!(servletRequest instanceof HttpServletRequest request)
@@ -85,10 +85,16 @@ public class TomcatServletWrapper implements Wrapper {
             if (Context.get() instanceof SpringContextObject || Context.isBypassed()) {
                 return false;
             }
+            var dispatcher = request.getDispatcherType();
+            boolean initialForward = dispatcher == DispatcherType.FORWARD && Context.get() == null;
+            if (dispatcher != DispatcherType.REQUEST && !initialForward) {
+                return false;
+            }
             if (hasFrameworkSource(servlet.getClass())) {
                 return false;
             }
 
+            WebRequestCollector.Res result;
             try {
                 var headers = new HashMap<String, List<String>>();
                 for (Enumeration<String> names = request.getHeaderNames(); names != null && names.hasMoreElements(); ) {
@@ -109,6 +115,15 @@ public class TomcatServletWrapper implements Wrapper {
                 }
                 String query = request.getQueryString();
                 String url = request.getRequestURL().toString();
+                if (initialForward
+                        && request.getAttribute(RequestDispatcher.FORWARD_REQUEST_URI) instanceof String originalUri) {
+                    // Keep the scheme and authority; path-based forwards replace the raw request URI and query.
+                    String targetUri = request.getRequestURI();
+                    if (url.endsWith(targetUri)) {
+                        url = url.substring(0, url.length() - targetUri.length()) + originalUri;
+                    }
+                    query = (String) request.getAttribute(RequestDispatcher.FORWARD_QUERY_STRING);
+                }
                 if (query != null && !query.isEmpty()) {
                     url += "?" + query;
                 }
@@ -120,19 +135,34 @@ public class TomcatServletWrapper implements Wrapper {
                         cookies,
                         headers);
                 restoreRequestScope = Context.openAsyncScope(null, false);
-                var result = WebRequestCollector.reportWithoutCounting(context);
+                result = WebRequestCollector.reportWithoutCounting(context);
                 if (result == null) {
                     WebRequestCollector.countRequest(context);
                     return false;
                 }
-                response.setStatus(result.status());
-                response.setContentType("text/plain");
-                response.getWriter().write(result.msg());
-                return true;
             } catch (Throwable failure) {
                 LogManager.getLogger(TomcatServletWrapper.class).debug(failure);
                 return false;
             }
+
+            // Once blocked, skip the servlet even if a filter has already committed the response or writing fails.
+            try {
+                if (!response.isCommitted()) {
+                    response.resetBuffer();
+                    response.setStatus(result.status());
+                    response.setContentType("text/plain");
+                    response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+                    try {
+                        response.getWriter().write(result.msg());
+                    } catch (IllegalStateException writerUnavailable) {
+                        // A filter may already have selected the output stream. Keep its response headers.
+                        response.getOutputStream().write(result.msg().getBytes(StandardCharsets.UTF_8));
+                    }
+                }
+            } catch (Throwable failure) {
+                LogManager.getLogger(TomcatServletWrapper.class).debug(failure);
+            }
+            return true;
         }
 
         @Advice.OnMethodExit(onThrowable = Throwable.class, suppress = Throwable.class)

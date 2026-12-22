@@ -2,7 +2,7 @@
 
 Follow the [normal installation instructions for the Java agent](../README.md#installation). Add the agent to the JVM that runs Tomcat. Plain Servlet and JSP apps do not need a Zen filter, changes to `web.xml`, or Zen JARs in the WAR.
 
-> This integration covers synchronous Jakarta Servlet and JSP requests on Tomcat 10.0.x, 10.1.x, and 11.0.x. Zen uses request metadata for detection and blocking. Request-body inspection, async dispatch, and `javax.servlet` apps are outside this coverage.
+This integration uses request metadata for detection and blocking in synchronous Jakarta Servlet and JSP apps on Tomcat 10.0.x, 10.1.x, and 11.0.x.
 
 ## Adding the agent to Tomcat
 
@@ -22,10 +22,11 @@ If Tomcat runs as a service, add the flag to the service's JVM options. For embe
 
 Restart Tomcat and look for `Instrumentation installed.` in the startup logs at info level. See [dashboard reporting](../README.md#reporting-to-your-aikido-security-dashboard) and [blocking mode](../README.md#running-in-production-blocking-mode) to configure Zen for your deployment.
 
-## Rate-limiting
+## Limitations
 
-Endpoint rate limiting is outside the scope of the plain Servlet and JSP integration.
-
-## Setting a user
-
-Setting a user for user blocking or per-user rate limiting is outside the scope of the plain Servlet and JSP integration.
+- **Filters:** Protection starts just before Tomcat invokes a servlet or JSP, including after a filter forwards to one. Code inside filters and requests handled entirely by filters are outside scope.
+- **Committed responses:** If a filter has already committed the response, Zen can still stop the servlet from running, but it cannot replace the response already sent to the client.
+- **Request bodies and path input:** Zen does not inspect request bodies. It records the request URL but does not scan path values such as `getPathInfo()` as request input.
+- **Dispatch and Servlet API:** Async dispatch and `javax.servlet` apps are outside scope.
+- **Endpoint controls:** Endpoint rate limiting, user blocking, and per-user rate limiting are outside scope.
+- **Sidequest:** Outside scope for plain Servlet and JSP apps.

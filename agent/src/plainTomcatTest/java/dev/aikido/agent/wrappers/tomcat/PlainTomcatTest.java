@@ -17,6 +17,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponseWrapper;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -43,6 +44,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 public class PlainTomcatTest {
     private static final String SCAN_MARKER = "zen-fixture-marker";
@@ -74,14 +78,38 @@ public class PlainTomcatTest {
         Tomcat.addServlet(webapp, "app", new ForwardingServlet());
         webapp.addServletMappingDecoded("/view", "app");
         webapp.addServletMappingDecoded("/filtered-view", "app");
+        webapp.addServletMappingDecoded("/filter-forward", "app");
+        webapp.addServletMappingDecoded("/stream-view", "app");
+        webapp.addServletMappingDecoded("/unwritable-view", "app");
         webapp.addServletMappingDecoded("/throw", "app");
         FilterDef filter = new FilterDef();
         filter.setFilterName("fixture");
-        filter.setFilter((Filter) (request, response, chain) -> chain.doFilter(request, response));
+        filter.setFilter((Filter) (request, response, chain) -> {
+            var path = ((HttpServletRequest) request).getServletPath();
+            switch (path) {
+                case "/filter-forward" ->
+                    request.getRequestDispatcher("/view?sample=dispatch-only").forward(request, response);
+                case "/stream-view" -> {
+                    response.getOutputStream().write("filter buffer".getBytes(StandardCharsets.UTF_8));
+                    chain.doFilter(request, response);
+                }
+                case "/unwritable-view" ->
+                    chain.doFilter(request, new HttpServletResponseWrapper((HttpServletResponse) response) {
+                        @Override
+                        public java.io.PrintWriter getWriter() throws IOException {
+                            throw new IOException("Fixture response write failed");
+                        }
+                    });
+                default -> chain.doFilter(request, response);
+            }
+        });
         webapp.addFilterDef(filter);
         FilterMap filterMapping = new FilterMap();
         filterMapping.setFilterName(filter.getFilterName());
         filterMapping.addURLPattern("/filtered-view");
+        filterMapping.addURLPattern("/filter-forward");
+        filterMapping.addURLPattern("/stream-view");
+        filterMapping.addURLPattern("/unwritable-view");
         webapp.addFilterMap(filterMapping);
         webapp.getPipeline().addValve(new ValveBase() {
             @Override
@@ -180,16 +208,32 @@ public class PlainTomcatTest {
         assertNull(nextExit.after());
     }
 
-    @Test
-    void returnsACollectorBlockBeforeInvokingTheServlet() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"/filter-forward", "/filter-forward?sample=" + SCAN_MARKER})
+    void capturesTheOriginalRequestWhenAFilterForwards(String path) throws Exception {
+        var url = baseUri.resolve(path);
+        var response = send(HttpRequest.newBuilder(url));
+        assertEquals(200, response.statusCode());
+        assertEquals("JSP rendered", response.body().trim());
+        assertEquals(url.toString(), header(response, "X-Url"));
+        assertEquals(url.getQuery() == null ? "" : SCAN_MARKER, header(response, "X-Query"));
+        assertNull(takeExit().after());
+        assertEquals(1, StatisticsStore.getStatsRecord().requests().total());
+        assertEquals(url.getQuery() == null ? 0 : 1, AttackQueue.getSize());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"/view, true", "/filter-forward, true", "/stream-view, true", "/unwritable-view, false"})
+    void returnsACollectorBlockBeforeInvokingTheServlet(String path, boolean writesMessage) throws Exception {
         var config = ServiceConfigStore.getConfig();
         config.updateBlockedLists(new ReportingApi.APIListsResponse(
                 List.of(), List.of(), List.of(), "zen-blocked-fixture", null, List.of()));
         try {
             var blocked =
-                    send(HttpRequest.newBuilder(baseUri.resolve("/view")).header("User-Agent", "zen-blocked-fixture"));
+                    send(HttpRequest.newBuilder(baseUri.resolve(path)).header("User-Agent", "zen-blocked-fixture"));
             assertEquals(403, blocked.statusCode());
-            assertTrue(blocked.body().contains("identified as a bot"));
+            assertEquals(writesMessage, blocked.body().contains("identified as a bot"));
+            assertFalse(blocked.body().contains("filter buffer"));
             assertTrue(blocked.headers().firstValue("X-Method").isEmpty());
             assertNull(takeExit().after());
             assertEquals(0, StatisticsStore.getStatsRecord().requests().total());
