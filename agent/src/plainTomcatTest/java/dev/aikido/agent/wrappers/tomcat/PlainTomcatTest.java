@@ -8,6 +8,7 @@ import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.storage.AttackQueue;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.attack_wave_detector.AttackWaveDetectorStore;
+import dev.aikido.agent_api.storage.routes.RoutesStore;
 import dev.aikido.agent_api.storage.statistics.StatisticsStore;
 import dev.aikido.agent_api.vulnerabilities.AikidoException;
 import dev.aikido.agent_api.vulnerabilities.Detector;
@@ -62,6 +63,7 @@ public class PlainTomcatTest {
         assertEquals("Apache Tomcat/" + System.getProperty("expectedTomcatVersion"), ServerInfo.getServerInfo());
         ServiceConfigStore.updateBlocking(false);
         AttackQueue.clear();
+        RoutesStore.clear();
         StatisticsStore.clear();
         Path webRoot = Files.createDirectory(directory.resolve("web"));
         try (var jsp = getClass().getResourceAsStream("/index.jsp")) {
@@ -84,6 +86,8 @@ public class PlainTomcatTest {
         webapp.addServletMappingDecoded("/stream-view", "app");
         webapp.addServletMappingDecoded("/unwritable-view", "app");
         webapp.addServletMappingDecoded("/throw", "app");
+        webapp.addServletMappingDecoded("/filter-missing.php", "app");
+        webapp.addServletMappingDecoded("/servlet-missing.php", "app");
         var asyncServlet = Tomcat.addServlet(webapp, "async", new HttpServlet() {
             @Override
             protected void doGet(HttpServletRequest request, HttpServletResponse response)
@@ -134,6 +138,11 @@ public class PlainTomcatTest {
                             throw new IOException("Fixture response write failed");
                         }
                     });
+                case "/filter-missing.php" -> {
+                    ((HttpServletResponse) response).setStatus(404);
+                    response.flushBuffer();
+                    chain.doFilter(request, response);
+                }
                 default -> chain.doFilter(request, response);
             }
         });
@@ -144,6 +153,7 @@ public class PlainTomcatTest {
         filterMapping.addURLPattern("/filter-forward");
         filterMapping.addURLPattern("/stream-view");
         filterMapping.addURLPattern("/unwritable-view");
+        filterMapping.addURLPattern("/filter-missing.php");
         webapp.addFilterMap(filterMapping);
         webapp.getPipeline().addValve(new ValveBase(true) {
             @Override
@@ -246,6 +256,35 @@ public class PlainTomcatTest {
     }
 
     @ParameterizedTest
+    @CsvSource({
+        "/filter-missing.php, 203.0.113.22, zen-blocked-fixture, 0",
+        "/servlet-missing.php, 203.0.113.23, zen-fixture, 1"
+    })
+    void reportsCommittedNotFoundResponsesForAttackWaves(String path, String ip, String userAgent, int requestCount)
+            throws Exception {
+        var config = ServiceConfigStore.getConfig();
+        config.updateBlockedLists(new ReportingApi.APIListsResponse(
+                List.of(), List.of(), List.of(), "zen-blocked-fixture", null, List.of()));
+        try {
+            var url = baseUri.resolve(path);
+            var response = send(HttpRequest.newBuilder(url)
+                    .header("X-Forwarded-For", ip + ", 127.0.0.1")
+                    .header("User-Agent", userAgent));
+            assertEquals(404, response.statusCode());
+            assertNull(takeExit().after());
+            var samples = AttackWaveDetectorStore.getSamplesForIp(ip);
+            assertEquals(1, samples.size());
+            assertEquals(url.toString(), samples.get(0).url());
+            assertEquals(
+                    requestCount, StatisticsStore.getStatsRecord().requests().total());
+            assertEquals(0, RoutesStore.getRoutesAsList().length);
+        } finally {
+            config.updateBlockedLists(
+                    new ReportingApi.APIListsResponse(List.of(), List.of(), List.of(), null, null, List.of()));
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"/filter-forward", "/filter-forward?sample=original"})
     void reportsTheOriginalUrlAndScansRewrittenQueryWhenAFilterForwards(String path) throws Exception {
         var url = baseUri.resolve(path);
@@ -344,6 +383,12 @@ public class PlainTomcatTest {
                 }
                 response.setHeader("X-Context-Before-Throw", "true");
                 throw new ServletException("Fixture servlet failure");
+            }
+            if ("/servlet-missing.php".equals(request.getServletPath())) {
+                response.setStatus(404);
+                response.setContentLength(0);
+                response.flushBuffer();
+                throw new ServletException("Fixture servlet failure after committing a 404");
             }
             response.setHeader("X-Method", context.getMethod());
             response.setHeader("X-Url", context.getUrl());

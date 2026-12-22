@@ -190,9 +190,12 @@ public class TomcatServletWrapper implements Wrapper {
                 return;
             }
             try {
-                // Still check for attack waves, without treating an unfinished response as a successful route.
-                int status = skipped || failure != null ? 0 : ((HttpServletResponse) response).getStatus();
-                WebResponseCollector.report(status);
+                var httpResponse = (HttpServletResponse) response;
+                int status = httpResponse.getStatus();
+                boolean servletCompleted = !skipped && failure == null;
+                // Committed errors still inform attack-wave detection without adding route hits.
+                boolean committedError = status >= 400 && httpResponse.isCommitted();
+                WebResponseCollector.report(servletCompleted || committedError ? status : 0);
             } finally {
                 restoreRequestScope.run();
             }
