@@ -55,13 +55,10 @@ public class SpringContextObject extends ContextObject {
 
         // Keep extracted strings and paths rather than sharing the request's body object.
         try {
-            Map<String, String> bodyStrings = request.cache.get("body");
+            var bodyStrings = request.cache.get("body");
             if (bodyStrings == null) {
-                bodyStrings = request.body == null && request.bodyMap.isEmpty()
-                        ? Map.of()
-                        : StringExtractor.extractStringsFromObject(request.getBody());
-            } else {
-                bodyStrings = new HashMap<>(bodyStrings);
+                Object body = request.body == null && request.bodyMap.isEmpty() ? null : request.getBody();
+                bodyStrings = StringExtractor.extract(body);
             }
             cache.put("body", bodyStrings);
         } catch (Throwable failure) {
