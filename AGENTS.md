@@ -12,6 +12,7 @@ Zen by Aikido for Java. `agent/` is the Java agent (Byte Buddy wrappers in `agen
 - Build jars: `make build`. Fetch the zen-internals WASM: `make wasm`.
 - Dependencies are locked. After changing dependencies, refresh with `./gradlew <task> --write-locks` and commit the `gradle.lockfile` changes.
 - Dependency upgrades can also require updates to `gradle/verification-metadata.xml`. Use `./gradlew --write-verification-metadata pgp,sha256 --dry-run <task>` to generate a candidate, then review it and keep new signing trust scoped to the upgraded coordinates and versions.
+- When trusting a new dependency signer, include its verified public key in both Gradle verification keyrings. A warm Gradle key cache can hide missing keys; validate with a fresh key cache and key servers disabled in a scratch checkout.
 - Add tests for every new wrapper or behavior, and cover each framework variant (javax/jakarta, Spring MVC/WebFlux, Javalin).
 
 ## Code style
