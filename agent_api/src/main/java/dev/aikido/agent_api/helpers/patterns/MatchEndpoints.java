@@ -9,6 +9,7 @@ import static dev.aikido.agent_api.helpers.url.UrlParser.tryParseUrlPath;
 import dev.aikido.agent_api.background.Endpoint;
 import dev.aikido.agent_api.context.RouteMetadata;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -18,32 +19,18 @@ public final class MatchEndpoints {
     public record RouteCandidate(String route, List<Endpoint> matches) {}
 
     public static List<Endpoint> matchEndpoints(RouteMetadata routeMetadata, List<Endpoint> endpoints) {
-        List<RouteCandidate> candidates = matchEndpointCandidates(routeMetadata, endpoints, false);
-        if (candidates.isEmpty()) {
-            return null;
+        var matches = new LinkedHashSet<Endpoint>();
+        for (RouteCandidate candidate : matchEndpointCandidates(routeMetadata, endpoints)) {
+            matches.addAll(candidate.matches());
         }
 
-        List<Endpoint> results = candidates.get(0).matches();
-        if (candidates.size() == 2) {
-            for (Endpoint endpoint : candidates.get(1).matches()) {
-                if (!results.contains(endpoint)) {
-                    results.add(endpoint);
-                }
-            }
-        }
-
-        return results.isEmpty() ? null : results;
+        return matches.isEmpty() ? null : new ArrayList<>(matches);
     }
 
     /**
-     * Includes the raw path for access checks because a router may preserve parts of the path that Zen normalizes.
+     * Includes the raw path because a router may preserve parts of the path that Zen normalizes.
      */
     public static List<RouteCandidate> matchEndpointCandidates(RouteMetadata routeMetadata, List<Endpoint> endpoints) {
-        return matchEndpointCandidates(routeMetadata, endpoints, true);
-    }
-
-    private static List<RouteCandidate> matchEndpointCandidates(
-            RouteMetadata routeMetadata, List<Endpoint> endpoints, boolean includeRawPath) {
         if (routeMetadata == null
                 || routeMetadata.method() == null
                 || routeMetadata.url() == null
@@ -80,12 +67,10 @@ public final class MatchEndpoints {
             candidates.add(new RouteCandidate(resolvedRoute, matchRouteAndPath(possible, resolvedRoute, resolvedPath)));
         }
 
-        if (includeRawPath) {
-            String rawPath = extractRawPath(routeMetadata.url());
-            if (!path.equals(rawPath)) {
-                String rawRoute = buildRouteFromPath(rawPath);
-                candidates.add(new RouteCandidate(rawRoute, matchRouteAndPath(possible, rawRoute, rawPath)));
-            }
+        String rawPath = extractRawPath(routeMetadata.url());
+        if (!path.equals(rawPath)) {
+            String rawRoute = buildRouteFromPath(rawPath);
+            candidates.add(new RouteCandidate(rawRoute, matchRouteAndPath(possible, rawRoute, rawPath)));
         }
 
         return candidates;

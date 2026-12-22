@@ -465,6 +465,17 @@ public class ShouldRateLimitTest {
     }
 
     @Test
+    public void testRateLimitMatchesRawPath() {
+        setEmptyConfigWithEndpointList(
+                List.of(new Endpoint("GET", "/reports;view=full/*", 3, 60000, List.of(), false, false, true)));
+
+        assertBlockedAfterThreeRequests("http://localhost:8080/reports;view=full/monthly");
+        assertFalse(
+                ShouldRateLimit.shouldRateLimit(createRouteMetadata("GET", "/reports/monthly"), null, null, "1.2.3.4")
+                        .block());
+    }
+
+    @Test
     public void testUrlsRejectedByJavaNetUriAreStillRateLimited() {
         // Tomcat and Jetty serve these, although java.net.URI refuses to parse them.
         setEmptyConfigWithEndpointList(List.of(
