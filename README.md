@@ -37,7 +37,7 @@ Zen operates autonomously on the same server as your Java app to:
 #### Java
 * ✅ [`Spring MVC`](docs/spring.md) 3.x, 4.x
 * ✅ [`Javalin`](docs/javalin.md) 6.x
-* ✅ [`Spring WebFlux`](docs/spring_webflux.md) 3.x, 4.x (*4.x requires Zen 1.2.1 or later, currently available as a beta*)
+* ✅ [`Spring WebFlux`](docs/spring_webflux.md) 3.x, 4.x (*4.x requires Zen 1.2.1 or later*)
 
 #### Kotlin
 * ✅ [`Spring MVC`](docs/spring.md) 3.x
