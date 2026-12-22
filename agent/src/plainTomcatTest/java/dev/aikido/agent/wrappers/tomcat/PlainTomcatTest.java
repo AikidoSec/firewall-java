@@ -47,6 +47,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.web.servlet.FrameworkServlet;
 
 public class PlainTomcatTest {
     private static final String SCAN_MARKER = "zen-fixture-marker";
@@ -82,13 +83,43 @@ public class PlainTomcatTest {
         webapp.addServletMappingDecoded("/stream-view", "app");
         webapp.addServletMappingDecoded("/unwritable-view", "app");
         webapp.addServletMappingDecoded("/throw", "app");
+        var asyncServlet = Tomcat.addServlet(webapp, "async", new HttpServlet() {
+            @Override
+            protected void doGet(HttpServletRequest request, HttpServletResponse response)
+                    throws IOException, ServletException {
+                switch (request.getDispatcherType()) {
+                    case REQUEST -> request.startAsync().dispatch("/async");
+                    case ASYNC ->
+                        request.getRequestDispatcher("/dispatch-target").forward(request, response);
+                    default -> throw new ServletException("Unexpected fixture dispatcher");
+                }
+            }
+        });
+        asyncServlet.setAsyncSupported(true);
+        webapp.addServletMappingDecoded("/async", "async");
+        Tomcat.addServlet(webapp, "framework", new FrameworkServlet() {
+            @Override
+            protected void doGet(HttpServletRequest request, HttpServletResponse response)
+                    throws IOException, ServletException {
+                response.setHeader("X-Controller", "ran");
+                request.getRequestDispatcher("/dispatch-target").forward(request, response);
+            }
+        });
+        webapp.addServletMappingDecoded("/framework", "framework");
+        Tomcat.addServlet(webapp, "dispatch-target", new HttpServlet() {
+            @Override
+            protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
+                response.getWriter().write(Context.get() == null ? "no request context" : "unexpected request context");
+            }
+        });
+        webapp.addServletMappingDecoded("/dispatch-target", "dispatch-target");
         FilterDef filter = new FilterDef();
         filter.setFilterName("fixture");
         filter.setFilter((Filter) (request, response, chain) -> {
             var path = ((HttpServletRequest) request).getServletPath();
             switch (path) {
                 case "/filter-forward" ->
-                    request.getRequestDispatcher("/view?sample=dispatch-only").forward(request, response);
+                    request.getRequestDispatcher("/view?sample=" + SCAN_MARKER).forward(request, response);
                 case "/stream-view" -> {
                     response.getOutputStream().write("filter buffer".getBytes(StandardCharsets.UTF_8));
                     chain.doFilter(request, response);
@@ -111,7 +142,7 @@ public class PlainTomcatTest {
         filterMapping.addURLPattern("/stream-view");
         filterMapping.addURLPattern("/unwritable-view");
         webapp.addFilterMap(filterMapping);
-        webapp.getPipeline().addValve(new ValveBase() {
+        webapp.getPipeline().addValve(new ValveBase(true) {
             @Override
             public void invoke(Request request, Response response) throws IOException, ServletException {
                 ContextObject before = Context.get();
@@ -209,17 +240,45 @@ public class PlainTomcatTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/filter-forward", "/filter-forward?sample=" + SCAN_MARKER})
-    void capturesTheOriginalRequestWhenAFilterForwards(String path) throws Exception {
+    @ValueSource(strings = {"/filter-forward", "/filter-forward?sample=original"})
+    void reportsTheOriginalUrlAndScansRewrittenQueryWhenAFilterForwards(String path) throws Exception {
         var url = baseUri.resolve(path);
         var response = send(HttpRequest.newBuilder(url));
         assertEquals(200, response.statusCode());
         assertEquals("JSP rendered", response.body().trim());
         assertEquals(url.toString(), header(response, "X-Url"));
-        assertEquals(url.getQuery() == null ? "" : SCAN_MARKER, header(response, "X-Query"));
+        assertEquals(url.getQuery() == null ? SCAN_MARKER : SCAN_MARKER + ",original", header(response, "X-Query"));
         assertNull(takeExit().after());
         assertEquals(1, StatisticsStore.getStatsRecord().requests().total());
-        assertEquals(url.getQuery() == null ? 0 : 1, AttackQueue.getSize());
+        assertEquals(1, AttackQueue.getSize());
+    }
+
+    @Test
+    void countsAnAsyncRequestThatForwardsOnlyOnce() throws Exception {
+        var response = send(HttpRequest.newBuilder(baseUri.resolve("/async")));
+        assertEquals(200, response.statusCode());
+        assertEquals("no request context", response.body());
+        assertNull(takeExit().after());
+        assertEquals(1, StatisticsStore.getStatsRecord().requests().total());
+    }
+
+    @Test
+    void leavesAFrameworkOwnedForwardAloneWithoutAFrameworkFilter() throws Exception {
+        var config = ServiceConfigStore.getConfig();
+        config.updateBlockedLists(new ReportingApi.APIListsResponse(
+                List.of(), List.of(), List.of(), "zen-blocked-fixture", null, List.of()));
+        try {
+            var response = send(
+                    HttpRequest.newBuilder(baseUri.resolve("/framework")).header("User-Agent", "zen-blocked-fixture"));
+            assertEquals(200, response.statusCode());
+            assertEquals("ran", header(response, "X-Controller"));
+            assertEquals("no request context", response.body());
+            assertNull(takeExit().after());
+            assertEquals(0, StatisticsStore.getStatsRecord().requests().total());
+        } finally {
+            config.updateBlockedLists(
+                    new ReportingApi.APIListsResponse(List.of(), List.of(), List.of(), null, null, List.of()));
+        }
     }
 
     @ParameterizedTest

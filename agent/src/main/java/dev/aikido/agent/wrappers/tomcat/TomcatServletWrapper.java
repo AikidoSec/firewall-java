@@ -10,6 +10,7 @@ import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ServletContextObject;
 import dev.aikido.agent_api.context.SpringContextObject;
 import dev.aikido.agent_api.helpers.logging.LogManager;
+import jakarta.servlet.AsyncContext;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.Servlet;
@@ -24,6 +25,7 @@ import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import net.bytebuddy.asm.Advice;
 import net.bytebuddy.description.method.MethodDescription;
 import net.bytebuddy.description.type.TypeDescription;
@@ -82,12 +84,23 @@ public class TomcatServletWrapper implements Wrapper {
                     || !(servletResponse instanceof HttpServletResponse response)) {
                 return false;
             }
-            if (Context.get() instanceof SpringContextObject || Context.isBypassed()) {
+            var dispatcher = request.getDispatcherType();
+            String servletReached = "dev.aikido.agent.tomcat.servletReached";
+            if (dispatcher != DispatcherType.REQUEST && dispatcher != DispatcherType.FORWARD) {
                 return false;
             }
-            var dispatcher = request.getDispatcherType();
-            boolean initialForward = dispatcher == DispatcherType.FORWARD && Context.get() == null;
-            if (dispatcher != DispatcherType.REQUEST && !initialForward) {
+            if (request.getAttribute(servletReached) != null) {
+                return false;
+            }
+            // Remember framework-owned requests too: their forwards must not start Tomcat protection late.
+            request.setAttribute(servletReached, Boolean.TRUE);
+            boolean initialForward = dispatcher == DispatcherType.FORWARD;
+            var currentContext = Context.get();
+            if (initialForward
+                    && (currentContext != null || request.getAttribute(AsyncContext.ASYNC_REQUEST_URI) != null)) {
+                return false;
+            }
+            if (currentContext instanceof SpringContextObject || Context.isBypassed()) {
                 return false;
             }
             if (hasFrameworkSource(servlet.getClass())) {
@@ -113,7 +126,8 @@ public class TomcatServletWrapper implements Wrapper {
                         values.add(cookie.getValue());
                     }
                 }
-                String query = request.getQueryString();
+                String targetQuery = request.getQueryString();
+                String query = targetQuery;
                 String url = request.getRequestURL().toString();
                 if (initialForward
                         && request.getAttribute(RequestDispatcher.FORWARD_REQUEST_URI) instanceof String originalUri) {
@@ -127,13 +141,17 @@ public class TomcatServletWrapper implements Wrapper {
                 if (query != null && !query.isEmpty()) {
                     url += "?" + query;
                 }
+                var queryParameters = ServletForm.queryParameters(targetQuery);
+                if (!Objects.equals(targetQuery, query)) {
+                    for (var entry : ServletForm.queryParameters(query).entrySet()) {
+                        var values = queryParameters.putIfAbsent(entry.getKey(), entry.getValue());
+                        if (values != null) {
+                            values.addAll(entry.getValue());
+                        }
+                    }
+                }
                 var context = new ServletContextObject(
-                        request.getMethod(),
-                        url,
-                        request.getRemoteAddr(),
-                        ServletForm.queryParameters(query),
-                        cookies,
-                        headers);
+                        request.getMethod(), url, request.getRemoteAddr(), queryParameters, cookies, headers);
                 restoreRequestScope = Context.openAsyncScope(null, false);
                 result = WebRequestCollector.reportWithoutCounting(context);
                 if (result == null) {
