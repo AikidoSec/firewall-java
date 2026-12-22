@@ -69,6 +69,10 @@ public class ContextObject {
         return method;
     }
 
+    public String getRequestMethod() {
+        return getMethod();
+    }
+
     public String getSource() {
         return source;
     }

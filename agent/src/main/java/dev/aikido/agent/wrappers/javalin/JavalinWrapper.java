@@ -89,9 +89,15 @@ public class JavalinWrapper implements Wrapper {
                 headers.put(ipHeaderName, chain.toString());
             }
 
-            // Create a context object for Javalin
+            // Keep the method Javalin routes on and the original method for scan detection.
             JavalinContextObject context = new JavalinContextObject(
-                    ctx.method().name(), ctx.fullUrl(), ctx.ip(), ctx.queryParamMap(), cookies, headers);
+                    ctx.method().name(),
+                    ctx.req().getMethod(),
+                    ctx.fullUrl(),
+                    ctx.ip(),
+                    ctx.queryParamMap(),
+                    cookies,
+                    headers);
             WebRequestCollector.Res response = WebRequestCollector.reportWithoutCounting(context);
 
             // Write a response if necessary :
