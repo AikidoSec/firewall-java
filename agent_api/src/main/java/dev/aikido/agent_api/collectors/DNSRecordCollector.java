@@ -7,6 +7,7 @@ import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
 import dev.aikido.agent_api.helpers.net.IPValidator;
+import dev.aikido.agent_api.storage.Hostnames;
 import dev.aikido.agent_api.storage.HostnamesStore;
 import dev.aikido.agent_api.storage.PendingHostnamesStore;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
@@ -46,7 +47,7 @@ public final class DNSRecordCollector {
             } else if (!IPValidator.isIP(hostname)) {
                 // Skip literal IPs with no pending port: usually inbound IP parsing rather than an outbound request,
                 // and we can't tell them apart here. A real outbound one still hits the SSRF checks below.
-                HostnamesStore.incrementHits(hostname, 0);
+                HostnamesStore.incrementHits(hostname, Hostnames.UNKNOWN_PORT);
             }
 
             // Checked here, not at the HTTP client, since not all clients are instrumented and port/context isn't

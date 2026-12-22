@@ -3,6 +3,8 @@ package background.cloud.api;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonParser;
 import dev.aikido.agent_api.background.cloud.GetManagerInfo;
 import dev.aikido.agent_api.background.cloud.api.events.Heartbeat;
 import dev.aikido.agent_api.context.User;
@@ -48,6 +50,8 @@ public class HeartbeatEventTest {
         Statistics.StatsRecord stats = new Statistics.StatsRecord(0, 1, null, null, null, null);
         var hostnames = new Hostnames(5000);
         hostnames.add("aikido.dev", 8080);
+        hostnames.add("aikido.dev", Hostnames.UNKNOWN_PORT);
+        hostnames.add("aikido.dev", 0);
         RouteEntry[] routes = new RouteEntry[0]; // Replace with actual RouteEntry array if needed
         List<User> users = Collections.emptyList(); // Replace with actual User list if needed
         List<JavaArtifact> artifacts = List.of(new JavaArtifact("0123456789012345678901234567890123456789", 123L));
@@ -68,6 +72,18 @@ public class HeartbeatEventTest {
         assertEquals(users, event.users());
         assertEquals(artifacts, event.javaArtifacts());
         assertFalse(event.middlewareInstalled());
+
+        var reportedHostnames = JsonParser.parseString(new Gson().toJson(event))
+                .getAsJsonObject()
+                .getAsJsonArray("hostnames");
+        assertEquals(3, reportedHostnames.size());
+        assertEquals(
+                8080, reportedHostnames.get(0).getAsJsonObject().get("port").getAsInt());
+        var unknownPort = reportedHostnames.get(1).getAsJsonObject();
+        assertEquals("aikido.dev", unknownPort.get("hostname").getAsString());
+        assertEquals(1, unknownPort.get("hits").getAsInt());
+        assertFalse(unknownPort.has("port"));
+        assertEquals(0, reportedHostnames.get(2).getAsJsonObject().get("port").getAsInt());
 
         // Test middleware installed as well :
         ServiceConfigStore.setMiddlewareInstalled(true);

@@ -4,6 +4,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 public class Hostnames {
+    public static final int UNKNOWN_PORT = -1;
+
     private final Map<String, HostnameEntry> map;
 
     public Hostnames(int maxEntries) {
@@ -39,12 +41,12 @@ public class Hostnames {
 
     public static class HostnameEntry {
         private final String hostname;
-        private final int port;
+        private final Integer port;
         private int hits;
 
         public HostnameEntry(String hostname, int port) {
             this.hostname = hostname;
-            this.port = port;
+            this.port = port == UNKNOWN_PORT ? null : port;
             this.hits = 0;
         }
 
@@ -57,7 +59,8 @@ public class Hostnames {
         }
 
         public int getPort() {
-            return port;
+            // Preserve the original accessor behavior while Gson omits the null field.
+            return port == null ? 0 : port;
         }
 
         public int getHits() {
