@@ -96,8 +96,9 @@ public class TomcatServletWrapper implements Wrapper {
             request.setAttribute(servletReached, Boolean.TRUE);
             boolean initialForward = dispatcher == DispatcherType.FORWARD;
             var currentContext = Context.get();
-            if (initialForward
-                    && (currentContext != null || request.getAttribute(AsyncContext.ASYNC_REQUEST_URI) != null)) {
+            boolean forwardAlreadyScoped =
+                    currentContext != null || request.getAttribute(AsyncContext.ASYNC_REQUEST_URI) != null;
+            if (initialForward && forwardAlreadyScoped) {
                 return false;
             }
             if (currentContext instanceof SpringContextObject || Context.isBypassed()) {
@@ -166,16 +167,12 @@ public class TomcatServletWrapper implements Wrapper {
             // Once blocked, skip the servlet even if a filter has already committed the response or writing fails.
             try {
                 if (!response.isCommitted()) {
-                    response.resetBuffer();
+                    // The block replaces the entire response, including any framing set by filters.
+                    response.reset();
                     response.setStatus(result.status());
                     response.setContentType("text/plain");
                     response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-                    try {
-                        response.getWriter().write(result.msg());
-                    } catch (IllegalStateException writerUnavailable) {
-                        // A filter may already have selected the output stream. Keep its response headers.
-                        response.getOutputStream().write(result.msg().getBytes(StandardCharsets.UTF_8));
-                    }
+                    response.getWriter().write(result.msg());
                 }
             } catch (Throwable failure) {
                 LogManager.getLogger(TomcatServletWrapper.class).debug(failure);
@@ -193,9 +190,9 @@ public class TomcatServletWrapper implements Wrapper {
                 return;
             }
             try {
-                if (!skipped && failure == null) {
-                    WebResponseCollector.report(((HttpServletResponse) response).getStatus());
-                }
+                // Still check for attack waves, without treating an unfinished response as a successful route.
+                int status = skipped || failure != null ? 0 : ((HttpServletResponse) response).getStatus();
+                WebResponseCollector.report(status);
             } finally {
                 restoreRequestScope.run();
             }

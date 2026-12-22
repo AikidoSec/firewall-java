@@ -24,7 +24,7 @@ Restart Tomcat and look for `Instrumentation installed.` in the startup logs at 
 
 ## Limitations
 
-- **Filters:** Protection starts just before Tomcat invokes a servlet or JSP, including after a filter forwards to one. For filter-initiated forwards, Zen reports the original URL and scans query parameters from both the original request and the forward target. Code inside filters and requests handled entirely by filters are outside scope.
+- **Filters:** Protection starts just before Tomcat invokes the first servlet or JSP. If a filter forwards before invoking the servlet chain, Zen reports the original URL and scans query parameters from both the original request and the forward target. Code inside filters, requests handled entirely by filters, and forwards started by a filter after the servlet chain returns are outside scope.
 - **Committed responses:** If a filter has already committed the response, Zen can still stop the servlet from running, but it cannot replace the response already sent to the client.
 - **Request bodies and path input:** Zen does not inspect request bodies. It records the request URL but does not scan path values such as `getPathInfo()` as request input.
 - **Dispatch and Servlet API:** Async dispatch and `javax.servlet` apps are outside scope.

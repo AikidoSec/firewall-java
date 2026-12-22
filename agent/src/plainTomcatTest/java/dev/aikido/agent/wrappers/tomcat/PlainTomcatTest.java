@@ -7,6 +7,7 @@ import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.storage.AttackQueue;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
+import dev.aikido.agent_api.storage.attack_wave_detector.AttackWaveDetectorStore;
 import dev.aikido.agent_api.storage.statistics.StatisticsStore;
 import dev.aikido.agent_api.vulnerabilities.AikidoException;
 import dev.aikido.agent_api.vulnerabilities.Detector;
@@ -121,6 +122,8 @@ public class PlainTomcatTest {
                 case "/filter-forward" ->
                     request.getRequestDispatcher("/view?sample=" + SCAN_MARKER).forward(request, response);
                 case "/stream-view" -> {
+                    response.setContentLength(20);
+                    ((HttpServletResponse) response).setHeader("Content-Encoding", "gzip");
                     response.getOutputStream().write("filter buffer".getBytes(StandardCharsets.UTF_8));
                     chain.doFilter(request, response);
                 }
@@ -222,13 +225,16 @@ public class PlainTomcatTest {
 
     @Test
     void restoresThePriorContextWhenTheServletThrows() throws Exception {
-        var failed = send(HttpRequest.newBuilder(baseUri.resolve("/throw?sample=previous")));
+        var failed = send(HttpRequest.newBuilder(baseUri.resolve("/throw?sample=previous"))
+                .method("BADMETHOD", HttpRequest.BodyPublishers.noBody())
+                .header("X-Forwarded-For", "203.0.113.20, 127.0.0.1"));
         assertEquals(500, failed.statusCode());
         assertEquals("true", header(failed, "X-Context-Before-Throw"));
         var failedExit = takeExit();
         assertNull(failedExit.before());
         assertNotNull(failedExit.prior());
         assertSame(failedExit.prior(), failedExit.after());
+        assertEquals(1, AttackWaveDetectorStore.getSamplesForIp("203.0.113.20").size());
 
         var next = send(HttpRequest.newBuilder(baseUri.resolve("/view?sample=next")));
         assertEquals(200, next.statusCode());
@@ -288,13 +294,19 @@ public class PlainTomcatTest {
         config.updateBlockedLists(new ReportingApi.APIListsResponse(
                 List.of(), List.of(), List.of(), "zen-blocked-fixture", null, List.of()));
         try {
-            var blocked =
-                    send(HttpRequest.newBuilder(baseUri.resolve(path)).header("User-Agent", "zen-blocked-fixture"));
+            var blocked = send(HttpRequest.newBuilder(baseUri.resolve(path))
+                    .method("BADMETHOD", HttpRequest.BodyPublishers.noBody())
+                    .header("X-Forwarded-For", "203.0.113.21, 127.0.0.1")
+                    .header("User-Agent", "zen-blocked-fixture"));
             assertEquals(403, blocked.statusCode());
             assertEquals(writesMessage, blocked.body().contains("identified as a bot"));
             assertFalse(blocked.body().contains("filter buffer"));
+            assertTrue(blocked.headers().firstValue("Content-Encoding").isEmpty());
             assertTrue(blocked.headers().firstValue("X-Method").isEmpty());
             assertNull(takeExit().after());
+            assertTrue(AttackWaveDetectorStore.getSamplesForIp("203.0.113.21").stream()
+                    .anyMatch(
+                            sample -> sample.url().equals(baseUri.resolve(path).toString())));
             assertEquals(0, StatisticsStore.getStatsRecord().requests().total());
         } finally {
             config.updateBlockedLists(
