@@ -30,6 +30,8 @@ spring_boot_4_webflux_postgres_app.add_payload(
     unsafe_request=Request("/api/commands/executeFromCookie", method='GET', headers={'Cookie': 'command=|sleep;command=|sleep'}),
 )
 
+# Routes are only discovered if Zen can read the response status, which uses a different API on Spring 7.
+spring_boot_4_webflux_postgres_app.test_route_discovery("/benchmark")
 spring_boot_4_webflux_postgres_app.test_all_payloads()
 spring_boot_4_webflux_postgres_app.test_blocking()
 spring_boot_4_webflux_postgres_app.test_rate_limiting()

@@ -78,6 +78,24 @@ class App:
             time.sleep(1)
         raise AssertionError("Loaded dependency was not reported: " + dependency_name)
 
+    def test_route_discovery(self, route, timeout=170):
+        """Call this first: the default timeout covers the heartbeats sent 30s and 150s after startup."""
+        res = requests.get(self.urls["enabled"] + route, timeout=5)
+        assert_eq(res.status_code, equals=200)
+
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            routes = {
+                (entry["method"], entry["path"])
+                for heartbeat in self.event_handler.fetch_heartbeats()
+                for entry in heartbeat.get("routes", [])
+            }
+            if ("GET", route) in routes:
+                print("✅ Discovered route: " + route)
+                return
+            time.sleep(1)
+        raise AssertionError("Route was not reported in a heartbeat: " + route)
+
     def test_blocking(self):
         test_bot_blocking(self.urls["enabled"])
         print("✅ Tested bot blocking")
