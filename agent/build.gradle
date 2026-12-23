@@ -99,6 +99,7 @@ testing {
                     compileOnly project(':agent_api')
                     implementation "org.apache.tomcat.embed:tomcat-embed-jasper:${version}"
                 }
+                def baseline = tasks.register("${suiteName}AgentDisabled", Test)
                 targets.all {
                     testTask.configure {
                         def agentJar = tasks.named('shadowJar').flatMap { it.archiveFile }
@@ -108,6 +109,17 @@ testing {
                         environment 'AIKIDO_DISABLE', 'false'
                         environment 'AIKIDO_TRUST_PROXY', '2'
                         environment 'AIKIDO_CLIENT_IP_HEADER', 'X-Forwarded-For'
+                        systemProperty 'expectedTomcatVersion', version
+                    }
+                    baseline.configure {
+                        def agentJar = tasks.named('shadowJar').flatMap { it.archiveFile }
+                        dependsOn tasks.named('shadowJar')
+                        inputs.file(agentJar)
+                        testClassesDirs = sources.output.classesDirs
+                        classpath = sources.runtimeClasspath
+                        useJUnitPlatform { includeTags 'tomcat-form-parity' }
+                        jvmArgs "-javaagent:${agentJar.get().asFile}=mode=daemon-disabled"
+                        environment 'AIKIDO_DISABLE', 'true'
                         systemProperty 'expectedTomcatVersion', version
                     }
                 }
@@ -124,6 +136,7 @@ def plainTomcatCompatibilityTest = tasks.register('plainTomcatCompatibilityTest'
     group = 'verification'
     description = 'Runs the real-agent JSP and Servlet tests on every supported Tomcat line.'
     dependsOn plainTomcatVersions.keySet()
+    dependsOn plainTomcatVersions.keySet().collect { "${it}AgentDisabled" }
 }
 
 tasks.named('check') {
