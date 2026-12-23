@@ -71,7 +71,6 @@ public class JavalinDataWrapper implements Wrapper {
             }
 
             if (methodName.equals("pathParamMap")) {
-                // We will now store the path parameters :
                 if (context instanceof JavalinContextObject javalin) {
                     javalin.setParams(data);
                 } else if (context instanceof ServletContextObject servlet) {
