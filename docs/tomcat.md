@@ -2,8 +2,6 @@
 
 Follow the [normal installation instructions for the Java agent](../README.md#installation). Add the agent to the JVM that runs Tomcat. Plain Servlet and JSP apps do not need a Zen filter, changes to `web.xml`, or Zen JARs in the WAR.
 
-This integration uses request metadata for detection and blocking in synchronous Jakarta Servlet and JSP apps on Tomcat 10.0.x, 10.1.x, and 11.0.x.
-
 ## Adding the agent to Tomcat
 
 If you use Tomcat's startup scripts on Linux or macOS, add the following to `$CATALINA_BASE/bin/setenv.sh`. If you haven't set `CATALINA_BASE` separately, use the `bin` directory in your Tomcat installation.
@@ -26,7 +24,7 @@ Restart Tomcat and look for `Instrumentation installed.` in the startup logs at 
 
 - **Filters:** Protection starts just before Tomcat invokes the first servlet or JSP. If a filter forwards before invoking the servlet chain, Zen reports the original URL and scans query parameters from both the original request and the forward target. Code inside filters, requests handled entirely by filters, and forwards started by a filter after the servlet chain returns are outside scope.
 - **Committed responses:** If a filter has already committed the response, Zen can still stop the servlet from running, but it cannot replace the response already sent to the client.
-- **Request bodies and path input:** Zen does not inspect request bodies. It records the request URL but does not scan path values such as `getPathInfo()` as request input.
+- **Request bodies and path input:** Zen inspects URL-encoded POST values that Tomcat retains when `getParameter()`, `getParameterValues()`, `getParameterNames()`, or `getParameterMap()` triggers parsing during servlet or JSP handling (including forwards). This includes values retained after a parse error. Forms over 2 MiB, forms parsed before servlet or JSP handling, and bodies read directly through `getReader()` or `getInputStream()` are outside scope. Zen does not scan path values such as `getPathInfo()`.
 - **Dispatch and Servlet API:** Async dispatch and `javax.servlet` apps are outside scope.
 - **Endpoint controls:** Endpoint rate limiting, user blocking, and per-user rate limiting are outside scope.
 - **Sidequest:** Outside scope for plain Servlet and JSP apps.
