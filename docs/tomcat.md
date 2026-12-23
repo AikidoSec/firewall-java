@@ -26,5 +26,5 @@ Restart Tomcat and look for `Instrumentation installed.` in the startup logs at 
 - **Committed responses:** Zen can still stop a blocked operation, but it cannot replace a response already sent to the client.
 - **Request bodies and path input:** For plain Servlet and JSP code, Zen inspects URL-encoded POST values that Tomcat retains when the application triggers parameter parsing, including values retained after a parse error. Forms over 2 MiB, forms parsed before the application filter chain, and bodies read directly through `getReader()` or `getInputStream()` are outside scope. Plain Servlet path values such as `getPathInfo()` are outside scope.
 - **Dispatch and Servlet API:** Tomcat request capture is limited to synchronous Jakarta Servlet dispatch. Supported executor tasks can use request inputs collected before submission. Kotlin coroutines share the request context and retain forward query parameters across suspension. `javax.servlet` apps are outside scope for the Tomcat integration.
-- **Endpoint controls:** Endpoint rate limiting, user blocking, and per-user rate limiting are outside scope.
+- **Endpoint controls:** The Tomcat integration does not automatically enforce endpoint rate limits or user blocking.
 - **Sidequest:** Outside scope for plain Servlet and JSP apps.
