@@ -50,35 +50,36 @@ public class JavalinDataWrapper implements Wrapper {
                 @Advice.This io.javalin.http.Context ctx,
                 @Advice.Return Object data,
                 @Advice.Origin Executable method) {
-            String methodName = method.getName();
             var context = Context.get();
-            if (context instanceof JavalinContextObject || context instanceof ServletContextObject) {
-                if (methodName.equals("bodyAsClass")) {
-                    // Body data via bodyAsClass, this overrides everything and is our preferred object :
+            if (!(context instanceof JavalinContextObject) && !(context instanceof ServletContextObject)) {
+                return;
+            }
+            String methodName = method.getName();
+            if (methodName.equals("bodyAsClass")) {
+                // Body data via bodyAsClass, this overrides everything and is our preferred object :
+                context.setBody(data);
+            }
+
+            if (methodName.equals("formParamMap")) {
+                // Form data, this can only override body if body does not yet exist :
+                if (context.getBody() == null) {
                     context.setBody(data);
                 }
+            } else if (methodName.startsWith("form")) {
+                // form functions that might not have used formParamMap, so we execute it here :
+                ctx.formParamMap(); // This will fall through to the if-clause above.
+            }
 
-                if (methodName.equals("formParamMap")) {
-                    // Form data, this can only override body if body does not yet exist :
-                    if (context.getBody() == null) {
-                        context.setBody(data);
-                    }
-                } else if (methodName.startsWith("form")) {
-                    // form functions that might not have used formParamMap, so we execute it here :
-                    ctx.formParamMap(); // This will fall through to the if-clause above.
+            if (methodName.equals("pathParamMap")) {
+                // We will now store the path parameters :
+                if (context instanceof JavalinContextObject javalin) {
+                    javalin.setParams(data);
+                } else if (context instanceof ServletContextObject servlet) {
+                    servlet.setParams(data);
                 }
-
-                if (methodName.equals("pathParamMap")) {
-                    // We will now store the path parameters :
-                    if (context instanceof JavalinContextObject javalin) {
-                        javalin.setParams(data);
-                    } else if (context instanceof ServletContextObject servlet) {
-                        servlet.setParams(data);
-                    }
-                } else if (methodName.startsWith("path")) {
-                    // path functions that might not have used pathParamMap, so we execute pathParamMap here :
-                    ctx.pathParamMap(); // This will fall through to the if-clause above.
-                }
+            } else if (methodName.startsWith("path")) {
+                // path functions that might not have used pathParamMap, so we execute pathParamMap here :
+                ctx.pathParamMap(); // This will fall through to the if-clause above.
             }
         }
     }

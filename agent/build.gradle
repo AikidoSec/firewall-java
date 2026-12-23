@@ -108,6 +108,7 @@ testing {
                     // The fixture probes Zen state; the attached agent supplies it at runtime.
                     compileOnly project(':agent_api')
                     implementation "org.apache.tomcat.embed:tomcat-embed-jasper:${version}"
+                    // Keep this test-only fixture compatible with Tomcat 10; Spring 7 requires Servlet 6.1.
                     implementation 'org.springframework:spring-webmvc:6.2.19'
                     implementation('io.javalin:javalin:6.4.0') {
                         exclude group: 'org.eclipse.jetty.toolchain', module: 'jetty-jakarta-servlet-api'

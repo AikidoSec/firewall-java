@@ -27,7 +27,10 @@ import io.javalin.Javalin;
 import io.javalin.http.servlet.JavalinServlet;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.Filter;
+import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletRequest;
+import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -169,94 +172,7 @@ public class PlainTomcatTest {
         });
         webapp.addServletMappingDecoded("/dispatch-target", "dispatch-target");
         addFilter(
-                webapp,
-                "fixture",
-                (servletRequest, servletResponse, chain) -> {
-                    var request = (HttpServletRequest) servletRequest;
-                    var response = (HttpServletResponse) servletResponse;
-                    var context = Context.get();
-                    assertEquals(AGENT_ENABLED, context != null);
-                    String path = request.getPathInfo();
-                    if (path == null) {
-                        chain.doFilter(request, response);
-                        assertSame(context, Context.get());
-                        return;
-                    }
-                    switch (path) {
-                        case "/echo" -> {
-                            request.setCharacterEncoding("ISO-8859-1");
-                            request.getParameterMap();
-                            chain.doFilter(request, response);
-                        }
-                        case "/only", "/form", "/stream", "/reader" -> {
-                            String input = readFilterInput(request, path);
-                            String source = request.getHeader("X-Use-Input");
-                            response.setHeader("X-Fixture-Input", input);
-                            if (source == null || scan(response, "filter-test", request.getParameter(source))) {
-                                response.getWriter().write("Filter response");
-                            }
-                        }
-                        case "/forward-before" -> {
-                            scan(
-                                    response,
-                                    "before-forward",
-                                    "ordinary"); // Populate the extraction cache before dispatch.
-                            request.getRequestDispatcher("/view?sample=" + SCAN_MARKER)
-                                    .forward(request, response);
-                        }
-                        case "/forward-after" -> {
-                            chain.doFilter(request, response);
-                            assertSame(context, Context.get());
-                            request.getRequestDispatcher("/view?sample=" + SCAN_MARKER)
-                                    .forward(request, response);
-                        }
-                        case "/spring-forward" -> {
-                            request.setAttribute("fixture.context", context);
-                            request.getRequestDispatcher("/spring-forward.jsp?sample=" + SCAN_MARKER)
-                                    .forward(request, response);
-                        }
-                        case "/spring-controller", "/javalin-handler" -> {
-                            scan(response, "before-framework-forward", "ordinary");
-                            String framework = path.equals("/spring-controller") ? "/mvc" : "/javalin";
-                            String item = "path".equals(request.getHeader("X-Use-Input")) ? SCAN_MARKER : "ordinary";
-                            request.getRequestDispatcher(framework + "/probe/" + item)
-                                    .forward(request, response);
-                        }
-                        case "/spring-callable", "/spring-executor", "/spring-suspend", "/spring-suspend-form" -> {
-                            var forwardFinished = new CountDownLatch(1);
-                            request.setAttribute("fixture.forwardFinished", forwardFinished);
-                            String handler = path.substring("/spring-".length());
-                            String item = "path".equals(request.getHeader("X-Use-Input")) ? SCAN_MARKER : "ordinary";
-                            String query = "query".equals(request.getHeader("X-Use-Input")) ? SCAN_MARKER : "ordinary";
-                            try {
-                                request.getRequestDispatcher("/mvc/" + handler + "/" + item + "?target=" + query)
-                                        .forward(request, response);
-                                assertFalse(context.getQuery().containsKey("target"));
-                            } finally {
-                                forwardFinished.countDown();
-                            }
-                        }
-                        case "/spring-bound-form" ->
-                            request.getRequestDispatcher("/mvc/bound-form?bound=" + SCAN_MARKER)
-                                    .forward(request, response);
-                        case "/throw" -> {
-                            assertEquals(List.of("previous"), context.getQuery().get("sample"));
-                            response.setHeader("X-Context-Before-Throw", "true");
-                            throw new ServletException("Fixture filter failure");
-                        }
-                        default -> chain.doFilter(request, response);
-                    }
-                    assertSame(context, Context.get());
-                    if (path.startsWith("/forward-")) {
-                        assertFalse(context.getQuery()
-                                .getOrDefault("sample", List.of())
-                                .contains(SCAN_MARKER));
-                        scan(response, "after-forward", SCAN_MARKER);
-                    }
-                },
-                "/filtered-view",
-                "/filter/*",
-                "/form/echo");
+                webapp, "fixture", PlainTomcatTest::dispatchFilterFixture, "/filtered-view", "/filter/*", "/form/echo");
         webapp.getPipeline().addValve(new ValveBase(true) {
             @Override
             public void invoke(Request request, Response response) throws IOException, ServletException {
@@ -308,6 +224,85 @@ public class PlainTomcatTest {
             } finally {
                 tomcat.destroy();
             }
+        }
+    }
+
+    private static void dispatchFilterFixture(
+            ServletRequest servletRequest, ServletResponse servletResponse, FilterChain chain)
+            throws IOException, ServletException {
+        var request = (HttpServletRequest) servletRequest;
+        var response = (HttpServletResponse) servletResponse;
+        var context = Context.get();
+        assertEquals(AGENT_ENABLED, context != null);
+        String path = request.getPathInfo();
+        if (path == null) {
+            chain.doFilter(request, response);
+            assertSame(context, Context.get());
+            return;
+        }
+        switch (path) {
+            case "/echo" -> {
+                request.setCharacterEncoding("ISO-8859-1");
+                request.getParameterMap();
+                chain.doFilter(request, response);
+            }
+            case "/only", "/form", "/stream", "/reader" -> {
+                String input = readFilterInput(request, path);
+                String source = request.getHeader("X-Use-Input");
+                response.setHeader("X-Fixture-Input", input);
+                if (source == null || scan(response, "filter-test", request.getParameter(source))) {
+                    response.getWriter().write("Filter response");
+                }
+            }
+            case "/forward-before" -> {
+                // Populate the extraction cache before dispatch.
+                scan(response, "before-forward", "ordinary");
+                request.getRequestDispatcher("/view?sample=" + SCAN_MARKER).forward(request, response);
+            }
+            case "/forward-after" -> {
+                chain.doFilter(request, response);
+                assertSame(context, Context.get());
+                request.getRequestDispatcher("/view?sample=" + SCAN_MARKER).forward(request, response);
+            }
+            case "/spring-forward" -> {
+                request.setAttribute("fixture.context", context);
+                request.getRequestDispatcher("/spring-forward.jsp?sample=" + SCAN_MARKER)
+                        .forward(request, response);
+            }
+            case "/spring-controller", "/javalin-handler" -> {
+                scan(response, "before-framework-forward", "ordinary");
+                String framework = path.equals("/spring-controller") ? "/mvc" : "/javalin";
+                String item = "path".equals(request.getHeader("X-Use-Input")) ? SCAN_MARKER : "ordinary";
+                request.getRequestDispatcher(framework + "/probe/" + item).forward(request, response);
+            }
+            case "/spring-callable", "/spring-executor", "/spring-suspend", "/spring-suspend-form" -> {
+                var forwardFinished = new CountDownLatch(1);
+                request.setAttribute("fixture.forwardFinished", forwardFinished);
+                String handler = path.substring("/spring-".length());
+                String item = "path".equals(request.getHeader("X-Use-Input")) ? SCAN_MARKER : "ordinary";
+                String query = "query".equals(request.getHeader("X-Use-Input")) ? SCAN_MARKER : "ordinary";
+                try {
+                    request.getRequestDispatcher("/mvc/" + handler + "/" + item + "?target=" + query)
+                            .forward(request, response);
+                    assertFalse(context.getQuery().containsKey("target"));
+                } finally {
+                    forwardFinished.countDown();
+                }
+            }
+            case "/spring-bound-form" ->
+                request.getRequestDispatcher("/mvc/bound-form?bound=" + SCAN_MARKER)
+                        .forward(request, response);
+            case "/throw" -> {
+                assertEquals(List.of("previous"), context.getQuery().get("sample"));
+                response.setHeader("X-Context-Before-Throw", "true");
+                throw new ServletException("Fixture filter failure");
+            }
+            default -> chain.doFilter(request, response);
+        }
+        assertSame(context, Context.get());
+        if (path.startsWith("/forward-")) {
+            assertFalse(context.getQuery().getOrDefault("sample", List.of()).contains(SCAN_MARKER));
+            scan(response, "after-forward", SCAN_MARKER);
         }
     }
 

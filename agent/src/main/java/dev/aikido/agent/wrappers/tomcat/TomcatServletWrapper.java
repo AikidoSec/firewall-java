@@ -177,6 +177,7 @@ public class TomcatServletWrapper implements Wrapper {
                     || !(servletResponse instanceof HttpServletResponse response)) {
                 return false;
             }
+            // A forward can extend a Tomcat scope, but must not start one late for a framework-owned request.
             if (request.getDispatcherType() != DispatcherType.REQUEST || request.isAsyncStarted()) {
                 return false;
             }
