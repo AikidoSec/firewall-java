@@ -91,9 +91,13 @@ public final class ServletForm {
         }
         // Servlet has no query-only parameter API or connector charset accessor. Use best-effort UTF-8
         // decoding for scanning when the form is unread or unavailable.
+        context.setRequestParameters(parameterMap(queryParameters(query)));
+    }
+
+    public static Map<String, List<String>> queryParameters(String query) {
         Map<String, List<String>> fields = new LinkedHashMap<>();
         addParameters(fields, query, StandardCharsets.UTF_8);
-        context.setRequestParameters(parameterMap(fields));
+        return fields;
     }
 
     public byte[] readRemaining(InputStream stream) throws IOException {
