@@ -36,9 +36,9 @@ public final class TomcatServletForm {
         return parse;
     }
 
-    public void finish(boolean successful) {
+    public void finish() {
         activeParse.remove();
-        if (successful && form != null && Context.get() == context) {
+        if (form != null && Context.get() == context) {
             synchronized (context) {
                 // A sink may already have cached the empty body before the first parameter access.
                 context.setBody(form);
@@ -122,20 +122,9 @@ public final class TomcatServletForm {
         }
 
         @Advice.OnMethodExit(onThrowable = Throwable.class, suppress = Throwable.class)
-        public static void exit(
-                @Advice.This HttpServletRequest request,
-                @Advice.Enter TomcatServletForm parse,
-                @Advice.Thrown Throwable failure) {
-            if (parse == null) {
-                return;
-            }
-            boolean successful = false;
-            try {
-                // Tomcat 10 records a failure even when it returns partial parameters. Tomcat 11 throws.
-                successful = failure == null
-                        && !Boolean.TRUE.equals(request.getAttribute("org.apache.catalina.parameter_parse_failed"));
-            } finally {
-                parse.finish(successful);
+        public static void exit(@Advice.Enter TomcatServletForm parse) {
+            if (parse != null) {
+                parse.finish();
             }
         }
     }
@@ -149,7 +138,8 @@ public final class TomcatServletForm {
             return queryValueCounts(length, parameters);
         }
 
-        @Advice.OnMethodExit(suppress = Throwable.class)
+        // Tomcat can keep decoded values even when parsing a later field fails.
+        @Advice.OnMethodExit(onThrowable = Throwable.class, suppress = Throwable.class)
         public static void exit(
                 @Advice.Enter Map<String, Integer> queryCounts,
                 @Advice.FieldValue("paramHashValues") Map<String, List<String>> parameters) {

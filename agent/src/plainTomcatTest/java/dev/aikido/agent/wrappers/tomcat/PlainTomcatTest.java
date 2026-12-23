@@ -304,13 +304,45 @@ public class PlainTomcatTest {
 
     @Tag("tomcat-form-parity")
     @ParameterizedTest
-    @ValueSource(strings = {"malformed", "connector-limit", "inspection-limit"})
-    void preservesTomcatHandlingOfMalformedAndOversizedForms(String fixture) throws Exception {
+    @CsvSource({"bad-value, '&bad=%GG'", "missing-name, '&=value'", "bad-query, ''", "parameter-limit, '&extra=value'"})
+    void inspectsRetainedValuesWithoutChangingTomcatParseFailures(String fixture, String suffix) throws Exception {
+        String path = "/form/retry";
+        if (fixture.equals("bad-query")) {
+            path += "?=query";
+        } else if (fixture.equals("parameter-limit")) {
+            tomcat.getConnector().setMaxParameterCount(1);
+        }
+        String body = "sample=" + FORM_MARKER + suffix;
+        boolean throwsOnFirstAccess =
+                System.getProperty("expectedTomcatVersion").startsWith("11.");
+        boolean retainsForm = !throwsOnFirstAccess || !fixture.equals("bad-query");
+        String expected = retainsForm ? FORM_MARKER : "null";
+
+        var report = sendForm(path, body, false);
+        assertEquals(200, report.statusCode());
+        assertEquals("JSP rendered", report.body().trim());
+        assertEquals(expected, header(report, "X-Fixture-Input"));
+        assertEquals(throwsOnFirstAccess ? "InvalidParameterException" : "none", header(report, "X-Parse-Exception"));
+        assertNull(takeExit().after());
+        assertEquals(AGENT_ENABLED && retainsForm ? 1 : 0, AttackQueue.getSize());
+        if (AGENT_ENABLED && retainsForm) {
+            assertEquals(Map.of("sample", List.of(FORM_MARKER)), formsAtJsp.remove());
+            ServiceConfigStore.updateBlocking(true);
+            var blocked = sendForm(path, body, false);
+            assertEquals(403, blocked.statusCode());
+            assertEquals(expected, header(blocked, "X-Fixture-Input"));
+            assertNull(takeExit().after());
+            assertEquals(2, AttackQueue.getSize());
+        }
+    }
+
+    @Tag("tomcat-form-parity")
+    @ParameterizedTest
+    @ValueSource(strings = {"connector-limit", "inspection-limit"})
+    void preservesTomcatHandlingOfOversizedForms(String fixture) throws Exception {
         String body = "sample=" + FORM_MARKER;
         boolean inspectionLimit = fixture.equals("inspection-limit");
-        if (fixture.equals("malformed")) {
-            body += "&bad=%GG";
-        } else if (inspectionLimit) {
+        if (inspectionLimit) {
             tomcat.getConnector().setMaxPostSize(3 * 1024 * 1024);
             body += "&padding=" + "x".repeat(2 * 1024 * 1024);
         } else {
@@ -320,7 +352,7 @@ public class PlainTomcatTest {
         assertEquals(200, response.statusCode());
         assertEquals("JSP rendered", response.body().trim());
         String expected = fixture.equals("connector-limit") ? SCAN_MARKER : SCAN_MARKER + "|" + FORM_MARKER;
-        if (ServerInfo.getServerNumber().startsWith("11.") && !inspectionLimit) {
+        if (System.getProperty("expectedTomcatVersion").startsWith("11.") && !inspectionLimit) {
             expected = "InvalidParameterException";
         }
         assertEquals(expected, header(response, "X-Fixture-Input"));
@@ -574,6 +606,16 @@ public class PlainTomcatTest {
                         observed = failure.getClass().getSimpleName();
                     }
                     response.setHeader("X-Fixture-Input", observed);
+                }
+                case "/retry" -> {
+                    String parseException = "none";
+                    try {
+                        request.getParameter("sample");
+                    } catch (IllegalStateException failure) {
+                        parseException = failure.getClass().getSimpleName();
+                    }
+                    response.setHeader("X-Parse-Exception", parseException);
+                    response.setHeader("X-Fixture-Input", String.valueOf(request.getParameter("sample")));
                 }
                 default -> throw new ServletException("Unexpected form fixture path");
             }
