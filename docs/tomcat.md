@@ -24,7 +24,8 @@ Restart Tomcat and look for `Instrumentation installed.` in the startup logs at 
 
 - **Filters:** Protection starts just before Tomcat invokes the first servlet or JSP. If a filter forwards before invoking the servlet chain, Zen reports the original URL and scans query parameters from both the original request and the forward target. Code inside filters, requests handled entirely by filters, and forwards started by a filter after the servlet chain returns are outside scope.
 - **Committed responses:** If a filter has already committed the response, Zen can still stop the servlet from running, but it cannot replace the response already sent to the client.
-- **Request bodies and path input:** Zen inspects URL-encoded POST values that Tomcat retains when `getParameter()`, `getParameterValues()`, `getParameterNames()`, or `getParameterMap()` triggers parsing during servlet or JSP handling (including forwards). This includes values retained after a parse error. Forms over 2 MiB, forms parsed before servlet or JSP handling, and bodies read directly through `getReader()` or `getInputStream()` are outside scope. Zen does not scan path values such as `getPathInfo()`.
-- **Dispatch and Servlet API:** Async dispatch and `javax.servlet` apps are outside scope.
+- **Forms:** Body inspection is limited to URL-encoded POST forms up to 2 MiB. Tomcat must parse the form through `getParameter()`, `getParameterValues()`, `getParameterNames()`, or `getParameterMap()` during servlet or JSP handling, including forwards. Forms parsed earlier by filters or read directly through `getReader()` or `getInputStream()` are outside scope. PUT and PATCH still get request metadata inspection.
+- **Path input:** Zen does not scan path values such as `getPathInfo()`.
+- **Dispatch and Servlet API:** Async dispatch and `javax.servlet` apps are outside scope. Form inspection stops once `startAsync()` is called, even on the original request thread.
 - **Endpoint controls:** Endpoint rate limiting, user blocking, and per-user rate limiting are outside scope.
 - **Sidequest:** Outside scope for plain Servlet and JSP apps.
