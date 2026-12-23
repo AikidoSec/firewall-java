@@ -28,7 +28,7 @@ public final class TomcatServletForm {
     }
 
     public static TomcatServletForm begin(ServletContextObject context) {
-        if (activeParse.get() != null || context.getBody() != null) {
+        if (activeParse.get() != null || context.hasParsedBody()) {
             return null;
         }
         var parse = new TomcatServletForm(context);
@@ -39,10 +39,8 @@ public final class TomcatServletForm {
     public void finish() {
         activeParse.remove();
         if (form != null && Context.get() == context) {
-            synchronized (context) {
-                // A sink may already have cached the empty body before the first parameter access.
-                context.setBody(form);
-            }
+            // Parsing adds fields without replacing any controller inputs already collected.
+            context.setParsedForm(form);
         }
     }
 

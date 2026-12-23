@@ -12,11 +12,11 @@ public class StringsFromContext {
     public StringsFromContext(ContextObject contextObject) {
         synchronized (contextObject) {
             sources = Map.of(
-                    "body", loadFromCache(contextObject, "body", contextObject.getBody()),
-                    "query", loadFromCache(contextObject, "query", contextObject.getQuery()),
+                    "body", contextObject.getBodyExtraction(),
+                    "query", contextObject.getQueryExtraction(),
                     "headers", loadFromCache(contextObject, "headers", contextObject.getHeaders()),
                     "cookies", loadFromCache(contextObject, "cookies", contextObject.getCookies()),
-                    "routeParams", loadFromCache(contextObject, "routeParams", contextObject.getParams()));
+                    "routeParams", contextObject.getPathExtraction());
         }
     }
 

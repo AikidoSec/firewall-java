@@ -1,6 +1,7 @@
 package dev.aikido.agent_api.context;
 
 import dev.aikido.agent_api.ShouldBlockRequest.ShouldBlockRequestResult;
+import dev.aikido.agent_api.helpers.extraction.StringExtractor;
 import dev.aikido.agent_api.helpers.extraction.StringExtractor.Extraction;
 import dev.aikido.agent_api.storage.RedirectNode;
 import java.util.*;
@@ -59,6 +60,10 @@ public class ContextObject {
 
     public Object getBody() {
         return body;
+    }
+
+    public Object getBodyForApiDiscovery() {
+        return getBody();
     }
 
     public void setBody(Object body) {
@@ -129,6 +134,29 @@ public class ContextObject {
         return query;
     }
 
+    public Extraction getQueryExtraction() {
+        return loadExtraction("query", () -> StringExtractor.extract(getQuery()));
+    }
+
+    public Extraction getBodyExtraction() {
+        return loadExtraction("body", () -> StringExtractor.extract(getBody()));
+    }
+
+    public Extraction getPathExtraction() {
+        return loadExtraction("routeParams", () -> StringExtractor.extract(getParams()));
+    }
+
+    protected Extraction loadExtraction(String source, Supplier<Extraction> extract) {
+        Extraction cached = cache.get(source);
+        if (cached != null) {
+            return cached;
+        }
+        // Reading input can trigger a nested scan that populates this same cache.
+        Extraction extraction = extract.get();
+        cache.put(source, extraction);
+        return extraction;
+    }
+
     public HashMap<String, List<String>> getCookies() {
         return cookies;
     }
@@ -151,6 +179,34 @@ public class ContextObject {
 
     public int incrementTrackedEventCount() {
         return trackedEventCount.incrementAndGet();
+    }
+
+    protected void copyRequestMetadataFrom(ContextObject request) {
+        method = request.method;
+        source = request.source;
+        url = request.url;
+        route = request.route;
+        remoteAddress = request.remoteAddress;
+        isBehindTrustedProxy = request.isBehindTrustedProxy;
+        headers = copyValues(request.headers);
+        query = copyValues(request.getQuery());
+        cookies = copyValues(request.cookies);
+        user = request.user;
+        rateLimitGroup = request.rateLimitGroup;
+        executedMiddleware = request.executedMiddleware;
+        forcedProtectionOff = request.forcedProtectionOff;
+        trackedEventCount = request.trackedEventCount;
+        // Worker copies still belong to the same request and must share its rate-limit decision.
+        requestRateLimitDecision = request.requestRateLimitDecision;
+        for (RedirectNode start : request.redirectStartNodes) {
+            redirectStartNodes.add(start.copyChain());
+        }
+    }
+
+    protected static HashMap<String, List<String>> copyValues(Map<String, List<String>> values) {
+        HashMap<String, List<String>> copy = new HashMap<>();
+        values.forEach((key, value) -> copy.put(key, new ArrayList<>(value)));
+        return copy;
     }
 
     @Override

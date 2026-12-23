@@ -22,9 +22,9 @@ Restart Tomcat and look for `Instrumentation installed.` in the startup logs at 
 
 ## Limitations
 
-- **Filters:** Protection starts just before Tomcat invokes the first servlet or JSP. If a filter forwards before invoking the servlet chain, Zen reports the original URL and scans query parameters from both the original request and the forward target. Code inside filters, requests handled entirely by filters, and forwards started by a filter after the servlet chain returns are outside scope.
-- **Committed responses:** If a filter has already committed the response, Zen can still stop the servlet from running, but it cannot replace the response already sent to the client.
-- **Request bodies and path input:** Zen inspects URL-encoded POST values that Tomcat retains when `getParameter()`, `getParameterValues()`, `getParameterNames()`, or `getParameterMap()` triggers parsing during servlet or JSP handling (including forwards). This includes values retained after a parse error. Forms over 2 MiB, forms parsed before servlet or JSP handling, and bodies read directly through `getReader()` or `getInputStream()` are outside scope. Zen does not scan path values such as `getPathInfo()`.
-- **Dispatch and Servlet API:** Async dispatch and `javax.servlet` apps are outside scope.
+- **Filters:** Tomcat coverage starts at the application filter chain. Requests owned by Spring MVC, Spring WebFlux, or Javalin follow the framework integration's coverage.
+- **Committed responses:** Zen can still stop a blocked operation, but it cannot replace a response already sent to the client.
+- **Request bodies and path input:** For plain Servlet and JSP code, Zen inspects URL-encoded POST values that Tomcat retains when the application triggers parameter parsing, including values retained after a parse error. Forms over 2 MiB, forms parsed before the application filter chain, and bodies read directly through `getReader()` or `getInputStream()` are outside scope. Plain Servlet path values such as `getPathInfo()` are outside scope.
+- **Dispatch and Servlet API:** Tomcat request capture is limited to synchronous Jakarta Servlet dispatch. Supported executor tasks can use request inputs collected before submission. Kotlin coroutines share the request context and retain forward query parameters across suspension. `javax.servlet` apps are outside scope for the Tomcat integration.
 - **Endpoint controls:** Endpoint rate limiting, user blocking, and per-user rate limiting are outside scope.
 - **Sidequest:** Outside scope for plain Servlet and JSP apps.

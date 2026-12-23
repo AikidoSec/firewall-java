@@ -12,6 +12,7 @@ import dev.aikido.agent.wrappers.sidequest.ServletForm;
 import dev.aikido.agent_api.collectors.WebRequestCollector;
 import dev.aikido.agent_api.collectors.WebResponseCollector;
 import dev.aikido.agent_api.context.Context;
+import dev.aikido.agent_api.context.ServletContextObject;
 import dev.aikido.agent_api.context.SpringMVCContextObject;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
@@ -76,8 +77,15 @@ public class SpringMVCJakartaWrapper implements Wrapper {
                 @Advice.Argument(value = 1, typing = DYNAMIC, optional = true) HttpServletResponse response,
                 @Advice.Local("restoreRequestScope") Runnable restoreRequestScope)
                 throws Throwable {
+            // A forward from a Tomcat-owned application chain stays in that request scope.
             if (request == null) {
                 return response;
+            }
+            if (Context.get() instanceof ServletContextObject) {
+                return null;
+            }
+            if (request.getDispatcherType() == DispatcherType.FORWARD && Context.isBypassed()) {
+                return null;
             }
             // extract headers :
             HashMap<String, Enumeration<String>> headersMap = new HashMap<>();

@@ -7,17 +7,18 @@ import dev.aikido.agent.wrappers.sidequest.ServletForm;
 import dev.aikido.agent_api.collectors.WebRequestCollector;
 import dev.aikido.agent_api.collectors.WebResponseCollector;
 import dev.aikido.agent_api.context.Context;
+import dev.aikido.agent_api.context.JavalinContextObject;
 import dev.aikido.agent_api.context.ServletContextObject;
 import dev.aikido.agent_api.context.SpringContextObject;
 import dev.aikido.agent_api.helpers.logging.LogManager;
-import jakarta.servlet.AsyncContext;
 import jakarta.servlet.DispatcherType;
-import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.Servlet;
 import jakarta.servlet.ServletRequest;
 import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -25,14 +26,29 @@ import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Objects;
 import net.bytebuddy.asm.Advice;
 import net.bytebuddy.description.method.MethodDescription;
 import net.bytebuddy.description.type.TypeDescription;
 import net.bytebuddy.matcher.ElementMatcher;
+import org.apache.catalina.core.ApplicationFilterConfig;
 
 public class TomcatServletWrapper implements Wrapper {
+    private static final String SPRING_REQUEST_FILTER = "org.springframework.web.filter.RequestContextFilter";
+
+    private static final ClassValue<MethodHandle> FILTER_GETTERS = new ClassValue<>() {
+        @Override
+        protected MethodHandle computeValue(Class<?> configType) {
+            try {
+                // Read the instance Tomcat has already initialized, without calling getFilter().
+                return MethodHandles.privateLookupIn(configType, MethodHandles.lookup())
+                        .unreflectGetter(configType.getDeclaredField("filter"));
+            } catch (ReflectiveOperationException failure) {
+                LogManager.getLogger(TomcatServletWrapper.class).debug(failure);
+                return null;
+            }
+        }
+    };
+
     @Override
     public String getName() {
         return ServletAdvice.class.getName();
@@ -68,45 +84,117 @@ public class TomcatServletWrapper implements Wrapper {
         return false;
     }
 
+    public static boolean isSpringRequestFilter(Object config, String filterClass) {
+        if (SPRING_REQUEST_FILTER.equals(filterClass)) {
+            return true;
+        }
+        try {
+            var getter = FILTER_GETTERS.get(config.getClass());
+            if (getter != null) {
+                Object filter = getter.invoke(config);
+                for (Class<?> type = filter == null ? null : filter.getClass();
+                        type != null;
+                        type = type.getSuperclass()) {
+                    if (SPRING_REQUEST_FILTER.equals(type.getName())) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Throwable failure) {
+            LogManager.getLogger(TomcatServletWrapper.class).debug(failure);
+        }
+        return false;
+    }
+
+    public static Runnable openForwardQuery(ServletContextObject context, String query) {
+        var target = ServletForm.queryParameters(query);
+        return target.isEmpty() ? null : context.openForwardQuery(target);
+    }
+
+    public static class Forward implements Wrapper {
+        @Override
+        public String getName() {
+            return ForwardAdvice.class.getName();
+        }
+
+        @Override
+        public ElementMatcher<? super MethodDescription> getMatcher() {
+            return isDeclaredBy(getTypeMatcher())
+                    .and(named("invoke"))
+                    .and(returns(void.class))
+                    .and(takesArguments(3))
+                    .and(takesArgument(0, named("jakarta.servlet.ServletRequest")))
+                    .and(takesArgument(1, named("jakarta.servlet.ServletResponse")))
+                    .and(takesArgument(2, named("org.apache.catalina.core.ApplicationDispatcher$State")));
+        }
+
+        @Override
+        public ElementMatcher<? super TypeDescription> getTypeMatcher() {
+            return named("org.apache.catalina.core.ApplicationDispatcher");
+        }
+    }
+
+    public static class ForwardAdvice {
+        @Advice.OnMethodEnter(suppress = Throwable.class)
+        public static Runnable enter(
+                @Advice.Argument(0) ServletRequest request, @Advice.FieldValue("queryString") String targetQuery) {
+            // The dispatcher has prepared the forward wrapper, but has not started the target chain yet.
+            if (targetQuery == null
+                    || request.getDispatcherType() != DispatcherType.FORWARD
+                    || request.isAsyncStarted()) {
+                return null;
+            }
+            if (Context.get() instanceof ServletContextObject context) {
+                return openForwardQuery(context, targetQuery);
+            }
+            return null;
+        }
+
+        @Advice.OnMethodExit(onThrowable = Throwable.class, suppress = Throwable.class)
+        public static void exit(@Advice.Enter Runnable restoreQuery) {
+            if (restoreQuery != null) {
+                restoreQuery.run();
+            }
+        }
+    }
+
     public static class ServletAdvice {
         @Advice.OnMethodEnter(skipOn = Advice.OnNonDefaultValue.class, suppress = Throwable.class)
         public static boolean enter(
                 @Advice.FieldValue("pos") int position,
                 @Advice.FieldValue("n") int filterCount,
+                @Advice.FieldValue("filters") ApplicationFilterConfig[] filters,
                 @Advice.FieldValue("servlet") Servlet servlet,
                 @Advice.Argument(0) ServletRequest servletRequest,
                 @Advice.Argument(1) ServletResponse servletResponse,
-                @Advice.Local("restoreRequestScope") Runnable restoreRequestScope) {
-            // At the end of the chain the framework filters have had a chance to install their own context.
-            if (position < filterCount || servlet == null) {
+                @Advice.Local("restoreRequestScope") Runnable restoreRequestScope,
+                @Advice.Local("requestContext") ServletContextObject context) {
+            // Tomcat advances pos before calling each filter. The first call encloses the whole chain.
+            if (position != 0 || servlet == null) {
                 return false;
             }
             if (!(servletRequest instanceof HttpServletRequest request)
                     || !(servletResponse instanceof HttpServletResponse response)) {
                 return false;
             }
-            var dispatcher = request.getDispatcherType();
-            String servletReached = "dev.aikido.agent.tomcat.servletReached";
-            if (dispatcher != DispatcherType.REQUEST && dispatcher != DispatcherType.FORWARD) {
+            if (request.getDispatcherType() != DispatcherType.REQUEST || request.isAsyncStarted()) {
                 return false;
             }
-            if (request.getAttribute(servletReached) != null) {
-                return false;
-            }
-            // Remember framework-owned requests too: their forwards must not start Tomcat protection late.
-            request.setAttribute(servletReached, Boolean.TRUE);
-            boolean initialForward = dispatcher == DispatcherType.FORWARD;
             var currentContext = Context.get();
-            boolean forwardAlreadyScoped =
-                    currentContext != null || request.getAttribute(AsyncContext.ASYNC_REQUEST_URI) != null;
-            if (initialForward && forwardAlreadyScoped) {
-                return false;
-            }
-            if (currentContext instanceof SpringContextObject || Context.isBypassed()) {
+            if (currentContext instanceof SpringContextObject
+                    || currentContext instanceof JavalinContextObject
+                    || currentContext instanceof ServletContextObject
+                    || Context.isBypassed()) {
                 return false;
             }
             if (hasFrameworkSource(servlet.getClass())) {
                 return false;
+            }
+            // Spring's request filter can also be mapped to a plain servlet or JSP.
+            for (int i = 0; i < filterCount; i++) {
+                if (isSpringRequestFilter(filters[i], filters[i].getFilterClass())) {
+                    return false;
+                }
             }
 
             WebRequestCollector.Res result;
@@ -128,21 +216,18 @@ public class TomcatServletWrapper implements Wrapper {
                         values.add(cookie.getValue());
                     }
                 }
-                String targetQuery = request.getQueryString();
-                String originalQuery = targetQuery;
-                String targetUrl = request.getRequestURL().toString();
-                String targetUri = null;
-                String originalUri = null;
-                if (initialForward
-                        && request.getAttribute(RequestDispatcher.FORWARD_REQUEST_URI) instanceof String forwardUri) {
-                    targetUri = request.getRequestURI();
-                    originalUri = forwardUri;
-                    originalQuery = (String) request.getAttribute(RequestDispatcher.FORWARD_QUERY_STRING);
+                String query = request.getQueryString();
+                String url = request.getRequestURL().toString();
+                if (query != null && !query.isEmpty()) {
+                    url += "?" + query;
                 }
-                String url = requestUrlForReporting(targetUrl, targetUri, originalUri, originalQuery);
-                var queryParameters = queryParametersForScanning(targetQuery, originalQuery);
-                var context = new ServletContextObject(
-                        request.getMethod(), url, request.getRemoteAddr(), queryParameters, cookies, headers);
+                context = new ServletContextObject(
+                        request.getMethod(),
+                        url,
+                        request.getRemoteAddr(),
+                        ServletForm.queryParameters(query),
+                        cookies,
+                        headers);
                 restoreRequestScope = Context.openAsyncScope(null, false);
                 result = WebRequestCollector.reportWithoutCounting(context);
                 if (result == null) {
@@ -154,10 +239,10 @@ public class TomcatServletWrapper implements Wrapper {
                 return false;
             }
 
-            // Once blocked, skip the servlet even if a filter has already committed the response or writing fails.
+            // A container component may already have committed the response before the application chain.
             try {
                 if (!response.isCommitted()) {
-                    // The block replaces the entire response, including any framing set by filters.
+                    // The block replaces the entire response, including any framing already set.
                     response.reset();
                     response.setStatus(result.status());
                     response.setContentType("text/plain");
@@ -175,42 +260,24 @@ public class TomcatServletWrapper implements Wrapper {
                 @Advice.Argument(1) ServletResponse response,
                 @Advice.Thrown Throwable failure,
                 @Advice.Enter boolean skipped,
-                @Advice.Local("restoreRequestScope") Runnable restoreRequestScope) {
+                @Advice.Local("restoreRequestScope") Runnable restoreRequestScope,
+                @Advice.Local("requestContext") ServletContextObject context) {
             if (restoreRequestScope == null) {
                 return;
             }
             try {
+                if (Context.get() != context) {
+                    return;
+                }
                 var httpResponse = (HttpServletResponse) response;
                 int status = httpResponse.getStatus();
-                boolean servletCompleted = !skipped && failure == null;
+                boolean chainCompleted = !skipped && failure == null;
                 // Committed errors still inform attack-wave detection without adding route hits.
                 boolean committedError = status >= 400 && httpResponse.isCommitted();
-                WebResponseCollector.report(servletCompleted || committedError ? status : 0);
+                WebResponseCollector.report(chainCompleted || committedError ? status : 0);
             } finally {
                 restoreRequestScope.run();
             }
         }
-    }
-
-    public static String requestUrlForReporting(String targetUrl, String targetUri, String originalUri, String query) {
-        // Keep the scheme and authority; path-based forwards replace the raw request URI and query.
-        String url = targetUrl;
-        if (originalUri != null && targetUrl.endsWith(targetUri)) {
-            url = targetUrl.substring(0, targetUrl.length() - targetUri.length()) + originalUri;
-        }
-        return query == null || query.isEmpty() ? url : url + "?" + query;
-    }
-
-    public static Map<String, List<String>> queryParametersForScanning(String targetQuery, String originalQuery) {
-        var parameters = ServletForm.queryParameters(targetQuery);
-        if (!Objects.equals(targetQuery, originalQuery)) {
-            ServletForm.queryParameters(originalQuery).forEach((name, values) -> {
-                var targetValues = parameters.putIfAbsent(name, values);
-                if (targetValues != null) {
-                    targetValues.addAll(values);
-                }
-            });
-        }
-        return parameters;
     }
 }

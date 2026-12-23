@@ -51,6 +51,12 @@ public class StringExtractor {
         public boolean depthLimitReached() {
             return depthLimitReached;
         }
+
+        public Extraction withAdditionalValues(Extraction additional) {
+            var combined = new HashMap<>(paths);
+            additional.paths.forEach(combined::putIfAbsent);
+            return new Extraction(combined, depthLimitReached || additional.depthLimitReached);
+        }
     }
 
     // Render only paths that survive deduplication. Nested maps often overwrite the same key at every level.
