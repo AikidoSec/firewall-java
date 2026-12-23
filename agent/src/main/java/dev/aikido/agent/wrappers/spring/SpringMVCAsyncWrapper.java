@@ -6,7 +6,6 @@ import static net.bytebuddy.matcher.ElementMatchers.takesArgument;
 
 import dev.aikido.agent.wrappers.Wrapper;
 import dev.aikido.agent_api.context.Context;
-import dev.aikido.agent_api.context.SpringMVCContextObject;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
 import java.lang.reflect.InvocationHandler;
@@ -52,25 +51,21 @@ public class SpringMVCAsyncWrapper implements Wrapper {
 
     public static class ContextInterceptor implements InvocationHandler {
         private static final Logger logger = LogManager.getLogger(ContextInterceptor.class);
-        private SpringMVCContextObject snapshot;
-        private boolean bypassed;
+        private SpringRequestSnapshot snapshot;
         private Runnable restore;
 
         @Override
         public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
             switch (method.getName()) {
                 case "beforeConcurrentHandling":
-                    bypassed = Context.isBypassed();
-                    if (Context.get() instanceof SpringMVCContextObject context) {
-                        try {
-                            snapshot = context.copyForAsyncTask();
-                        } catch (Throwable e) {
-                            logger.debug(e);
-                        }
+                    try {
+                        snapshot = SpringRequestSnapshot.capture();
+                    } catch (Throwable e) {
+                        logger.debug(e);
                     }
                     return null;
                 case "preProcess":
-                    restore = Context.openAsyncScope(snapshot, bypassed);
+                    restore = snapshot == null ? Context.openAsyncScope(null, false) : snapshot.open();
                     snapshot = null;
                     return null;
                 case "postProcess":

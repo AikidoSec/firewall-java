@@ -8,7 +8,7 @@ import java.net.InetSocketAddress;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-public class SpringWebfluxContextObject extends SpringContextObject {
+public class SpringWebfluxContextObject extends SpringContextObject implements PropagatedRequest {
     public SpringWebfluxContextObject(
             String method,
             String uri,
@@ -47,6 +47,7 @@ public class SpringWebfluxContextObject extends SpringContextObject {
         copyAsyncStateFrom(request);
     }
 
+    @Override
     public synchronized SpringWebfluxContextObject copyForAsyncTask() {
         return new SpringWebfluxContextObject(this);
     }

@@ -9,8 +9,7 @@ import static net.bytebuddy.matcher.ElementMatchers.takesArguments;
 
 import dev.aikido.agent.wrappers.Wrapper;
 import dev.aikido.agent_api.context.Context;
-import dev.aikido.agent_api.context.SpringMVCContextObject;
-import dev.aikido.agent_api.context.SpringWebfluxContextObject;
+import dev.aikido.agent_api.context.PropagatedRequest;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import java.util.concurrent.CompletableFuture;
@@ -175,11 +174,7 @@ public final class SpringMVCForkJoinWrapper {
             }
             // A joining worker can help execute queued tasks. Unrelated queued work must not
             // inherit that worker's request context, while a direct invoke (no entry) stays inline.
-            var current = Context.get();
-            if (snapshot == NO_REQUEST
-                    && !(current instanceof SpringMVCContextObject)
-                    && !(current instanceof SpringWebfluxContextObject)
-                    && !Context.isBypassed()) {
+            if (snapshot == NO_REQUEST && !(Context.get() instanceof PropagatedRequest) && !Context.isBypassed()) {
                 return null;
             }
             return snapshot.open();

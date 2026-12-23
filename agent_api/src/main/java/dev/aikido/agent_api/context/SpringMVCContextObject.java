@@ -7,7 +7,7 @@ import static dev.aikido.agent_api.helpers.url.BuildRouteFromUrl.buildRouteFromU
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-public class SpringMVCContextObject extends SpringContextObject {
+public class SpringMVCContextObject extends SpringContextObject implements PropagatedRequest {
     public SpringMVCContextObject(
             String method,
             StringBuffer url,
@@ -33,6 +33,7 @@ public class SpringMVCContextObject extends SpringContextObject {
         this.redirectStartNodes = new CopyOnWriteArrayList<>();
     }
 
+    @Override
     public synchronized SpringMVCContextObject copyForAsyncTask() {
         return new SpringMVCContextObject(this);
     }

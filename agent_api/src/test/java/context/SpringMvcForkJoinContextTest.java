@@ -15,6 +15,7 @@ import dev.aikido.agent_api.SetUser;
 import dev.aikido.agent_api.collectors.SQLCollector;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
+import dev.aikido.agent_api.context.ServletContextObject;
 import dev.aikido.agent_api.context.SpringMVCContextObject;
 import dev.aikido.agent_api.storage.PendingHostnamesStore;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
@@ -22,6 +23,7 @@ import dev.aikido.agent_api.storage.routes.RoutesStore;
 import dev.aikido.agent_api.vulnerabilities.sql_injection.SQLInjectionException;
 import java.lang.reflect.InaccessibleObjectException;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
@@ -45,6 +47,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -462,11 +465,22 @@ class SpringMvcForkJoinContextTest {
         assertNull(await(pool.submit(rejected)));
     }
 
-    @Test
-    void helpingWorkerDoesNotShareItsRequestContextWithUnrelatedTasks() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"spring", "servlet"})
+    void helpingWorkerDoesNotShareItsRequestContextWithUnrelatedTasks(String source) throws Exception {
         var release = new CountDownLatch(1);
         var started = new CountDownLatch(1);
-        setRequest();
+        if (source.equals("servlet")) {
+            Context.set(new ServletContextObject(
+                    "GET",
+                    "http://localhost/test",
+                    "127.0.0.1",
+                    Map.of("marker", List.of("request-marker")),
+                    new HashMap<>(),
+                    new HashMap<>()));
+        } else {
+            setRequest();
+        }
         var outer = pool.submit(() -> {
             assertEquals("request-marker", marker());
             started.countDown();
@@ -484,6 +498,47 @@ class SpringMvcForkJoinContextTest {
         }
         await(outer);
         assertNull(await(unrelated));
+    }
+
+    @Test
+    void servletSnapshotKeepsCapturedInputsWhenNewInputsAreAdded() {
+        var request = new ServletContextObject(
+                "POST", "http://localhost/test", "127.0.0.1", Map.of(), new HashMap<>(), new HashMap<>());
+        request.setParsedForm(Map.of("original", List.of("first-form", "second-form")));
+        request.setParameter("original", "first-path");
+        var snapshot = request.copyForAsyncTask();
+        assertEquals(
+                Set.of("original", "first-form", "second-form"),
+                snapshot.getBodyExtraction().values());
+        assertEquals(
+                Set.of("original", "first-path"), snapshot.getPathExtraction().values());
+
+        snapshot.setBodyElement("bound", "added-form");
+        snapshot.setParameter("bound", "added-path");
+        assertEquals(
+                Set.of("original", "bound", "first-form", "second-form", "added-form"),
+                snapshot.getBodyExtraction().values());
+        assertEquals(
+                Set.of("original", "bound", "first-path", "added-path"),
+                snapshot.getPathExtraction().values());
+    }
+
+    @Test
+    void servletSnapshotKeepsQueryWhenBodyExtractionFails() throws Exception {
+        Context.set(
+                new ServletContextObject(
+                        "POST",
+                        "http://localhost/test",
+                        "127.0.0.1",
+                        Map.of("marker", List.of("request-marker")),
+                        new HashMap<>(),
+                        new HashMap<>()) {
+                    @Override
+                    public Object getBody() {
+                        throw new IllegalStateException("Fixture body unavailable");
+                    }
+                });
+        assertEquals("request-marker", await(pool.submit(SpringMvcForkJoinContextTest::marker)));
     }
 
     @Test

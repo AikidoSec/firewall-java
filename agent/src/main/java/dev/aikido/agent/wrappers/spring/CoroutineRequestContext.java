@@ -4,8 +4,10 @@ import static dev.aikido.agent.wrappers.spring.ReactorContextBridge.REQUEST_KEY;
 
 import dev.aikido.agent.wrappers.spring.ReactorContextBridge.Request;
 import dev.aikido.agent_api.context.Context;
-import dev.aikido.agent_api.context.SpringContextObject;
+import dev.aikido.agent_api.context.PropagatedRequest;
+import dev.aikido.agent_api.context.ServletContextObject;
 import java.util.function.BiFunction;
+import java.util.function.Supplier;
 import kotlin.coroutines.AbstractCoroutineContextElement;
 import kotlin.coroutines.CoroutineContext;
 import kotlinx.coroutines.ThreadContextElement;
@@ -36,10 +38,11 @@ public final class CoroutineRequestContext implements BiFunction<Object, Object,
         if (Context.isBypassed()) {
             return context.plus(new RequestElement(new Request(null, true)));
         }
-        if (Context.get() instanceof SpringContextObject spring) {
+        var current = Context.get();
+        if (current instanceof PropagatedRequest) {
             // Keep late controller inputs and SetUser changes visible after suspension, including
             // when Spring creates the coroutine before it invokes the controller method.
-            return context.plus(new RequestElement(new Request(spring, false)));
+            return context.plus(new RequestElement(new Request(current, false)));
         }
         // An unrelated coroutine may resume inline on a request thread, or on an executor
         // whose submission hook captured that thread's request. Mask it during the resume.
@@ -75,18 +78,34 @@ public final class CoroutineRequestContext implements BiFunction<Object, Object,
     private static final class RequestElement extends AbstractCoroutineContextElement
             implements ThreadContextElement<Runnable> {
         private final Request request;
+        private final Supplier<Runnable> forwardQuery;
 
         RequestElement(Request request) {
             super(KEY);
             this.request = request;
+            // Share live request inputs, but keep the query visible even after a forward returns.
+            forwardQuery = request.context() instanceof ServletContextObject servlet
+                    ? servlet.captureForwardQueryScope()
+                    : null;
         }
 
         @Override
         public Runnable updateThreadContext(CoroutineContext context) {
-            if (this == NO_REQUEST && !(Context.get() instanceof SpringContextObject) && !Context.isBypassed()) {
+            if (this == NO_REQUEST && !(Context.get() instanceof PropagatedRequest) && !Context.isBypassed()) {
                 return NOOP;
             }
-            return request.open();
+            var restoreRequest = request.open();
+            if (forwardQuery == null) {
+                return restoreRequest;
+            }
+            var restoreQuery = forwardQuery.get();
+            return () -> {
+                try {
+                    restoreQuery.run();
+                } finally {
+                    restoreRequest.run();
+                }
+            };
         }
 
         @Override

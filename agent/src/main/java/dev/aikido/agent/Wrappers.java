@@ -33,6 +33,7 @@ public final class Wrappers {
             new SpringMVCJakartaWrapper(),
             new SpringMVCJavaxWrapper(),
             new TomcatServletWrapper(),
+            new TomcatServletWrapper.Forward(),
             new TomcatServletForm.RequestParser(),
             new TomcatServletForm.BodyParser(),
             new SpringMVCAsyncWrapper(),
