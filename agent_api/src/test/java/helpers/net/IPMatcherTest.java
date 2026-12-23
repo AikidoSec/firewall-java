@@ -13,6 +13,7 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 // Port of zen-internals src/ip_matcher/ip_matcher_test.rs and the matcher cases of src/ffi_bindings/ip_matcher_test.rs.
 public class IPMatcherTest {
@@ -34,7 +35,9 @@ public class IPMatcherTest {
 
     // expand("192.168.0.%d/32", 3, 24) returns ["192.168.0.3/32", "192.168.0.24/32"]
     private static List<String> expand(String template, int... values) {
-        return Arrays.stream(values).mapToObj(value -> String.format(Locale.ROOT, template, value)).toList();
+        return Arrays.stream(values)
+                .mapToObj(value -> String.format(Locale.ROOT, template, value))
+                .toList();
     }
 
     private static List<String> expandRange(String template, int first, int last) {
@@ -83,8 +86,8 @@ public class IPMatcherTest {
 
     @Test
     public void checkWithSingleIpv4s() {
-        IPMatcher matcher = new IPMatcher(
-                expand("192.168.0.%d/32", 0, 3, 24, 52, 123, 124, 125, 170, 171, 222, 234, 255));
+        IPMatcher matcher =
+                new IPMatcher(expand("192.168.0.%d/32", 0, 3, 24, 52, 123, 124, 125, 170, 171, 222, 234, 255));
 
         assertMatches(matcher, "192.168.0.255", "192.168.0.24");
         assertNoMatch(matcher, "192.168.0.254", "192.168.0.1");
@@ -246,20 +249,13 @@ public class IPMatcherTest {
                 "2001:db8:1:ffff::1",
                 "2001:db8::f",
                 "[2001:db8::f]");
-        assertNoMatch(
-                matcher,
-                "192.168.0.0/16",
-                "192.168.1.1",
-                "2001:db8:2::1",
-                "not-an-address",
-                "192.168.0.999",
-                "");
+        assertNoMatch(matcher, "192.168.0.0/16", "192.168.1.1", "2001:db8:2::1", "not-an-address", "192.168.0.999", "");
     }
 
     @Test
     public void preservesEmbeddedIpv4AndMappedAddressForms() {
-        IPMatcher matcher = matcherOf(
-                "64:ff9b::192.0.2.1", "::ffff:127.0.0.1", "::ffff:0.0.0.0", "::ffff:0:0:0:0", "192.0.2.55");
+        IPMatcher matcher =
+                matcherOf("64:ff9b::192.0.2.1", "::ffff:127.0.0.1", "::ffff:0.0.0.0", "::ffff:0:0:0:0", "192.0.2.55");
 
         assertMatches(
                 matcher,
@@ -295,6 +291,103 @@ public class IPMatcherTest {
 
         assertMatches(matcher, "224.0.0.1", "255.255.255.255", "e000::1", "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff");
         assertNoMatch(matcher, "223.255.255.255", "dfff:ffff:ffff:ffff:ffff:ffff:ffff:ffff");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "2001:db8::/63, 2001:db8::, 2001:db8:0:1:ffff:ffff:ffff:ffff, 2001:db8:0:2::",
+        "2001:db8::/64, 2001:db8::, 2001:db8::ffff:ffff:ffff:ffff, 2001:db8:0:1::",
+        "2001:db8::/65, 2001:db8::, 2001:db8::7fff:ffff:ffff:ffff, 2001:db8::8000:0:0:0",
+        "2001:db8::/127, 2001:db8::, 2001:db8::1, 2001:db8::2"
+    })
+    void matchesIpv6PrefixBoundaries(String network, String first, String last, String afterLast) {
+        IPMatcher matcher = matcherOf(network);
+
+        assertEquals(0, matcher.rejectedCount());
+        assertMatches(matcher, first, last);
+        assertNoMatch(matcher, "2001:db7:ffff:ffff:ffff:ffff:ffff:ffff", afterLast);
+    }
+
+    @Test
+    void matchesContainedIpv6SubnetsButNotBroaderOrDisjointSubnets() {
+        IPMatcher matcher = matcherOf("2001:db8:1::/48", "2001:db8:3::/48");
+
+        assertMatches(matcher, "2001:db8:1::/48", "2001:db8:1:ffff::/64", "2001:db8:3:1::/64");
+        assertNoMatch(matcher, "::/0", "2001:db8::/32", "2001:db8:1::/47", "2001:db8:2::/48");
+    }
+
+    @Test
+    void summarizesSiblingIpv6SubnetsAndKeepsGapsBetweenRanges() {
+        IPMatcher matcher = matcherOf("2001:db8:0:1::/64", "2001:db8::/64", "2001:db8::1", "2001:db8:0:3::/64");
+        IPMatcher summarized = matcherOf("2001:db8::/63", "2001:db8:0:3::/64");
+
+        assertEquals(0, matcher.rejectedCount());
+        assertEquals(summarized.memorySize(), matcher.memorySize());
+        assertMatches(matcher, "2001:db8::/63", "2001:db8:0:3::1");
+        assertNoMatch(matcher, "2001:db8:0:2::1", "2001:db8::/62");
+    }
+
+    @Test
+    void keepsAdjacentIpv6HostsInSeparatePrefixesAcrossTheLowerWordBoundary() {
+        String last = "2001:db8::ffff:ffff:ffff:ffff";
+        String next = "2001:db8:0:1::";
+        IPMatcher matcher = matcherOf(next, last);
+
+        assertMatches(matcher, last, next);
+        assertNoMatch(matcher, "2001:db8::ffff:ffff:ffff:fffe", "2001:db8:0:1::1", "2001:db8::/63");
+    }
+
+    @Test
+    void matchesExpandedEmbeddedIpv4AgainstTheSameIpv6Address() {
+        IPMatcher matcher = matcherOf("2001:DB8:0:0:0:0:192.0.2.1");
+
+        assertEquals(0, matcher.rejectedCount());
+        assertMatches(matcher, "2001:db8::c000:201", "[2001:db8::192.0.2.1]:443");
+        assertNoMatch(matcher, "192.0.2.1", "2001:db8::192.0.2.2");
+    }
+
+    @Test
+    void onlyMapsIndividualIpv6AddressesToIpv4Lookups() {
+        IPMatcher matcher = matcherOf("192.0.2.0/24");
+
+        assertMatches(matcher, "::ffff:192.0.2.1", "::ffff:192.0.2.1/128");
+        assertNoMatch(matcher, "::ffff:192.0.2.0/120");
+    }
+
+    @Test
+    void ignoresSurroundingWhitespaceInNetworkEntriesAndLookups() {
+        IPMatcher matcher = matcherOf(" \t192.0.2.0/24\r\n", "\f2001:db8::/32\u000b");
+
+        assertEquals(0, matcher.rejectedCount());
+        assertMatches(matcher, " 192.0.2.1 ", "\t[2001:DB8::1]:443\n");
+        assertNoMatch(matcher, " \t\r\n", " 192.0.3.1 ");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "192.0.2",
+                "192.0.2.1/",
+                "192.0.2.1/32/32",
+                "192.0.2.1/33",
+                "192.0.-1.1",
+                "192.0.9223372036854775808.1",
+                "2001:db8::/129",
+                "2001:db8::/x",
+                "2001:db8::abcde",
+                "2001:db8::g",
+                "2001:db8::1::2",
+                "2001:db8:0:0:0:0:0:1:2",
+                "2001:db8:0:0:0:0:0::1:2",
+                "2001:db8:0:0:0:0:192.0.2.256",
+                "2001:db8::192.0.2.256",
+                "[2001:db8::1"
+            })
+    void rejectsMalformedNetworkEntriesAndLookups(String input) {
+        IPMatcher matcher = matcherOf("0.0.0.0/0", "::/0", input);
+
+        assertEquals(1, matcher.rejectedCount());
+        assertNoMatch(matcher, input);
     }
 
     @Test

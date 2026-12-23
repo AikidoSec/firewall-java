@@ -6,6 +6,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.aikido.agent_api.storage.SidequestWatchlist.IpChangeResult;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class SidequestWatchlistTest {
     private final SidequestWatchlist watchlist = new SidequestWatchlist();
@@ -82,6 +84,41 @@ class SidequestWatchlistTest {
 
         assertFalse(watchlist.applyConfig(config(2, false)));
         assertTrue(watchlist.applyConfig(config(3, false)));
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            value = {
+                "updatedAt | 11.5",
+                "responseTimeoutMs | 2147483648",
+                "maxBodySizeBytes | 0",
+                "maxBodySizeBytes | 2147483648",
+                "maxInflightRequests | -1",
+                "enabled | {}",
+                "enabled | 1",
+                "sidequestIPs | {}",
+                "sidequestIPs | [null]",
+                "sidequestIPs | [\"fe80::1%eth0\"]"
+            },
+            delimiter = '|')
+    void rejectsInvalidConfigWithoutChangingTheActiveSnapshot(String field, String value) {
+        assertTrue(watchlist.applyConfig(config(10, true)));
+        JsonObject invalid = config(11, false);
+        invalid.add(field, JsonParser.parseString(value));
+
+        assertFalse(watchlist.applyConfig(invalid));
+        assertNotNull(watchlist.settingsForIp("192.0.2.1"));
+        assertTrue(watchlist.applyConfig(config(11, false)));
+    }
+
+    @Test
+    void matchesNoRequestsWhenAnEnabledWatchlistIsEmpty() {
+        JsonObject empty = config(10, true);
+        empty.add("sidequestIPs", JsonParser.parseString("[]"));
+
+        assertTrue(watchlist.applyConfig(empty));
+        assertTrue(watchlist.isEnabled());
+        assertNull(watchlist.settingsForIp("192.0.2.1"));
     }
 
     private static JsonObject config(long version, boolean enabled) {

@@ -7,14 +7,20 @@ import static org.mockito.Mockito.*;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.aikido.agent_api.background.cloud.api.ReportingApiHTTP;
+import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
+import dev.aikido.agent_api.storage.SidequestWatchlist;
 import dev.aikido.agent_api.storage.SidequestWatchlist.Settings;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
@@ -31,6 +37,173 @@ class SidequestTest {
     @AfterEach
     void removeClient() {
         Sidequest.useApi(null);
+    }
+
+    @Test
+    void onlySelectsEligibleRequestsFromTheWatchlist() {
+        try (var singleton = mockStatic(SidequestWatchlist.class)) {
+            var watchlist = mock(SidequestWatchlist.class);
+            singleton.when(SidequestWatchlist::getInstance).thenReturn(watchlist);
+            when(watchlist.settingsForIp("192.0.2.1")).thenReturn(settings);
+            when(context.getRemoteAddress()).thenReturn("192.0.2.1");
+            when(context.getForcedProtectionOff()).thenReturn(Optional.of(false));
+
+            assertNull(Sidequest.settingsFor(null, "/form"));
+            assertNull(Sidequest.settingsFor(context, "/form"));
+            when(context.getMethod()).thenReturn("POST");
+            assertNull(Sidequest.settingsFor(context, null));
+            assertNull(Sidequest.settingsFor(context, "form"));
+            assertSame(settings, Sidequest.settingsFor(context, "/form"));
+            when(context.getForcedProtectionOff()).thenReturn(Optional.of(true));
+            assertNull(Sidequest.settingsFor(context, "/form"));
+            when(context.getRemoteAddress()).thenReturn("192.0.2.2");
+            assertNull(Sidequest.settingsFor(context, "/form"));
+            Sidequest.useApi(null);
+            assertNull(Sidequest.settingsFor(context, "/form"));
+        }
+    }
+
+    @Test
+    void rejectsBypassedRequests() {
+        Runnable restore = Context.openAsyncScope(context, true);
+        try {
+            when(context.getMethod()).thenReturn("POST");
+            assertNull(Sidequest.settingsFor(context, "/form"));
+        } finally {
+            restore.run();
+        }
+    }
+
+    @Test
+    void releasesAnUnusedSlotAndCannotResolveItAfterClosing() {
+        try (var attempt = Sidequest.reserveAttempt(settings)) {
+            assertNotNull(attempt);
+            assertNull(Sidequest.tryRequest(settings, context, "/form", null));
+            attempt.close();
+            assertNull(attempt.resolve(context, "/form", "POST", null, null, null, futureDeadline()));
+            verifyNoInteractions(api);
+            try (var next = Sidequest.reserveAttempt(settings)) {
+                assertNotNull(next);
+            }
+        }
+    }
+
+    @Test
+    void releasesTheSlotAfterAnExpiredAttemptWithoutCallingCloud() {
+        try (var attempt = Sidequest.reserveAttempt(settings)) {
+            assertNotNull(attempt);
+            long expired = System.nanoTime() - TimeUnit.SECONDS.toNanos(1);
+            assertNull(attempt.resolve(context, "/form", "POST", null, null, null, expired));
+            try (var next = Sidequest.reserveAttempt(settings)) {
+                assertNotNull(next);
+                attempt.close();
+                try (var extra = Sidequest.reserveAttempt(settings)) {
+                    assertNull(extra);
+                }
+            }
+        }
+        verifyNoInteractions(api);
+    }
+
+    @Test
+    void restoresTheRequestContextWhenReadingTheFormFails() {
+        respond("""
+                {"kind":"form","continuationId":"test-id","bodyFields":["challenge"]}
+                """);
+        Runnable restore = Context.openAsyncScope(context, false);
+        try {
+            assertNull(Sidequest.tryRequest(settings, context, "/form", (limit, deadline) -> {
+                assertNull(Context.get());
+                throw new IOException("Form unavailable");
+            }));
+            assertSame(context, Context.get());
+            verify(api, never()).submitSidequestForm(any(), anyLong());
+        } finally {
+            restore.run();
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "'Application/JSON; charset=UTF-8', , 8, true",
+        "application/x-www-form-urlencoded, , -1, true",
+        "application/json, gzip, 8, false",
+        "application/json, , 9, false",
+        "text/plain, , 8, false",
+        ", , 8, false"
+    })
+    void checksFormMediaTypeEncodingAndSize(String contentType, String encoding, long length, boolean expected) {
+        assertEquals(expected, Sidequest.canReadForm(contentType, encoding, length, 8));
+    }
+
+    @Test
+    void preservesUnrelatedOriginalResponseHeadersOnly() {
+        assertFalse(Sidequest.keepOriginalResponseHeader("Content-Encoding"));
+        assertFalse(Sidequest.keepOriginalResponseHeader("sEt-CoOkIe"));
+        assertTrue(Sidequest.keepOriginalResponseHeader("X-Request-Id"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{\"kind\":\"form\",\"bodyFields\":[\"challenge\"]}",
+                "{\"kind\":\"form\",\"continuationId\":\"\",\"bodyFields\":[\"challenge\"]}",
+                "{\"kind\":\"form\",\"continuationId\":\"id\"}",
+                "{\"kind\":\"form\",\"continuationId\":\"id\",\"bodyFields\":\"challenge\"}",
+                "{\"kind\":\"form\",\"continuationId\":\"id\",\"bodyFields\":[1]}"
+            })
+    void doesNotReadTheFormWhenCloudReturnsAnIncompleteAction(String action) {
+        respond(action);
+
+        assertNull(Sidequest.tryRequest(settings, context, "/form", (limit, deadline) -> fail("Read form body")));
+        verify(api, never()).submitSidequestForm(any(), anyLong());
+    }
+
+    @Test
+    void doesNotReadUnsupportedFormMediaTypes() {
+        respond("""
+                {"kind":"form","continuationId":"test-id","bodyFields":["challenge"]}
+                """);
+
+        assertNull(Sidequest.tryRequest(
+                settings,
+                context,
+                "/form",
+                "text/plain",
+                (limit, deadline) -> fail("Read form body"),
+                () -> StandardCharsets.UTF_8));
+        verify(api, never()).submitSidequestForm(any(), anyLong());
+    }
+
+    @Test
+    void doesNotSubmitAnUnavailableOrOversizedBody() {
+        respond("""
+                {"kind":"form","continuationId":"test-id","bodyFields":["challenge"]}
+                """);
+
+        assertNull(Sidequest.tryRequest(settings, context, "/form", (limit, deadline) -> null));
+        assertNull(Sidequest.tryRequest(settings, context, "/form", (limit, deadline) -> new byte[limit + 1]));
+        verify(api, never()).submitSidequestForm(any(), anyLong());
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{}",
+                "{\"status\":\"200\"}",
+                "{\"status\":[]}",
+                "{\"status\":200,\"bodyBase64\":42}",
+                "{\"status\":200,\"headers\":[]}",
+                "{\"status\":200,\"headers\":{\"Bad Name\":\"value\"}}",
+                "{\"status\":200,\"headers\":{\"X-Test\":true}}",
+                "{\"status\":200,\"headers\":{\"X-Test\":\"first\\nsecond\"}}"
+            })
+    void fallsThroughForMalformedDecoyFields(String fields) {
+        var action = json(fields);
+        action.addProperty("kind", "decoy");
+        when(api.fetchSidequestResponse(any(), anyLong())).thenReturn(action);
+
+        assertNull(Sidequest.tryRequest(settings, context, "/", null));
     }
 
     @ParameterizedTest
@@ -170,6 +343,10 @@ class SidequestTest {
 
     private void respond(String action) {
         when(api.fetchSidequestResponse(any(), anyLong())).thenReturn(json(action));
+    }
+
+    private static long futureDeadline() {
+        return System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
     }
 
     private static JsonObject json(String value) {
