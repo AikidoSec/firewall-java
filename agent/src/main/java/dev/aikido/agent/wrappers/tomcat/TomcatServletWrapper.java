@@ -25,6 +25,7 @@ import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import net.bytebuddy.asm.Advice;
 import net.bytebuddy.description.method.MethodDescription;
@@ -52,7 +53,7 @@ public class TomcatServletWrapper implements Wrapper {
         return named("org.apache.catalina.core.ApplicationFilterChain");
     }
 
-    // Inlined advice can call this without linking the agent to the servlet's classloader.
+    // Helpers called by inlined advice must not depend on Jakarta Servlet types from Tomcat's classloader.
     public static boolean hasFrameworkSource(Class<?> servletType) {
         for (Class<?> type = servletType; type != null; type = type.getSuperclass()) {
             switch (type.getName()) {
@@ -128,29 +129,18 @@ public class TomcatServletWrapper implements Wrapper {
                     }
                 }
                 String targetQuery = request.getQueryString();
-                String query = targetQuery;
-                String url = request.getRequestURL().toString();
+                String originalQuery = targetQuery;
+                String targetUrl = request.getRequestURL().toString();
+                String targetUri = null;
+                String originalUri = null;
                 if (initialForward
-                        && request.getAttribute(RequestDispatcher.FORWARD_REQUEST_URI) instanceof String originalUri) {
-                    // Keep the scheme and authority; path-based forwards replace the raw request URI and query.
-                    String targetUri = request.getRequestURI();
-                    if (url.endsWith(targetUri)) {
-                        url = url.substring(0, url.length() - targetUri.length()) + originalUri;
-                    }
-                    query = (String) request.getAttribute(RequestDispatcher.FORWARD_QUERY_STRING);
+                        && request.getAttribute(RequestDispatcher.FORWARD_REQUEST_URI) instanceof String forwardUri) {
+                    targetUri = request.getRequestURI();
+                    originalUri = forwardUri;
+                    originalQuery = (String) request.getAttribute(RequestDispatcher.FORWARD_QUERY_STRING);
                 }
-                if (query != null && !query.isEmpty()) {
-                    url += "?" + query;
-                }
-                var queryParameters = ServletForm.queryParameters(targetQuery);
-                if (!Objects.equals(targetQuery, query)) {
-                    for (var entry : ServletForm.queryParameters(query).entrySet()) {
-                        var values = queryParameters.putIfAbsent(entry.getKey(), entry.getValue());
-                        if (values != null) {
-                            values.addAll(entry.getValue());
-                        }
-                    }
-                }
+                String url = requestUrlForReporting(targetUrl, targetUri, originalUri, originalQuery);
+                var queryParameters = queryParametersForScanning(targetQuery, originalQuery);
                 var context = new ServletContextObject(
                         request.getMethod(), url, request.getRemoteAddr(), queryParameters, cookies, headers);
                 restoreRequestScope = Context.openAsyncScope(null, false);
@@ -200,5 +190,27 @@ public class TomcatServletWrapper implements Wrapper {
                 restoreRequestScope.run();
             }
         }
+    }
+
+    public static String requestUrlForReporting(String targetUrl, String targetUri, String originalUri, String query) {
+        // Keep the scheme and authority; path-based forwards replace the raw request URI and query.
+        String url = targetUrl;
+        if (originalUri != null && targetUrl.endsWith(targetUri)) {
+            url = targetUrl.substring(0, targetUrl.length() - targetUri.length()) + originalUri;
+        }
+        return query == null || query.isEmpty() ? url : url + "?" + query;
+    }
+
+    public static Map<String, List<String>> queryParametersForScanning(String targetQuery, String originalQuery) {
+        var parameters = ServletForm.queryParameters(targetQuery);
+        if (!Objects.equals(targetQuery, originalQuery)) {
+            ServletForm.queryParameters(originalQuery).forEach((name, values) -> {
+                var targetValues = parameters.putIfAbsent(name, values);
+                if (targetValues != null) {
+                    targetValues.addAll(values);
+                }
+            });
+        }
+        return parameters;
     }
 }
