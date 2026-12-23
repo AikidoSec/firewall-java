@@ -3,6 +3,7 @@ package dev.aikido.agent.wrappers.tomcat;
 import static org.junit.jupiter.api.Assertions.*;
 
 import dev.aikido.agent_api.background.cloud.api.ReportingApi;
+import dev.aikido.agent_api.background.cloud.api.events.DetectedAttack.DetectedAttackEvent;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.ContextObject;
 import dev.aikido.agent_api.storage.AttackQueue;
@@ -20,8 +21,11 @@ import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpServletResponseWrapper;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.StringWriter;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -29,6 +33,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -44,6 +49,7 @@ import org.apache.tomcat.util.descriptor.web.FilterDef;
 import org.apache.tomcat.util.descriptor.web.FilterMap;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -53,10 +59,13 @@ import org.springframework.web.servlet.FrameworkServlet;
 
 public class PlainTomcatTest {
     private static final String SCAN_MARKER = "zen-fixture-marker";
+    private static final String FORM_MARKER = "zen-form-fixture-marker";
+    private static final boolean AGENT_ENABLED = !Boolean.parseBoolean(System.getenv("AIKIDO_DISABLE"));
     private final LinkedBlockingQueue<RequestExit> exits = new LinkedBlockingQueue<>();
     private final HttpClient client = HttpClient.newHttpClient();
     private Tomcat tomcat;
     private URI baseUri;
+    private final LinkedBlockingQueue<Object> formsAtJsp = new LinkedBlockingQueue<>();
 
     @BeforeEach
     void startTomcat(@TempDir Path directory) throws Exception {
@@ -88,6 +97,8 @@ public class PlainTomcatTest {
         webapp.addServletMappingDecoded("/throw", "app");
         webapp.addServletMappingDecoded("/filter-missing.php", "app");
         webapp.addServletMappingDecoded("/servlet-missing.php", "app");
+        Tomcat.addServlet(webapp, "form", new FormServlet(formsAtJsp));
+        webapp.addServletMappingDecoded("/form/*", "form");
         var asyncServlet = Tomcat.addServlet(webapp, "async", new HttpServlet() {
             @Override
             protected void doGet(HttpServletRequest request, HttpServletResponse response)
@@ -233,6 +244,91 @@ public class PlainTomcatTest {
                 1, StatisticsStore.getStatsRecord().requests().attacksDetected().blocked());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"parameter", "values", "names", "map", "jsp", "chunked"})
+    void reportsAndBlocksAFormOnlyMarker(String access) throws Exception {
+        var report = sendForm("/form/" + access, "sample=first&sample=" + FORM_MARKER, access.equals("chunked"));
+        assertEquals(200, report.statusCode());
+        assertEquals("JSP rendered", report.body().trim());
+        assertNull(takeExit().after());
+        assertEquals(Map.of("sample", List.of("first", FORM_MARKER)), formsAtJsp.remove());
+        assertEquals(1, AttackQueue.getSize());
+        var reported = assertInstanceOf(DetectedAttackEvent.class, AttackQueue.get());
+        assertEquals("body", reported.attack().source());
+        assertEquals(FORM_MARKER, reported.attack().payload());
+        assertFalse(reported.attack().blocked());
+        assertEquals(1, StatisticsStore.getStatsRecord().requests().total());
+        assertEquals(
+                0, StatisticsStore.getStatsRecord().requests().attacksDetected().blocked());
+
+        ServiceConfigStore.updateBlocking(true);
+        var block = sendForm("/form/" + access, "sample=" + FORM_MARKER, access.equals("chunked"));
+        assertEquals(403, block.statusCode());
+        assertFalse(block.body().contains("JSP rendered"));
+        assertNull(takeExit().after());
+        assertEquals(1, AttackQueue.getSize());
+        var blocked = assertInstanceOf(DetectedAttackEvent.class, AttackQueue.get());
+        assertEquals("body", blocked.attack().source());
+        assertTrue(blocked.attack().blocked());
+        assertEquals(
+                1, StatisticsStore.getStatsRecord().requests().attacksDetected().blocked());
+    }
+
+    @Tag("tomcat-form-parity")
+    @Test
+    void preservesRepeatedParametersAndTomcatDecodingAcrossAForward() throws Exception {
+        var response = sendForm("/form/echo?sample=query", "sample=one&sample=one&sample=caf%E9&other=a+b", false);
+        assertEquals(200, response.statusCode());
+        assertEquals("JSP rendered", response.body().trim());
+        assertEquals("query%7Cone%7Cone%7Ccaf%C3%A9/a+b", header(response, "X-Fixture-Input"));
+        assertNull(takeExit().after());
+        if (AGENT_ENABLED) {
+            assertEquals(Map.of("sample", List.of("one", "one", "café"), "other", List.of("a b")), formsAtJsp.remove());
+            assertEquals(1, StatisticsStore.getStatsRecord().requests().total());
+        }
+    }
+
+    @Tag("tomcat-form-parity")
+    @ParameterizedTest
+    @ValueSource(strings = {"stream", "reader"})
+    void preservesRawBodyAndSubsequentParameterAccess(String access) throws Exception {
+        String body = "sample=" + FORM_MARKER + "&other=a+b";
+        var response = sendForm("/form/" + access + "?sample=query", body, false);
+        assertEquals(200, response.statusCode());
+        assertEquals("JSP rendered", response.body().trim());
+        assertEquals(body + "/query", header(response, "X-Fixture-Input"));
+        assertNull(takeExit().after());
+        assertEquals(0, AttackQueue.getSize());
+        assertTrue(formsAtJsp.isEmpty());
+    }
+
+    @Tag("tomcat-form-parity")
+    @ParameterizedTest
+    @ValueSource(strings = {"malformed", "connector-limit", "inspection-limit"})
+    void preservesTomcatHandlingOfMalformedAndOversizedForms(String fixture) throws Exception {
+        String body = "sample=" + FORM_MARKER;
+        boolean inspectionLimit = fixture.equals("inspection-limit");
+        if (fixture.equals("malformed")) {
+            body += "&bad=%GG";
+        } else if (inspectionLimit) {
+            tomcat.getConnector().setMaxPostSize(3 * 1024 * 1024);
+            body += "&padding=" + "x".repeat(2 * 1024 * 1024);
+        } else {
+            tomcat.getConnector().setMaxPostSize(16);
+        }
+        var response = sendForm("/form/invalid?sample=" + SCAN_MARKER, body, inspectionLimit);
+        assertEquals(200, response.statusCode());
+        assertEquals("JSP rendered", response.body().trim());
+        String expected = fixture.equals("connector-limit") ? SCAN_MARKER : SCAN_MARKER + "|" + FORM_MARKER;
+        if (ServerInfo.getServerNumber().startsWith("11.") && !inspectionLimit) {
+            expected = "InvalidParameterException";
+        }
+        assertEquals(expected, header(response, "X-Fixture-Input"));
+        assertNull(takeExit().after());
+        assertEquals(AGENT_ENABLED ? 1 : 0, AttackQueue.getSize());
+        assertTrue(formsAtJsp.isEmpty());
+    }
+
     @Test
     void restoresThePriorContextWhenTheServletThrows() throws Exception {
         var failed = send(HttpRequest.newBuilder(baseUri.resolve("/throw?sample=previous"))
@@ -357,6 +453,16 @@ public class PlainTomcatTest {
         return client.send(request.timeout(Duration.ofSeconds(15)).build(), HttpResponse.BodyHandlers.ofString());
     }
 
+    private HttpResponse<String> sendForm(String path, String body, boolean chunked) throws Exception {
+        var publisher = chunked
+                ? HttpRequest.BodyPublishers.ofInputStream(
+                        () -> new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)))
+                : HttpRequest.BodyPublishers.ofString(body);
+        return send(HttpRequest.newBuilder(baseUri.resolve(path))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(publisher));
+    }
+
     private RequestExit takeExit() throws InterruptedException {
         var exit = exits.poll(5, TimeUnit.SECONDS);
         assertNotNull(exit);
@@ -414,9 +520,81 @@ public class PlainTomcatTest {
         }
     }
 
+    private static class FormServlet extends HttpServlet {
+        private final LinkedBlockingQueue<Object> formsAtJsp;
+
+        FormServlet(LinkedBlockingQueue<Object> formsAtJsp) {
+            this.formsAtJsp = formsAtJsp;
+        }
+
+        @Override
+        protected void doPost(HttpServletRequest request, HttpServletResponse response)
+                throws IOException, ServletException {
+            var context = Context.get();
+            assertEquals(AGENT_ENABLED, context != null);
+            // Exercise the scanner's empty-body cache before Tomcat has parsed any parameters.
+            if (!"/invalid".equals(request.getPathInfo())) {
+                Scanner.scanForGivenVulnerability(FIXTURE_VULNERABILITY, "before-form", new String[0]);
+            }
+            request.setCharacterEncoding("ISO-8859-1");
+            switch (request.getPathInfo()) {
+                case "/parameter" -> request.getParameter("sample");
+                case "/values" -> request.getParameterValues("sample");
+                case "/names" -> request.getParameterNames();
+                case "/map", "/chunked" -> request.getParameterMap();
+                case "/jsp" -> request.setAttribute("fixture.parseInJsp", Boolean.TRUE);
+                case "/echo" -> {
+                    var parameters = request.getParameterMap();
+                    assertEquals(List.of("sample", "other"), Collections.list(request.getParameterNames()));
+                    assertEquals("query", request.getParameter("sample"));
+                    assertArrayEquals(parameters.get("sample"), request.getParameterValues("sample"));
+                    assertEquals(-1, request.getInputStream().read());
+                    response.setHeader(
+                            "X-Fixture-Input",
+                            URLEncoder.encode(String.join("|", parameters.get("sample")), StandardCharsets.UTF_8) + "/"
+                                    + URLEncoder.encode(request.getParameter("other"), StandardCharsets.UTF_8));
+                }
+                case "/stream", "/reader" -> {
+                    String raw;
+                    if ("/stream".equals(request.getPathInfo())) {
+                        raw = new String(request.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1);
+                    } else {
+                        var writer = new StringWriter();
+                        request.getReader().transferTo(writer);
+                        raw = writer.toString();
+                    }
+                    response.setHeader(
+                            "X-Fixture-Input", raw + "/" + String.join("|", request.getParameterValues("sample")));
+                }
+                case "/invalid" -> {
+                    String observed;
+                    try {
+                        observed = String.join("|", request.getParameterValues("sample"));
+                    } catch (IllegalStateException failure) {
+                        observed = failure.getClass().getSimpleName();
+                    }
+                    response.setHeader("X-Fixture-Input", observed);
+                }
+                default -> throw new ServletException("Unexpected form fixture path");
+            }
+            request.setAttribute("fixture.context", context);
+            request.setAttribute("fixture.formObserver", formsAtJsp);
+            request.getRequestDispatcher("/index.jsp").forward(request, response);
+        }
+    }
+
     public static boolean allowJspRender(HttpServletRequest request, HttpServletResponse response) {
-        if (Context.get() == null || Context.get() != request.getAttribute("fixture.context")) {
+        var context = Context.get();
+        if (AGENT_ENABLED != (context != null) || context != request.getAttribute("fixture.context")) {
             throw new AssertionError("The forward did not preserve the servlet context");
+        }
+        if (Boolean.TRUE.equals(request.getAttribute("fixture.parseInJsp"))) {
+            request.getParameter("sample");
+        }
+        if (context != null && context.getBody() != null && request.getAttribute("fixture.formObserver") != null) {
+            @SuppressWarnings("unchecked")
+            var observer = (LinkedBlockingQueue<Object>) request.getAttribute("fixture.formObserver");
+            observer.add(context.getBody());
         }
         try {
             Scanner.scanForGivenVulnerability(FIXTURE_VULNERABILITY, "jsp-test", new String[0]);
@@ -431,7 +609,7 @@ public class PlainTomcatTest {
     private static final Vulnerabilities.Vulnerability FIXTURE_VULNERABILITY = new Vulnerabilities.Vulnerability() {
         @Override
         public Detector getDetector() {
-            return (input, arguments) -> SCAN_MARKER.equals(input)
+            return (input, arguments) -> (SCAN_MARKER.equals(input) || FORM_MARKER.equals(input))
                     ? new Detector.DetectorResult(true, Map.of(), new AikidoException("Blocked fixture marker"))
                     : new Detector.DetectorResult();
         }
