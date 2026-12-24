@@ -1,13 +1,34 @@
 package dev.aikido.agent_api.helpers.patterns;
 
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
 import com.google.gson.reflect.TypeToken;
+import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Map;
 import java.util.Objects;
 
 public final class LooksLikeJWT {
+    private static final Gson DEFAULT_GSON = new Gson();
+    private static final Gson STRUCTURED_GSON = new GsonBuilder()
+            .setObjectToNumberStrategy(reader -> {
+                String number = reader.nextString();
+                if (number.indexOf('.') >= 0 || number.indexOf('e') >= 0 || number.indexOf('E') >= 0) {
+                    return Double.valueOf(number);
+                }
+                var integer = new BigInteger(number);
+                if (integer.bitLength() <= 31) {
+                    return integer.intValue();
+                }
+                if (integer.bitLength() <= 63) {
+                    return integer.longValue();
+                }
+                return integer;
+            })
+            .create();
+
     private LooksLikeJWT() {}
 
     public static boolean hasJwtShape(String jwt) {
@@ -24,6 +45,14 @@ public final class LooksLikeJWT {
     }
 
     public static Result tryDecodeAsJwt(String jwt) {
+        return tryDecodeAsJwt(jwt, DEFAULT_GSON);
+    }
+
+    public static Result tryDecodeStructuredJwt(String jwt) {
+        return tryDecodeAsJwt(jwt, STRUCTURED_GSON);
+    }
+
+    private static Result tryDecodeAsJwt(String jwt, Gson gson) {
         // Check if the JWT contains the required parts
         if (jwt == null || !jwt.contains(".")) {
             return new Result(false, null);
@@ -38,9 +67,8 @@ public final class LooksLikeJWT {
 
         try {
             // Decode the middle part (payload) of the JWT
-            String payload = new String(Base64.getUrlDecoder().decode(parts[1]));
+            String payload = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8);
 
-            Gson gson = new Gson();
             Map<String, Object> jwtPayload = gson.fromJson(payload, new TypeToken<Map<String, Object>>() {}.getType());
 
             return new Result(true, jwtPayload);

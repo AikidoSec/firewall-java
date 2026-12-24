@@ -5,6 +5,7 @@ import dev.aikido.agent.wrappers.file.FileConstructorMultiArgumentWrapper;
 import dev.aikido.agent.wrappers.file.FileConstructorSingleArgumentWrapper;
 import dev.aikido.agent.wrappers.javalin.*;
 import dev.aikido.agent.wrappers.jdbc.*;
+import dev.aikido.agent.wrappers.mongo.MongoReadWrapper;
 import dev.aikido.agent.wrappers.spring.CompletionStageCallbackWrapper;
 import dev.aikido.agent.wrappers.spring.CoroutineContextWrapper;
 import dev.aikido.agent.wrappers.spring.ReactorSourceWrapper;
@@ -51,6 +52,7 @@ public final class Wrappers {
             new MysqlCJWrapper(),
             new MSSQLWrapper(),
             new MariaDBWrapper(),
+            new MongoReadWrapper(),
             // SSRF/HTTP wrappers
             new HttpURLConnectionWrapper(),
             new InetAddressWrapper(),

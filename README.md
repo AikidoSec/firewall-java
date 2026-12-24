@@ -59,6 +59,9 @@ Zen operates autonomously on the same server as your Java app to:
 * ✅ [`PostgreSQL JDBC Driver`](https://mvnrepository.com/artifact/org.postgresql/postgresql)
 * ✅ [`HyperSQL JDBC Driver`](https://mvnrepository.com/artifact/org.hsqldb/hsqldb)
 * ✅ `SQLite JDBC Drivers`
+* ✅ [`MongoDB Java Sync Driver`](https://mvnrepository.com/artifact/org.mongodb/mongodb-driver-sync)
+  * Verified on **5.0.1**, **5.2.1**, and **5.6.1** for `find(filter).first()` and Spring Data MongoDB **4.3.4** `MongoTemplate.find`, `findOne`, and `exists` (via `countDocuments`). Other driver and Spring Data versions are unverified. Reactive MongoDB, writes, bulk operations, and application-issued aggregation pipelines are outside this coverage.
+  * Matching uses the filter after driver encoding. For finds and counts, Zen also recognizes the exact decimal string representation of a request `BigInteger` outside the signed 64-bit range, as produced by Spring Data's default converter. Other type changes can prevent a match. Branches beyond the scan depth limit are skipped.
 
 ### API Tools
 * ✅ [`OkHttp`](https://mvnrepository.com/artifact/com.squareup.okhttp3/okhttp) (*no SSRF redirect coverage*)

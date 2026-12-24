@@ -92,6 +92,9 @@ jobs:
           - { app: { name: SpringBoot2.7Postgres, test_file: end2end/spring_boot_2.7_postgres.py, db: postgres_database }, jdk: { version: 27, distribution: temurin } }
           - { app: { name: SpringBoot2.7Postgres, test_file: end2end/spring_boot_2.7_postgres.py, db: postgres_database }, jdk: { version: 27, distribution: corretto } }
           - { app: { name: SpringBoot2.7Postgres, test_file: end2end/spring_boot_2.7_postgres.py, db: postgres_database }, jdk: { version: 27, distribution: oracle } }
+        include:
+          - app: { name: SpringBootMongo, test_file: end2end/spring_boot_mongo.py, db: mongo_database }
+            jdk: { version: 21, distribution: temurin }
     steps:
       - name: Download build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -128,6 +131,8 @@ jobs:
 
       - name: Start Application (with and without Zen)
         working-directory: ./sample-apps/${{ matrix.app.name }}
+        env:
+          SPRING_DATA_MONGODB_URI: ${{ matrix.app.db == 'mongo_database' && 'mongodb://root:example@localhost:27017/my_database?authSource=admin' || '' }}
         run: |
           nohup make runWithoutZen > output_without_zen.log & sleep 5
           nohup make run > output.log & sleep 5

@@ -14,6 +14,7 @@ dependencies {
     compileOnly platform('org.jetbrains.kotlin:kotlin-bom:2.1.0') // Javalin
     compileOnly 'org.springframework:spring-web:5.3.39'
     compileOnly 'org.jetbrains.kotlinx:kotlinx-coroutines-reactor:1.10.2'
+    compileOnly 'org.mongodb:mongodb-driver-core:5.0.1' // Loaded by the application
 
     // Keep all of Reactor Netty's transitive Netty modules on the patched release.
     compileOnly platform('io.netty:netty-bom:4.2.22.Final')
@@ -80,11 +81,35 @@ testing {
                 implementation 'com.google.code.gson:gson:2.11.0'
             }
         }
+        // Match SpringBootMongo without changing the Spring 5 unit test classpath.
+        [mongoReadTest: '5.0.1', mongoRead52Test: '5.2.1', mongoRead56Test: '5.6.1'].each { suiteName, driverVersion ->
+            register(suiteName, JvmTestSuite) {
+                useJUnitJupiter('5.9.2')
+                sources.java.setSrcDirs(['src/mongoReadTest/java'])
+                dependencies {
+                    compileOnly project(':agent_api')
+                    implementation "org.mongodb:mongodb-driver-sync:${driverVersion}"
+                    implementation 'org.springframework.data:spring-data-mongodb:4.3.4'
+                    implementation 'org.springframework:spring-web:6.1.13'
+                }
+            }
+        }
     }
 }
 
 tasks.named('compileWebFluxTomcatTestJava', JavaCompile) {
     options.release = 17
+}
+
+['mongoReadTest', 'mongoRead52Test', 'mongoRead56Test'].each { suiteName ->
+    tasks.named("compile${suiteName.capitalize()}Java", JavaCompile) {
+        options.release = 17
+    }
+    tasks.named(suiteName, Test) {
+        def agentJar = tasks.named('shadowJar').flatMap { it.archiveFile }
+        inputs.file(agentJar).withPropertyName('zenAgentJar').withPathSensitivity(PathSensitivity.NONE)
+        jvmArgumentProviders.add({ ["-javaagent:${agentJar.get().asFile}=mode=daemon-disabled".toString()] } as CommandLineArgumentProvider)
+    }
 }
 
 tasks.named('check') {

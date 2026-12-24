@@ -2,6 +2,7 @@ package dev.aikido.agent_api.context;
 
 import dev.aikido.agent_api.ShouldBlockRequest.ShouldBlockRequestResult;
 import dev.aikido.agent_api.helpers.extraction.StringExtractor.Extraction;
+import dev.aikido.agent_api.helpers.extraction.StructuredRequestBody;
 import dev.aikido.agent_api.storage.RedirectNode;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -28,6 +29,8 @@ public class ContextObject {
     protected transient volatile Optional<Boolean> forcedProtectionOff = Optional.empty();
     protected transient AtomicInteger trackedEventCount = new AtomicInteger();
     protected transient RequestRateLimitDecision requestRateLimitDecision = new RequestRateLimitDecision();
+    // Null means the body has not been captured; an empty Optional caches an absent body.
+    private transient Optional<Object> structuredBody;
 
     public ShouldBlockRequestResult getOrEvaluateRateLimitDecision(Supplier<ShouldBlockRequestResult> evaluate) {
         return requestRateLimitDecision.getOrEvaluate(evaluate);
@@ -61,8 +64,27 @@ public class ContextObject {
         return body;
     }
 
-    public void setBody(Object body) {
+    public synchronized Object getStructuredBody() {
+        if (structuredBody == null) {
+            structuredBody = Optional.ofNullable(StructuredRequestBody.capture(getBody()));
+        }
+        return structuredBody.orElse(null);
+    }
+
+    protected void invalidateStructuredBody() {
+        structuredBody = null;
+    }
+
+    protected void copyStructuredBodyFrom(ContextObject request) {
+        synchronized (request) {
+            request.getStructuredBody();
+            structuredBody = request.structuredBody;
+        }
+    }
+
+    public synchronized void setBody(Object body) {
         this.body = body;
+        invalidateStructuredBody();
         this.cache.remove("body"); // Reset cache
     }
 

@@ -10,13 +10,13 @@ from .test_ratelimiting import test_ratelimiting, test_ratelimiting_per_user
 from .test_payloads_safe_vs_unsafe import test_payloads_safe_vs_unsafe
 
 class App:
-    def __init__(self, port):
+    def __init__(self, port, event_url="http://localhost:5000"):
         self.urls = {
             "enabled": f"http://localhost:{port}",
             "disabled": f"http://localhost:{port + 1}"
         }
         self.payloads = {}
-        self.event_handler = EventHandler()
+        self.event_handler = EventHandler(event_url)
         if not wait_until_live(self.urls["enabled"]):
             raise Exception(self.urls["enabled"] + " is not turning on.")
         if not wait_until_live(self.urls["disabled"]):

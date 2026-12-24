@@ -1,5 +1,6 @@
 package dev.aikido.agent_api.context;
 
+import dev.aikido.agent_api.collectors.NoSQLCollector;
 import dev.aikido.agent_api.helpers.extraction.StringExtractor;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.storage.RedirectNode;
@@ -26,7 +27,8 @@ public class SpringContextObject extends ContextObject {
         return params;
     }
 
-    public void setBodyElement(String key, Object value) {
+    public synchronized void setBodyElement(String key, Object value) {
+        invalidateStructuredBody();
         bodyMap.put(key, value);
         cache.remove("body"); // Reset body cache.
     }
@@ -63,6 +65,13 @@ public class SpringContextObject extends ContextObject {
             cache.put("body", bodyStrings);
         } catch (Throwable failure) {
             LogManager.getLogger(SpringContextObject.class).debug(failure);
+        }
+        if (NoSQLCollector.isMongoReadInstrumentationActive()) {
+            try {
+                copyStructuredBodyFrom(request);
+            } catch (Throwable failure) {
+                LogManager.getLogger(SpringContextObject.class).debug(failure);
+            }
         }
     }
 
