@@ -1,6 +1,7 @@
 package dev.aikido.agent_api.context;
 
 import dev.aikido.agent_api.ShouldBlockRequest.ShouldBlockRequestResult;
+import dev.aikido.agent_api.helpers.extraction.StringExtractor;
 import dev.aikido.agent_api.helpers.extraction.StringExtractor.Extraction;
 import dev.aikido.agent_api.storage.RedirectNode;
 import java.util.*;
@@ -59,6 +60,14 @@ public class ContextObject {
 
     public Object getBody() {
         return body;
+    }
+
+    public Object getBodyForApiDiscovery(String dataType) {
+        return getBody();
+    }
+
+    public Extraction extractBodyStrings() {
+        return StringExtractor.extract(getBody());
     }
 
     public void setBody(Object body) {
