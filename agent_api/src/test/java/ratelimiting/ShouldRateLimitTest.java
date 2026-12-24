@@ -59,6 +59,23 @@ public class ShouldRateLimitTest {
     }
 
     @Test
+    void testEmbeddedIpv4PathUsesSameExactRouteLimitAsHexIpv6Path() {
+        setEmptyConfigWithEndpointList(
+                List.of(new Endpoint("GET", "/lookup/:ip", 1, 60_000, List.of(), false, false, true)));
+
+        String remoteAddress = "198.51.100.10";
+        String hexPath = "/lookup/::ffff:c000:201";
+        var hexRoute = new RouteMetadata(buildRouteFromUrl(hexPath), hexPath, "GET");
+        assertFalse(ShouldRateLimit.shouldRateLimit(hexRoute, null, null, remoteAddress)
+                .block());
+
+        String mixedPath = "/lookup/[::0ffff:192.0.2.001]";
+        var mixedRoute = new RouteMetadata(buildRouteFromUrl(mixedPath), mixedPath, "GET");
+        assertTrue(ShouldRateLimit.shouldRateLimit(mixedRoute, null, null, remoteAddress)
+                .block());
+    }
+
+    @Test
     public void testRateLimitingByUser() {
         List<Endpoint> endpoints = new ArrayList<>();
         endpoints.add(new Endpoint(
