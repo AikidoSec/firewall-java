@@ -10,7 +10,18 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 // Jackson belongs to the host application. Resolve its public API once per node type without linking against it.
-record JacksonTreeAccess(MethodHandle fields, MethodHandle isTextual, MethodHandle textValue, MethodHandle pojo) {
+record JacksonTreeAccess(
+        MethodHandle fields,
+        MethodHandle isTextual,
+        MethodHandle textValue,
+        MethodHandle pojo,
+        MethodHandle isNumber,
+        MethodHandle numberValue,
+        MethodHandle isBoolean,
+        MethodHandle booleanValue,
+        MethodHandle isObject,
+        MethodHandle isArray,
+        MethodHandle isNull) {
     private static final Logger logger = LogManager.getLogger(JacksonTreeAccess.class);
 
     private static final ClassValue<JacksonTreeAccess> accessors = new ClassValue<>() {
@@ -59,13 +70,31 @@ record JacksonTreeAccess(MethodHandle fields, MethodHandle isTextual, MethodHand
 
     private static JacksonTreeAccess create(Class<?> type, boolean jackson3) throws ReflectiveOperationException {
         if (type.getSimpleName().equals("POJONode")) {
-            return new JacksonTreeAccess(null, null, null, accessor(type, "getPojo", Object.class));
+            return new JacksonTreeAccess(
+                    null,
+                    null,
+                    null,
+                    accessor(type, "getPojo", Object.class),
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null);
         }
         return new JacksonTreeAccess(
                 accessor(type, jackson3 ? "properties" : "fields", Object.class),
                 accessor(type, jackson3 ? "isString" : "isTextual", boolean.class),
                 accessor(type, jackson3 ? "stringValue" : "textValue", String.class),
-                null);
+                null,
+                accessor(type, "isNumber", boolean.class),
+                accessor(type, "numberValue", Object.class),
+                accessor(type, "isBoolean", boolean.class),
+                accessor(type, "booleanValue", boolean.class),
+                accessor(type, "isObject", boolean.class),
+                accessor(type, "isArray", boolean.class),
+                accessor(type, "isNull", boolean.class));
     }
 
     private static MethodHandle accessor(Class<?> type, String name, Class<?> returnType)
@@ -82,6 +111,32 @@ record JacksonTreeAccess(MethodHandle fields, MethodHandle isTextual, MethodHand
             throw failure;
         } catch (Throwable failure) {
             throw new IllegalStateException("Cannot read Jackson wrapped object", failure);
+        }
+    }
+
+    Object readStructuredValue(Object node, Object unsupported) {
+        try {
+            if ((boolean) isObject.invokeExact(node)) {
+                return readFields(node);
+            }
+            if ((boolean) isArray.invokeExact(node)) {
+                return node;
+            }
+            if ((boolean) isNull.invokeExact(node)) {
+                return null;
+            }
+            if ((boolean) isNumber.invokeExact(node)) {
+                return numberValue.invokeExact(node);
+            }
+            if ((boolean) isBoolean.invokeExact(node)) {
+                return (boolean) booleanValue.invokeExact(node);
+            }
+            String text = readText(node);
+            return text == null ? unsupported : text;
+        } catch (RuntimeException | Error failure) {
+            throw failure;
+        } catch (Throwable failure) {
+            throw new IllegalStateException("Cannot read Jackson scalar", failure);
         }
     }
 

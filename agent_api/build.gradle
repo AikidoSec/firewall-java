@@ -173,7 +173,11 @@ tasks.register('smallStackTraversalTest', Test) {
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath
     useJUnitPlatform()
-    filter { includeTestsMatching 'helpers.StringExtractorTraversalTest' }
+    filter {
+        includeTestsMatching 'helpers.StringExtractorTraversalTest'
+        includeTestsMatching '*NoSQLInjectionDetectorTest.skipsOverdeepBranchesInBothTreesAndBoundsStructuralEquality'
+        includeTestsMatching '*NoSQLInjectionDetectorTest.capturesDeepStructuredBodiesOnSmallStacks'
+    }
     jvmArgs '-Xss512k', '-Xint'
     jacoco.enabled = false
 }
