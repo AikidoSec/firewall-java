@@ -11,8 +11,14 @@ public class StringsFromContext {
 
     public StringsFromContext(ContextObject contextObject) {
         synchronized (contextObject) {
+            Extraction body = contextObject.getCache().get("body");
+            if (body == null) {
+                // Extraction can call application code that re-enters the scanner and updates this cache.
+                body = contextObject.extractBodyStrings();
+                contextObject.getCache().put("body", body);
+            }
             sources = Map.of(
-                    "body", loadFromCache(contextObject, "body", contextObject.getBody()),
+                    "body", body,
                     "query", loadFromCache(contextObject, "query", contextObject.getQuery()),
                     "headers", loadFromCache(contextObject, "headers", contextObject.getHeaders()),
                     "cookies", loadFromCache(contextObject, "cookies", contextObject.getCookies()),

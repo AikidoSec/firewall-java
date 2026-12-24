@@ -1,13 +1,18 @@
 package dev.aikido.agent.wrappers.javalin;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.Gson;
 import dev.aikido.agent.ByteBuddyInitializer;
+import dev.aikido.agent_api.api_discovery.DataSchemaType;
+import dev.aikido.agent_api.api_discovery.GetApiInfo;
 import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.JavalinContextObject;
 import dev.aikido.agent_api.vulnerabilities.StringsFromContext;
+import dev.aikido.agent_api.vulnerabilities.path_traversal.PathTraversalDetector;
 import io.javalin.Javalin;
 import io.javalin.json.JsonMapper;
 import java.io.InputStream;
@@ -94,6 +99,20 @@ class JavalinDataWrapperTest {
     }
 
     @Test
+    void capturesBodyBytesWithQuotedOrInvalidCharset() throws Exception {
+        app.post("/bytes", ctx -> {
+            ctx.bodyAsBytes();
+            assertEquals(Set.of("café"), bodyValues());
+            ctx.result("ok");
+        });
+
+        app.start("127.0.0.1", 0);
+        post("/bytes", "text/plain; charset=\"ISO-8859-1\"", "café", StandardCharsets.ISO_8859_1, "ok");
+        post("/bytes", "text/plain; charset=bogus", "café", StandardCharsets.UTF_8, "ok");
+        post("/bytes", "text/plain; charset", "café", StandardCharsets.UTF_8, "ok");
+    }
+
+    @Test
     void capturesStreamDeserializedBody() throws Exception {
         app.post("/stream", ctx -> {
             Payload parsed = ctx.bodyStreamAsClass(Payload.class);
@@ -107,9 +126,59 @@ class JavalinDataWrapperTest {
     }
 
     @Test
+    void exposesManuallyParsedJsonFieldsToTheDetector() throws Exception {
+        app.post("/manual", ctx -> {
+            String raw = ctx.body();
+            Payload parsed = new Gson().fromJson(raw, Payload.class);
+            assertEquals(Set.of("name", parsed.name, raw), bodyValues());
+            String[] arguments = {"virtual-root/" + parsed.name};
+            assertTrue(bodyValues().stream()
+                    .anyMatch(value ->
+                            PathTraversalDetector.INSTANCE.run(value, arguments).isDetectedAttack()));
+            ctx.result("ok");
+        });
+
+        app.start("127.0.0.1", 0);
+        post("/manual", "text/plain", "{\"name\":\"../fixture.txt\"}", StandardCharsets.UTF_8, "ok");
+    }
+
+    @Test
+    void infersJsonSchemasOnlyFromParsedBodies() throws Exception {
+        app.post("/schema", ctx -> {
+            String text = ctx.body();
+            var schema = GetApiInfo.getApiInfo(Context.get()).body();
+            switch (text) {
+                case "" -> {
+                    assertNull(schema);
+                    assertEquals(Set.of(), bodyValues());
+                }
+                case "{" -> {
+                    assertNull(schema);
+                    assertEquals(Set.of(text), bodyValues());
+                }
+                case "\"Bobby\"" ->
+                    assertEquals(DataSchemaType.STRING, schema.schema().type());
+                default -> {
+                    assertEquals(DataSchemaType.OBJECT, schema.schema().type());
+                    assertEquals(
+                            DataSchemaType.STRING,
+                            schema.schema().properties().get("name").type());
+                }
+            }
+            ctx.result("ok");
+        });
+
+        app.start("127.0.0.1", 0);
+        for (String text : List.of("", "{", "{\"name\":\"Bobby\"}", "\"Bobby\"")) {
+            post("/schema", "application/json", text, StandardCharsets.UTF_8, "ok");
+        }
+    }
+
+    @Test
     void prefersDeserializedBodyOverRawText() throws Exception {
         app.post("/json", ctx -> {
-            assertEquals(Set.of(ctx.body()), bodyValues());
+            String raw = ctx.body();
+            assertEquals(Set.of("name", "Bobby", raw), bodyValues());
             Payload parsed = ctx.bodyAsClass(Payload.class);
             ctx.body();
             assertSame(parsed, Context.get().getBody());

@@ -63,7 +63,7 @@ public class JavalinDataWrapper implements Wrapper {
                     // The default body() accessor delegates to the concrete bodyAsBytes() override.
                     case "bodyAsBytes" -> {
                         if (data instanceof byte[] bytes) {
-                            context.setRawBodyIfAbsent(bytes, ctx.characterEncoding());
+                            context.setRawBodyIfAbsent(bytes, ctx::characterEncoding);
                         }
                     }
                     case "formParamMap" -> {

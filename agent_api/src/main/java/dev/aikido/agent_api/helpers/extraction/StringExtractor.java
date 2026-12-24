@@ -3,6 +3,7 @@ package dev.aikido.agent_api.helpers.extraction;
 import static dev.aikido.agent_api.helpers.extraction.PathBuilder.buildPathToPayload;
 import static dev.aikido.agent_api.helpers.patterns.PrimitiveType.isPrimitiveType;
 
+import com.google.gson.internal.LazilyParsedNumber;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
 import dev.aikido.agent_api.helpers.patterns.LooksLikeJWT;
@@ -69,8 +70,13 @@ public class StringExtractor {
     }
 
     public static Extraction extract(Object obj) {
+        return extract(obj, null);
+    }
+
+    public static Extraction extract(Object obj, String rawText) {
         StringExtractor extractor = new StringExtractor();
         extractor.extractStringsRecursive(obj);
+        extractor.extractStringsRecursive(rawText);
         return new Extraction(extractor.strings, extractor.depthLimitReached);
     }
 
@@ -80,7 +86,9 @@ public class StringExtractor {
         }
         if (target instanceof String targetString) {
             extractStringsFromString(targetString);
-        } else if (isPrimitiveType(target) || !shouldScan(scannedObjects, target, pathToPayload.depth)) {
+        } else if (target instanceof LazilyParsedNumber
+                || isPrimitiveType(target)
+                || !shouldScan(scannedObjects, target, pathToPayload.depth)) {
             return;
         } else if (target instanceof Collection<?> collection) {
             extractElements(collection.iterator());
