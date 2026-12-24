@@ -76,7 +76,9 @@ public class StringExtractor {
     public static Extraction extract(Object obj, String rawText) {
         StringExtractor extractor = new StringExtractor();
         extractor.extractStringsRecursive(obj);
-        extractor.extractStringsRecursive(rawText);
+        if (rawText != null) {
+            extractor.extractStringsFromString(rawText);
+        }
         return new Extraction(extractor.strings, extractor.depthLimitReached);
     }
 

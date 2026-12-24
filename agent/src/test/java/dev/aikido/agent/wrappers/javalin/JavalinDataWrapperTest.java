@@ -26,6 +26,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -110,6 +111,21 @@ class JavalinDataWrapperTest {
         post("/bytes", "text/plain; charset=\"ISO-8859-1\"", "café", StandardCharsets.ISO_8859_1, "ok");
         post("/bytes", "text/plain; charset=bogus", "café", StandardCharsets.UTF_8, "ok");
         post("/bytes", "text/plain; charset", "café", StandardCharsets.UTF_8, "ok");
+    }
+
+    @Test
+    void capturesOriginalBodyBytesWhenHandlerMutatesTheArray() throws Exception {
+        app.post("/mutable", ctx -> {
+            byte[] bytes = ctx.bodyAsBytes();
+            Arrays.fill(bytes, (byte) 'x');
+            assertEquals(Set.of("{\"name\":\"Bobby\"}", "name", "Bobby"), bodyValues());
+            var schema = GetApiInfo.getApiInfo(Context.get()).body().schema();
+            assertEquals(DataSchemaType.STRING, schema.properties().get("name").type());
+            ctx.result("ok");
+        });
+
+        app.start("127.0.0.1", 0);
+        post("/mutable", "application/json", "{\"name\":\"Bobby\"}", StandardCharsets.UTF_8, "ok");
     }
 
     @Test

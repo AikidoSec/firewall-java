@@ -96,8 +96,8 @@ public class JavalinContextObject extends ContextObject {
 
     public synchronized void setRawBodyIfAbsent(byte[] bytes, Supplier<String> requestEncoding) {
         if (bytes.length > 0 && body == null && pendingRawBody == null && rawBody == null) {
-            // Javalin already buffers these bytes. Wait to decode them in case a parsed body arrives first.
-            pendingRawBody = new PendingRawBody(bytes, resolveCharset(requestEncoding));
+            // Javalin returns its cached array to the handler, which can mutate it before we decode it.
+            pendingRawBody = new PendingRawBody(bytes.clone(), resolveCharset(requestEncoding));
             cache.remove("body");
         }
     }

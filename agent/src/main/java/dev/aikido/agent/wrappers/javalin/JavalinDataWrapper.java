@@ -54,26 +54,28 @@ public class JavalinDataWrapper implements Wrapper {
                 @Advice.Origin Executable method) {
             String methodName = method.getName();
             if (Context.get() instanceof JavalinContextObject context) {
-                switch (methodName) {
-                    case "bodyAsClass", "bodyStreamAsClass" -> {
-                        if (data != null) {
-                            context.setBody(data);
-                        }
+                boolean parsedBody = "bodyAsClass".equals(methodName) || "bodyStreamAsClass".equals(methodName);
+                if (parsedBody && data != null) {
+                    context.setBody(data);
+                }
+
+                // The default body() accessor delegates to the concrete bodyAsBytes() override.
+                if ("bodyAsBytes".equals(methodName) && data instanceof byte[] bytes) {
+                    context.setRawBodyIfAbsent(bytes, ctx::characterEncoding);
+                }
+
+                if ("formParamMap".equals(methodName)) {
+                    if (data instanceof Map<?, ?> form) {
+                        context.setFormBodyIfAbsent(form);
                     }
-                    // The default body() accessor delegates to the concrete bodyAsBytes() override.
-                    case "bodyAsBytes" -> {
-                        if (data instanceof byte[] bytes) {
-                            context.setRawBodyIfAbsent(bytes, ctx::characterEncoding);
-                        }
-                    }
-                    case "formParamMap" -> {
-                        if (data instanceof Map<?, ?> form) {
-                            context.setFormBodyIfAbsent(form);
-                        }
-                    }
-                    case "formParam", "formParamAsClass", "formParams" -> ctx.formParamMap();
-                    case "pathParamMap" -> context.setParams(data);
-                    case "pathParam", "pathParamAsClass" -> ctx.pathParamMap();
+                } else if (methodName.startsWith("form")) {
+                    ctx.formParamMap();
+                }
+
+                if ("pathParamMap".equals(methodName)) {
+                    context.setParams(data);
+                } else if (methodName.startsWith("path")) {
+                    ctx.pathParamMap();
                 }
 
                 // Store changes :
