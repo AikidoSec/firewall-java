@@ -13,6 +13,7 @@ import dev.aikido.agent_api.storage.routes.RouteEntry;
 import dev.aikido.agent_api.storage.statistics.Statistics;
 import java.util.Collections;
 import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
@@ -40,6 +41,11 @@ public class HeartbeatEventTest {
                 );
 
         mockedGetManagerInfo = mockStatic(GetManagerInfo.class);
+    }
+
+    @AfterEach
+    public void tearDown() {
+        mockedGetManagerInfo.close();
     }
 
     @Test
