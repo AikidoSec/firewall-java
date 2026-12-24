@@ -77,10 +77,10 @@ public final class MatchEndpoints {
     }
 
     private static List<Endpoint> matchRouteAndPath(List<Endpoint> possible, String route, String path) {
-        // If routes match exact add to results
+        // Keep literal endpoint rules eligible even when route discovery replaces a segment with a parameter.
         List<Endpoint> results = new ArrayList<>();
         for (Endpoint endpoint : possible) {
-            if (endpoint.getRoute().equals(route)) {
+            if (endpoint.getRoute().equals(route) || matchesLiteralPath(endpoint.getRoute(), path)) {
                 results.add(endpoint);
             }
         }
@@ -105,5 +105,16 @@ public final class MatchEndpoints {
         }
 
         return results;
+    }
+
+    public static boolean matchesLiteralPath(String route, String path) {
+        if (path == null) {
+            return false;
+        }
+        if (route.equals(path)) {
+            return true;
+        }
+        // Route discovery removes the trailing slash from non-root paths.
+        return path.length() > 1 && path.endsWith("/") && route.equals(path.substring(0, path.length() - 1));
     }
 }

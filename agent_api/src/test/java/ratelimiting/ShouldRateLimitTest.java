@@ -59,6 +59,60 @@ public class ShouldRateLimitTest {
     }
 
     @Test
+    void testEmbeddedIpv4PathUsesSameExactRouteLimitAsHexIpv6Path() {
+        setEmptyConfigWithEndpointList(
+                List.of(new Endpoint("GET", "/lookup/:ip", 1, 60_000, List.of(), false, false, true)));
+
+        String remoteAddress = "198.51.100.10";
+        String hexPath = "/lookup/::ffff:c000:201";
+        var hexRoute = new RouteMetadata(buildRouteFromUrl(hexPath), hexPath, "GET");
+        assertFalse(ShouldRateLimit.shouldRateLimit(hexRoute, null, null, remoteAddress)
+                .block());
+
+        String mixedPath = "/lookup/[::0ffff:192.0.2.001]";
+        var mixedRoute = new RouteMetadata(buildRouteFromUrl(mixedPath), mixedPath, "GET");
+        assertTrue(ShouldRateLimit.shouldRateLimit(mixedRoute, null, null, remoteAddress)
+                .block());
+    }
+
+    @Test
+    public void testLiteralIpPathRateLimitWorksWithOrWithoutNormalizedRule() {
+        String path = "/lookup/192.0.2.0001";
+        String requestPath = path + "/";
+        var metadata = new RouteMetadata(buildRouteFromUrl(requestPath), requestPath, "GET");
+        var literal = new Endpoint("GET", path, 1, 60_000, List.of(), false, false, true);
+        var normalized = new Endpoint("GET", "/lookup/:ip", 10, 60_000, List.of(), false, false, true);
+        String remoteAddress = "198.51.100.10";
+
+        for (var endpoints : List.of(List.of(literal), List.of(normalized, literal))) {
+            RateLimiterStore.clear();
+            setEmptyConfigWithEndpointList(endpoints);
+
+            assertFalse(ShouldRateLimit.shouldRateLimit(metadata, null, null, remoteAddress)
+                    .block());
+            assertTrue(ShouldRateLimit.shouldRateLimit(metadata, null, null, remoteAddress)
+                    .block());
+        }
+    }
+
+    @Test
+    public void testNormalizedRateLimitForExactMethodWinsOverLiteralRuleForAnyMethod() {
+        String path = "/lookup/192.0.2.0001";
+        var metadata = new RouteMetadata(buildRouteFromUrl(path), path, "GET");
+        setEmptyConfigWithEndpointList(List.of(
+                new Endpoint("*", path, 1, 60_000, List.of(), false, false, true),
+                new Endpoint("GET", "/lookup/:ip", 2, 60_000, List.of(), false, false, true)));
+        String remoteAddress = "198.51.100.10";
+
+        assertFalse(ShouldRateLimit.shouldRateLimit(metadata, null, null, remoteAddress)
+                .block());
+        assertFalse(ShouldRateLimit.shouldRateLimit(metadata, null, null, remoteAddress)
+                .block());
+        assertTrue(ShouldRateLimit.shouldRateLimit(metadata, null, null, remoteAddress)
+                .block());
+    }
+
+    @Test
     public void testRateLimitingByUser() {
         List<Endpoint> endpoints = new ArrayList<>();
         endpoints.add(new Endpoint(

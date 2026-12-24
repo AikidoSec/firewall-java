@@ -78,6 +78,50 @@ class WebRequestCollectorTest {
     }
 
     @Test
+    void testReportAppliesExactIpRouteAllowlistToIpLiterals() {
+        setEmptyConfigWithEndpointList(
+                List.of(new Endpoint("GET", "/lookup/:ip", 0, 0, List.of("198.51.100.10"), false, false, false)));
+
+        for (String literal : List.of(
+                "::ffff:192.0.2.1",
+                "fe80::1%251",
+                "::ffff:192.0.2.001%25eth0",
+                "[::0ffff:192.0.2.1]",
+                "192.0.2.0001")) {
+            var url = new StringBuffer("https://example.com/lookup/" + literal);
+            var allowed = new SpringMVCContextObject(
+                    "GET", url, "198.51.100.10", Map.of(), new HashMap<>(), new HashMap<>(), null);
+            var denied = new SpringMVCContextObject(
+                    "GET", url, "198.51.100.11", Map.of(), new HashMap<>(), new HashMap<>(), null);
+
+            assertNull(WebRequestCollector.reportWithoutCounting(allowed), literal);
+            var response = WebRequestCollector.reportWithoutCounting(denied);
+            assertNotNull(response, literal);
+            assertEquals(403, response.status(), literal);
+        }
+    }
+
+    @Test
+    void testReportPreservesExactAllowlistForLiteralIpPath() {
+        setEmptyConfigWithEndpointList(List.of(
+                new Endpoint("GET", "/lookup/192.0.2.0001", 0, 0, List.of("198.51.100.10"), false, false, false),
+                new Endpoint("GET", "/lookup/:ip", 0, 0, List.of(), false, false, false)));
+
+        var request = new SpringMVCContextObject(
+                "GET",
+                new StringBuffer("https://example.com/lookup/192.0.2.0001/"),
+                "198.51.100.11",
+                Map.of(),
+                new HashMap<>(),
+                new HashMap<>(),
+                null);
+
+        var response = WebRequestCollector.reportWithoutCounting(request);
+        assertNotNull(response);
+        assertEquals(403, response.status());
+    }
+
+    @Test
     void testReport_endpointAndIpAllowed() {
         // Mock ThreadCache
         setEmptyConfigWithEndpointList(
