@@ -78,7 +78,8 @@ public class ShouldRateLimitTest {
     @Test
     public void testLiteralIpPathRateLimitWorksWithOrWithoutNormalizedRule() {
         String path = "/lookup/192.0.2.0001";
-        var metadata = new RouteMetadata(buildRouteFromUrl(path), path, "GET");
+        String requestPath = path + "/";
+        var metadata = new RouteMetadata(buildRouteFromUrl(requestPath), requestPath, "GET");
         var literal = new Endpoint("GET", path, 1, 60_000, List.of(), false, false, true);
         var normalized = new Endpoint("GET", "/lookup/:ip", 10, 60_000, List.of(), false, false, true);
         String remoteAddress = "198.51.100.10";

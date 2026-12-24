@@ -109,7 +109,7 @@ class WebRequestCollectorTest {
 
         var request = new SpringMVCContextObject(
                 "GET",
-                new StringBuffer("https://example.com/lookup/192.0.2.0001"),
+                new StringBuffer("https://example.com/lookup/192.0.2.0001/"),
                 "198.51.100.11",
                 Map.of(),
                 new HashMap<>(),
