@@ -1,6 +1,7 @@
 package dev.aikido.agent_api.ratelimiting;
 
 import static dev.aikido.agent_api.helpers.patterns.MatchEndpoints.matchEndpoints;
+import static dev.aikido.agent_api.helpers.url.UrlParser.tryParseUrlPath;
 import static dev.aikido.agent_api.ratelimiting.RateLimitedEndpointFinder.getRateLimitedEndpoint;
 
 import dev.aikido.agent_api.background.Endpoint;
@@ -33,8 +34,9 @@ public final class ShouldRateLimit {
 
         List<Endpoint> endpoints = ServiceConfigStore.getConfig().getEndpoints();
         List<Endpoint> matches = matchEndpoints(routeMetadata, endpoints);
-        // The resolved candidate isn't a confirmed dispatch target. Keep exact priority on the literal route.
-        Endpoint rateLimitedEndpoint = getRateLimitedEndpoint(matches, routeMetadata.route());
+        // Alternate path candidates may match rules, but they don't establish which handler will run.
+        Endpoint rateLimitedEndpoint = getRateLimitedEndpoint(
+                matches, routeMetadata.route(), tryParseUrlPath(routeMetadata.url()), routeMetadata.method());
         if (rateLimitedEndpoint == null) {
             return NO_RATE_LIMIT;
         }

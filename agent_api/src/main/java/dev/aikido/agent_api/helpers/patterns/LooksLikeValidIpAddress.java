@@ -28,12 +28,13 @@ public final class LooksLikeValidIpAddress {
         return ip.length() <= 15 && IPV4_PATTERN.matcher(ip).matches();
     }
 
-    private static boolean isValidIPv6(String ip) {
-        if (ip.indexOf(':') < 0) {
+    private static boolean isValidIPv6(String segment) {
+        if (segment.indexOf(':') < 0) {
             return false;
         }
-        if (ip.startsWith("[") && ip.endsWith("]")) {
-            ip = ip.substring(1, ip.length() - 1);
+        String ip = segment;
+        if (segment.startsWith("[") && segment.endsWith("]")) {
+            ip = segment.substring(1, segment.length() - 1);
         }
 
         int zoneSeparator = ip.indexOf('%');

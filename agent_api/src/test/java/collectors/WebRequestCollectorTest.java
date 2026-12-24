@@ -102,6 +102,26 @@ class WebRequestCollectorTest {
     }
 
     @Test
+    void testReportPreservesExactAllowlistForLiteralIpPath() {
+        setEmptyConfigWithEndpointList(List.of(
+                new Endpoint("GET", "/lookup/192.0.2.0001", 0, 0, List.of("198.51.100.10"), false, false, false),
+                new Endpoint("GET", "/lookup/:ip", 0, 0, List.of(), false, false, false)));
+
+        var request = new SpringMVCContextObject(
+                "GET",
+                new StringBuffer("https://example.com/lookup/192.0.2.0001"),
+                "198.51.100.11",
+                Map.of(),
+                new HashMap<>(),
+                new HashMap<>(),
+                null);
+
+        var response = WebRequestCollector.reportWithoutCounting(request);
+        assertNotNull(response);
+        assertEquals(403, response.status());
+    }
+
+    @Test
     void testReport_endpointAndIpAllowed() {
         // Mock ThreadCache
         setEmptyConfigWithEndpointList(

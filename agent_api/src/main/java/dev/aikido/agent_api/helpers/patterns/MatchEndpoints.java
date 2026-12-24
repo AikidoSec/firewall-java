@@ -77,10 +77,10 @@ public final class MatchEndpoints {
     }
 
     private static List<Endpoint> matchRouteAndPath(List<Endpoint> possible, String route, String path) {
-        // If routes match exact add to results
+        // Keep literal endpoint rules eligible even when route discovery replaces a segment with a parameter.
         List<Endpoint> results = new ArrayList<>();
         for (Endpoint endpoint : possible) {
-            if (endpoint.getRoute().equals(route)) {
+            if (endpoint.getRoute().equals(route) || endpoint.getRoute().equals(path)) {
                 results.add(endpoint);
             }
         }
