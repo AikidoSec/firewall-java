@@ -27,6 +27,7 @@ These issues come up most often in review:
 ## Correctness pitfalls
 
 - **Byte Buddy advice**: signatures must match the target exactly (no `@Advice.Return` on `void` methods, correct argument order). Verify on every supported library version. Keep type matchers broad enough to cover older versions. Avoid reflection in hot paths.
+- **Tomcat form parsing**: Tomcat can retain decoded parameters after a parse failure. Inspect the retained values while preserving Tomcat's return values and exceptions.
 - **Consistency**: give the same feature the same semantics across servlet, Javalin and WebFlux (for example, method restrictions and body limits). Match the behavior of the other Zen agents (Node, Go, Python, etc.) unless there's a reason not to.
 
 ## Docs
