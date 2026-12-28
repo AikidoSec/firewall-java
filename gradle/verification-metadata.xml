@@ -50,6 +50,8 @@
             <trusting group="org.apache.tomcat" name="tomcat-annotations-api" version="10.1.61"/>
             <trusting group="org.apache.tomcat.embed" name="tomcat-embed-core" version="10.1.43"/>
             <trusting group="org.apache.tomcat.embed" name="tomcat-embed-core" version="10.1.61"/>
+            <trusting group="org.apache.tomcat.embed" name="tomcat-embed-el" version="10.1.61"/>
+            <trusting group="org.apache.tomcat.embed" name="tomcat-embed-jasper" version="10.1.61"/>
          </trusted-key>
          <trusted-key id="33FD4BFD33554634053D73C0C2148900BCD3C2AF" group="org.jetbrains" name="annotations" version="23.0.0"/>
          <trusted-key id="34441E504A937F43EB0DAEF96A65176A0FB1CD0B" group="org.apache.groovy" name="groovy-bom" version="4.0.27"/>
@@ -58,6 +60,11 @@
          <trusted-key id="3B9CD44BEEDFBDFABA22717BEEA8F6DF3031CD02">
             <trusting group="com.github.waffle" name="waffle-jna" version="3.3.0"/>
             <trusting group="com.github.waffle" name="waffle-parent" version="3.3.0"/>
+         </trusted-key>
+         <trusted-key id="3E07544E2175A6B3608C515A5FEC689CA7E7B6BD">
+            <trusting group="org.eclipse.jdt" name="ecj" version="3.18.0"/>
+            <trusting group="org.eclipse.jdt" name="ecj" version="3.33.0"/>
+            <trusting group="org.eclipse.jdt" name="ecj" version="3.46.100"/>
          </trusted-key>
          <trusted-key id="3F46CD1AF5CD756ED639711B28FD7ABE1630D5F8" group="com.github.seancfoley" name="ipaddress" version="5.5.1"/>
          <trusted-key id="41CD49B4EF5876F9E9F691DABAC30622339994C4">
@@ -107,6 +114,16 @@
          <trusted-key id="A6D6C97108B8585F91B158748671A8DF71296252" group="com.squareup.okhttp3" name="okhttp" version="4.10.0"/>
          <trusted-key id="A7892505CF1A58076453E52D7999BEFBA1039E8B" group="net.bytebuddy"/>
          <trusted-key id="A9789342F598AD5B1175EF357EB97D110DFADD60" group="com.googlecode.concurrent-trees" name="concurrent-trees" version="2.6.1"/>
+         <trusted-key id="A9C5DF4D22E99998D9875A5110C01C5A2F6059E7">
+            <trusting group="org.apache.tomcat" name="tomcat-annotations-api" version="10.0.27"/>
+            <trusting group="org.apache.tomcat" name="tomcat-annotations-api" version="11.0.30"/>
+            <trusting group="org.apache.tomcat.embed" name="tomcat-embed-core" version="10.0.27"/>
+            <trusting group="org.apache.tomcat.embed" name="tomcat-embed-core" version="11.0.30"/>
+            <trusting group="org.apache.tomcat.embed" name="tomcat-embed-el" version="10.0.27"/>
+            <trusting group="org.apache.tomcat.embed" name="tomcat-embed-el" version="11.0.30"/>
+            <trusting group="org.apache.tomcat.embed" name="tomcat-embed-jasper" version="10.0.27"/>
+            <trusting group="org.apache.tomcat.embed" name="tomcat-embed-jasper" version="11.0.30"/>
+         </trusted-key>
          <trusted-key id="AA70C7C433D501636392EC02153E7A3C2B4E5118" group="org.eclipse.ee4j" name="project"/>
          <trusted-key id="B2005A1A778C404F37E43B2401B0B092A6925976">
             <trusting group="com.microsoft.sqlserver" name="mssql-jdbc" version="10.2.0.jre8"/>

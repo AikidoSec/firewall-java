@@ -47,7 +47,7 @@ mock_stop:
 	docker kill mock_core && docker rm mock_core
 
 test:
-	AIKIDO_LOG_LEVEL="error" AIKIDO_TOKEN="token" ./gradlew test :agent:webFluxTomcatTest :agent_api:spring5ContextTest :agent_api:smallStackTraversalTest
+	AIKIDO_LOG_LEVEL="error" AIKIDO_TOKEN="token" ./gradlew test :agent:webFluxTomcatTest :agent:plainTomcatCompatibilityTest :agent_api:spring5ContextTest :agent_api:smallStackTraversalTest
 
 cov:
 	AIKIDO_LOG_LEVEL="error" AIKIDO_TOKEN="token" ./gradlew test :agent_api:spring5ContextTest --rerun-tasks -PcoverageRun jacocoTestReport jacocoTestCoverageVerification
