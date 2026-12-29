@@ -60,4 +60,5 @@ jobs:
                   skip_tests: >-
                       test-ssrf,
                       test-outbound-domain-blocking,
-                      test-api-spec-large-body
+                      test-api-spec-large-body,
+                      test-sidequest

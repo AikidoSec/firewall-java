@@ -12,7 +12,6 @@ import dev.aikido.agent_api.helpers.env.FeatureFlags;
 import dev.aikido.agent_api.helpers.env.Token;
 import dev.aikido.agent_api.helpers.logging.LogManager;
 import dev.aikido.agent_api.helpers.logging.Logger;
-import dev.aikido.agent_api.sidequest.Sidequest;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.SidequestWatchlist;
 import java.util.Optional;
@@ -47,7 +46,6 @@ public class BackgroundProcess extends Thread {
         RealtimeAPI realtimeApi = new RealtimeAPI(token);
         SidequestConfigTask sidequest = null;
         if (token != null) {
-            Sidequest.useApi(api);
             sidequest = new SidequestConfigTask(api, scheduler, SidequestWatchlist.getInstance());
             sidequest.start();
         }

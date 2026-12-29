@@ -12,17 +12,15 @@ import java.util.Set;
 public final class SidequestWatchlist {
     private static final SidequestWatchlist INSTANCE = new SidequestWatchlist();
 
-    public record Settings(int responseTimeoutMs, int maxBodySizeBytes, long maxInflightRequests) {}
-
     public enum IpChangeResult {
         APPLIED,
         IGNORED,
         MISSING_BASELINE
     }
 
-    private record Snapshot(long updatedAt, boolean enabled, Set<String> ips, Settings settings) {}
+    private record Snapshot(long updatedAt, boolean enabled, Set<String> ips) {}
 
-    private volatile Snapshot snapshot = new Snapshot(0, false, Set.of(), new Settings(0, 0, 0));
+    private volatile Snapshot snapshot = new Snapshot(0, false, Set.of());
     private long missingBaselineVersion;
 
     SidequestWatchlist() {}
@@ -35,33 +33,21 @@ public final class SidequestWatchlist {
         return snapshot.enabled();
     }
 
-    public Settings settingsForIp(String ip) {
+    public boolean isSidequestIp(String ip) {
         Snapshot current = snapshot;
         if (!current.enabled() || current.ips().isEmpty()) {
-            return null;
+            return false;
         }
         String normalized = normalizeIp(ip);
-        return normalized != null && current.ips().contains(normalized) ? current.settings() : null;
-    }
-
-    public Settings getSettings() {
-        return snapshot.settings();
+        return normalized != null && current.ips().contains(normalized);
     }
 
     public synchronized boolean applyConfig(JsonObject config) {
         long updatedAt = positiveInteger(config.get("updatedAt"));
-        long responseTimeout = positiveInteger(config.get("responseTimeoutMs"));
-        long maxBodySize = positiveInteger(config.get("maxBodySizeBytes"));
-        long maxInflight = positiveInteger(config.get("maxInflightRequests"));
         JsonElement enabled = config.get("enabled");
         // A delta seen without a baseline was never applied, so a snapshot at that version can recover it.
         if (updatedAt < missingBaselineVersion
                 || updatedAt <= snapshot.updatedAt()
-                || responseTimeout == 0
-                || responseTimeout > Integer.MAX_VALUE
-                || maxBodySize == 0
-                || maxBodySize > Integer.MAX_VALUE
-                || maxInflight == 0
                 || enabled == null
                 || !enabled.isJsonPrimitive()
                 || !enabled.getAsJsonPrimitive().isBoolean()) {
@@ -72,8 +58,7 @@ public final class SidequestWatchlist {
         if (ips == null) {
             return false;
         }
-        Settings settings = new Settings((int) responseTimeout, (int) maxBodySize, maxInflight);
-        snapshot = new Snapshot(updatedAt, enabled.getAsBoolean(), Set.copyOf(ips), settings);
+        snapshot = new Snapshot(updatedAt, enabled.getAsBoolean(), Set.copyOf(ips));
         missingBaselineVersion = 0;
         return true;
     }
@@ -99,7 +84,7 @@ public final class SidequestWatchlist {
         Set<String> ips = new HashSet<>(current.ips());
         ips.removeAll(removed);
         ips.addAll(added);
-        snapshot = new Snapshot(updatedAt, current.enabled(), Set.copyOf(ips), current.settings());
+        snapshot = new Snapshot(updatedAt, current.enabled(), Set.copyOf(ips));
         return IpChangeResult.APPLIED;
     }
 

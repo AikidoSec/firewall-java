@@ -12,6 +12,7 @@ import dev.aikido.agent_api.helpers.logging.Logger;
 import dev.aikido.agent_api.storage.PendingHostnamesStore;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
 import dev.aikido.agent_api.storage.ServiceConfiguration;
+import dev.aikido.agent_api.storage.SidequestWatchlist;
 import dev.aikido.agent_api.storage.statistics.StatisticsStore;
 
 public final class WebRequestCollector {
@@ -27,7 +28,8 @@ public final class WebRequestCollector {
      *                   1) If the IP is bypassed we just won't set the context object
      *                   2) IP allowed to access route (restricted /admin routes e.g.)
      *                   3) Blocked IP Lists: e.g. geo-blocking, crowdsec, ...
-     *                   4) UA Blocking: e.g. bot blocking, AI scraper blocking, ...
+     *                   4) Sidequest IPs: IPs that caused an attack wave
+     *                   5) UA Blocking: e.g. bot blocking, AI scraper blocking, ...
      */
     public static Res report(ContextObject newContext) {
         return report(newContext, true);
@@ -73,6 +75,9 @@ public final class WebRequestCollector {
         Res blockedIpsRes = checkBlockedIps(newContext.getRemoteAddress());
         if (blockedIpsRes != null) return blockedIpsRes;
 
+        Res sidequestIpRes = checkSidequestIp(newContext.getRemoteAddress());
+        if (sidequestIpRes != null) return sidequestIpRes;
+
         Res blockedUARes = checkBlockedUserAgents(newContext.getHeader("user-agent"));
         if (blockedUARes != null) return blockedUARes;
 
@@ -96,6 +101,15 @@ public final class WebRequestCollector {
         ServiceConfiguration.BlockedResult ipBlocked = ServiceConfigStore.isIpBlocked(remoteAddress);
         if (ipBlocked.blocked()) {
             String msg = "Your IP address is blocked. Reason: " + ipBlocked.description();
+            msg += " (Your IP: " + remoteAddress + ")";
+            return new Res(msg, 403);
+        }
+        return null; // not blocked
+    }
+
+    private static Res checkSidequestIp(String remoteAddress) {
+        if (SidequestWatchlist.getInstance().isSidequestIp(remoteAddress)) {
+            String msg = "Your IP address is blocked due to suspicious activity.";
             msg += " (Your IP: " + remoteAddress + ")";
             return new Res(msg, 403);
         }
