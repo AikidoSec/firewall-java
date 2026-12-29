@@ -5,7 +5,6 @@ import static net.bytebuddy.matcher.ElementMatchers.*;
 import dev.aikido.agent.wrappers.Wrapper;
 import dev.aikido.agent_api.collectors.WebResponseCollector;
 import dev.aikido.agent_api.context.Context;
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import net.bytebuddy.asm.Advice;
 import net.bytebuddy.description.method.MethodDescription;
@@ -31,18 +30,14 @@ public class JavalinContextClearWrapper implements Wrapper {
 
     public static class JavalinContextClearAdvice {
         @Advice.OnMethodEnter(suppress = Throwable.class)
-        public static void before(@Advice.Argument(0) HttpServletRequest request) {
+        public static void before() {
             Context.reset();
-            request.removeAttribute(JavalinWrapper.DECOY_RESPONSE_ATTRIBUTE);
         }
 
         @Advice.OnMethodExit(onThrowable = Throwable.class, suppress = Throwable.class)
-        public static void after(
-                @Advice.Argument(0) HttpServletRequest request, @Advice.Argument(1) HttpServletResponse response) {
+        public static void after(@Advice.Argument(1) HttpServletResponse response) {
             try {
-                if (request.getAttribute(JavalinWrapper.DECOY_RESPONSE_ATTRIBUTE) == null) {
-                    WebResponseCollector.report(response.getStatus());
-                }
+                WebResponseCollector.report(response.getStatus());
             } finally {
                 Context.reset();
             }

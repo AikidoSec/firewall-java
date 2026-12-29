@@ -4,6 +4,7 @@ import static dev.aikido.agent_api.helpers.UnixTimeMS.getUnixTimeMS;
 import static org.junit.jupiter.api.Assertions.*;
 import static utils.EmptyAPIResponses.*;
 
+import com.google.gson.JsonParser;
 import dev.aikido.agent_api.background.Endpoint;
 import dev.aikido.agent_api.background.cloud.api.APIResponse;
 import dev.aikido.agent_api.background.cloud.api.ReportingApi;
@@ -12,6 +13,7 @@ import dev.aikido.agent_api.context.Context;
 import dev.aikido.agent_api.context.SpringMVCContextObject;
 import dev.aikido.agent_api.storage.AttackQueue;
 import dev.aikido.agent_api.storage.ServiceConfigStore;
+import dev.aikido.agent_api.storage.SidequestWatchlist;
 import dev.aikido.agent_api.storage.statistics.StatisticsStore;
 import java.util.HashMap;
 import java.util.List;
@@ -392,5 +394,48 @@ class WebRequestCollectorTest {
 
         assertNull(response);
         assertNull(Context.get());
+    }
+
+    @Test
+    void testReport_blocksSidequestIps() {
+        long version = getUnixTimeMS();
+        setSidequestConfig(version, true);
+        try {
+            assertEquals(
+                    new WebRequestCollector.Res(
+                            "Your IP address is blocked due to suspicious activity. (Your IP: 192.168.1.1)", 403),
+                    WebRequestCollector.report(contextObject));
+
+            contextObject.setIp("192.168.1.2");
+            assertNull(WebRequestCollector.report(contextObject));
+
+            contextObject.setIp("192.168.1.1");
+            ServiceConfigStore.updateFromAPIResponse(new APIResponse(
+                    true,
+                    "",
+                    getUnixTimeMS(),
+                    List.of(),
+                    List.of(),
+                    List.of("192.168.1.1"),
+                    false,
+                    null,
+                    true,
+                    false,
+                    List.of(),
+                    0));
+            assertNull(WebRequestCollector.report(contextObject));
+            ServiceConfigStore.updateFromAPIResponse(emptyAPIResponse);
+        } finally {
+            setSidequestConfig(version + 1, false);
+        }
+        assertNull(WebRequestCollector.report(contextObject));
+    }
+
+    private static void setSidequestConfig(long updatedAt, boolean enabled) {
+        assertTrue(SidequestWatchlist.getInstance()
+                .applyConfig(JsonParser.parseString("""
+                {"updatedAt": %d, "enabled": %b, "sidequestIPs": ["192.168.1.1"]}
+                """.formatted(updatedAt, enabled))
+                        .getAsJsonObject()));
     }
 }

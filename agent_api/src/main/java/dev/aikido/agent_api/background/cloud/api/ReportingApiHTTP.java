@@ -69,8 +69,7 @@ public class ReportingApiHTTP extends ReportingApi {
             return Optional.empty();
         }
         try {
-            return Optional.ofNullable(sendSidequestRequest(
-                    "config", null, System.nanoTime() + TimeUnit.SECONDS.toNanos(SIDEQUEST_CONFIG_TIMEOUT_SECONDS)));
+            return Optional.ofNullable(requestSidequestConfig());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (ExecutionException e) {
@@ -83,34 +82,12 @@ public class ReportingApiHTTP extends ReportingApi {
         return Optional.empty();
     }
 
-    public JsonObject fetchSidequestResponse(Object payload, long deadline) {
-        return fetchSidequestAction("response", payload, deadline);
-    }
-
-    public JsonObject submitSidequestForm(Object payload, long deadline) {
-        return fetchSidequestAction("submit", payload, deadline);
-    }
-
-    private JsonObject fetchSidequestAction(String path, Object payload, long deadline) {
-        try {
-            return sendSidequestRequest(path, payload, deadline);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } catch (Exception e) {
-            logger.debug("Sidequest %s request failed (%s)", path, e.getClass().getSimpleName());
-        }
-        return null;
-    }
-
-    private JsonObject sendSidequestRequest(String path, Object payload, long deadline) throws Exception {
+    private JsonObject requestSidequestConfig() throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(SIDEQUEST_CONFIG_TIMEOUT_SECONDS);
         HttpRequest.Builder request = HttpRequest.newBuilder()
-                .uri(URI.create(reportingUrl + "api/runtime/sidequest/" + path))
+                .uri(URI.create(reportingUrl + "api/runtime/sidequest/config"))
                 .header("Authorization", token.get());
         AgentHeaders.get().forEach(request::header);
-        if (payload != null) {
-            request.header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(gson.toJson(payload)));
-        }
         HttpClient client = getHttpClient();
         long remainingNanos = deadline - System.nanoTime();
         if (remainingNanos <= 0) {
@@ -124,7 +101,7 @@ public class ReportingApiHTTP extends ReportingApi {
             return gson.fromJson(response.body(), JsonObject.class);
         }
         if (response.statusCode() != HttpURLConnection.HTTP_NO_CONTENT) {
-            logger.debug("Sidequest %s request returned status %s", path, response.statusCode());
+            logger.debug("Sidequest config request returned status %s", response.statusCode());
         }
         return null;
     }
